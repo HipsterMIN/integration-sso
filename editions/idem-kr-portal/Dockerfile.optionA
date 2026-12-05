@@ -35,6 +35,8 @@ COPY gradle/              gradle/
 COPY gradlew              gradlew
 COPY settings.gradle.kts  .
 COPY build.gradle.kts     .
+# Lombok 설정도 빌드 입력이다 — @Jacksonized 가 Jackson 3 애너테이션을 만들게 한다(2.0 PR-2.0-1b-3)
+COPY lombok.config        .
 COPY idem-common/     idem-common/
 COPY idem-gate/              idem-gate/
 COPY idem-registry/                idem-registry/

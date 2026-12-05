@@ -259,5 +259,6 @@ Spring Boot 4.2 에는 `spring.jackson.use-jackson2-defaults`(기본 false)가 �
 | 2 (콘솔 시드 뒤, 본문 87 KB) | 138 | 123 | 10 | 4 | 1 — `Map.of` 로 만든 항목의 순서(Jackson 과 무관, 실행마다 다르다) |
 
 - **달라진 것은 actuator 뿐이다**: Spring Boot 가 actuator 용으로 따로 만드는 매퍼는 Jackson 3 기본값(알파벳 순)이다. `/actuator/health` 가 `{"groups":[…],"status":"UP"}` 로 나온다 — 값은 같고, 순서에 기대는 소비자는 없다(HEALTHCHECK 는 부분 문자열, 스모크는 `jq`, k6 는 `JSON.parse`).
+- **이미지 빌드에서만 깨진 것 — `lombok.config`**: PR 의 첫 CI 에서 앱 이미지 7종의 빌드가 `package com.fasterxml.jackson.databind.annotation does not exist` 로 실패했다. Dockerfile 이 루트에서 `gradlew`·`gradle/`·`settings.gradle.kts`·`build.gradle.kts` 만 복사해 이미지 빌드의 Lombok 은 설정 없이 돌았고, `@Jacksonized` 가 Jackson 2 애너테이션을 만들었다. Gradle 빌드(로컬·CI 의 단위 테스트 잡)는 설정을 읽으므로 통과한다 — 로컬 리허설이 Gradle 로 만든 jar 를 써서 놓쳤다. Dockerfile 에 `COPY lombok.config .` 를 넣고 `DockerBuildInputsGuardTest` 로 고정했다.
 - **부트 jar**: registry·authz·gate 에서 Jackson 2 `databind` 가 사라졌다. hub 에는 `jjwt-jackson`·json-schema-validator 1.5.9 가 끌고 오는 것이 남는다(우리 코드는 쓰지 않는다).
 - **넘긴 것**: json-schema-validator 3.x(위반 메시지 문구가 바뀐다) · jjwt 의 Jackson 2 의존 · JSON null 이 `"null"` 이 되는 트리 읽기 · `Map.of` 응답의 순서 · Kafka 를 켠 구성(브로커를 붙여 보지 않았다 — 기존 결함으로 그 구성 자체가 뜨지 않는다, 플랜 §8).
