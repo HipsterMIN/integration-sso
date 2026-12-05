@@ -108,7 +108,8 @@ spring:
 idem.gate:
   # ── 자체 발급 엔진 (2.0 — ADR-016, docs/oidc-issuer-design.md) ─────────────────────────────
   # 기본은 끔. 켜면 gate 가 서명 키를 만들어 KMS 로 봉인해 두고(아래 idem.kms) 주기적으로 회전한다.
-  # 발급 엔드포인트는 아직 없다(2c-4) — 지금은 키 레지스트리와 인가 상태 저장소만 뜬다. 설치본은 새 issuer 로 넘어가는 PR(2g)에서 켠다.
+  # 켜면 발급 엔드포인트(/oauth2/* · /userinfo · /.well-known/openid-configuration)가 뜬다. hub 연결은 아직 없다(2d) —
+  # 그때까지는 client 가 하나도 없어 Discovery 와 JWKS 만 답한다. 설치본은 새 issuer 로 넘어가는 PR(2g)에서 켠다.
   issuer:
     enabled: ${IDEM_GATE_ISSUER_ENABLED:false}
     issuer: ${IDEM_PUBLIC_URL_GATE:http://localhost:8081}     # issuer 식별자 = gate 의 공개 주소(경로 없이)

@@ -47,6 +47,11 @@ public class IdemAuthorizationService implements OAuth2AuthorizationService {
         this.clock = clock;
     }
 
+    /** 시험용. */
+    AuthorizationStore store() {
+        return store;
+    }
+
     @Override
     public void save(OAuth2Authorization authorization) {
         Assert.notNull(authorization, "authorization cannot be null");

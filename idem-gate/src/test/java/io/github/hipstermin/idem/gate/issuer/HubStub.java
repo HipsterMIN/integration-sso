@@ -1,0 +1,78 @@
+package io.github.hipstermin.idem.gate.issuer;
+
+import io.github.hipstermin.idem.gate.issuer.hub.AccessCheck;
+import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
+import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableException;
+import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
+import io.github.hipstermin.idem.gate.issuer.hub.LoginStart;
+import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
+import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/** hub 의 대역 — 테스트가 hub 노릇을 한다: client 를 등록하고, 로그인 결과를 1회용 코드로 내주고, 재판정에 답한다. */
+public class HubStub implements HubGateway {
+
+    public static final String LOGIN_FRONT = "https://hub.example.org/api/v1/handoff/login";
+
+    public final Map<String, OidcClient> clients = new ConcurrentHashMap<>();
+    /** hub 가 받은 로그인 요청 — 테스트가 넘어온 값(prompt · max_age)을 본다. */
+    public final List<LoginStart> starts = new CopyOnWriteArrayList<>();
+    /** 재판정에서 거부할 사용자(플랫폼 ID). */
+    public final Set<String> blocked = ConcurrentHashMap.newKeySet();
+    /** hub 에 닿지 않는 상황 — 로그인 · 재판정. */
+    public volatile boolean down;
+    /** hub 에 닿지 않는 상황 — client 조회. */
+    public volatile boolean clientsDown;
+
+    private final Map<String, LoginOutcome> codes = new ConcurrentHashMap<>();
+
+    public void reset() {
+        clients.clear();
+        starts.clear();
+        blocked.clear();
+        codes.clear();
+        down = false;
+        clientsDown = false;
+    }
+
+    /** hub 로그인 프런트가 로그인을 마쳤다 — 콜백에 실어 보낼 1회용 코드를 낸다. */
+    public String finish(String tx, LoginOutcome outcome) {
+        String code = UUID.randomUUID().toString();
+        codes.put(tx + ":" + code, outcome);
+        return code;
+    }
+
+    @Override
+    public Optional<OidcClient> findClient(String clientId) {
+        if (clientsDown) throw new HubUnavailableException("대역: hub 가 내려가 있다");
+        return Optional.ofNullable(clients.get(clientId));
+    }
+
+    @Override
+    public String startLogin(LoginStart start) {
+        if (down) throw new HubUnavailableException("대역: hub 가 내려가 있다");
+        starts.add(start);
+        return LOGIN_FRONT + "?oidc_tx=" + start.tx();
+    }
+
+    @Override
+    public LoginOutcome consumeLogin(String tx, String code) {
+        if (down) throw new HubUnavailableException("대역: hub 가 내려가 있다");
+        LoginOutcome outcome = codes.remove(tx + ":" + code);          // 한 번만
+        return outcome != null ? outcome : LoginOutcome.error("access_denied", "E-IDO-199 unknown or used login code");
+    }
+
+    @Override
+    public AccessCheck checkAccess(String clientId, UserLogin login) {
+        if (down) throw new HubUnavailableException("대역: hub 가 내려가 있다");
+        if (blocked.contains(login.userId())) return AccessCheck.denied("E-IDO-120");
+        return AccessCheck.allowed(Map.of("idem_service", login.serviceCode(), "idem_user_id", login.userId(),
+                "idem_roles", List.of("USER"), "sub", "hub-must-not-override-sub"));
+    }
+}

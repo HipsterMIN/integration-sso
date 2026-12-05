@@ -157,6 +157,19 @@ class GateExistingPathsGuardTest {
     }
 
     @Test
+    @DisplayName("발급 엔진을 켜지 않으면 발급 엔드포인트는 없다 — 인가 · 토큰 · JWKS · userinfo · introspect · revoke · 로그인 콜백 전부 404")
+    void issuerEndpointsDoNotExistWhenOff() throws Exception {
+        for (String request : List.of("GET /oauth2/authorize?response_type=code&client_id=x", "POST /oauth2/token", "GET /oauth2/jwks",
+                "GET /userinfo", "POST /oauth2/introspect", "POST /oauth2/revoke", "GET /oidc/login/callback?tx=x&code=y")) {
+            String[] parts = request.split(" ");
+            assertThat(call(port, parts[0], parts[1], null).status()).as(request).isEqualTo(404);
+        }
+        assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.hub.HubGateway.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.login.LoginTxStore.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.login.OidcLoginCallbackController.class)).isEmpty();
+    }
+
+    @Test
     @DisplayName("발급 엔진의 구성은 우리 것뿐이다 — Spring Boot 의 authorization server 자동 구성이 없다(임의 RSA 키·JwtDecoder·issuer 가 빈 설정이 생기지 않는다)")
     void noBootAuthorizationServerAutoConfiguration() {
         // 자동 구성을 빼지 않으면 발급 엔진을 꺼도 아래 셋이 생긴다. 키는 기동할 때마다 새로 만들어지고, 설정의 issuer 는 비어 요청의 Host 머리에서 짐작된다

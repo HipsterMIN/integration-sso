@@ -52,9 +52,9 @@ gate 가 새로 갖는 것: Spring Security(발급 엔드포인트에만), KMS �
 
 1. RP 가 `GET {gate}/oauth2/authorize?response_type=code&client_id&redirect_uri&scope=openid …&state&nonce&code_challenge&code_challenge_method=S256` 로 보낸다.
 2. gate(프레임워크의 사전 검증): client 가 있는가, `redirect_uri` 가 등록된 것과 **글자까지 같은가**, scope, PKCE. 여기서 떨어지면 hub 로 가지 않는다(§3.3).
-3. gate 는 이 브라우저가 로그인했는지 모른다. 인가 요청을 Redis 에 `tx` 로 저장하고(10분), `tx` 를 쿠키(`HttpOnly`·`Secure`·`SameSite=Lax`)로 심고, hub 에 로그인 요청을 등록한다(내부 API). 브라우저를 hub 가 준 주소로 보낸다.
+3. gate 는 이 브라우저가 로그인했는지 모른다. 인가 요청을 Redis 에 `tx` 로 저장하고(10분), 이 브라우저에 쿠키(`HttpOnly`·`Secure`·`SameSite=Lax`)를 심고, hub 에 로그인 요청을 등록한다(내부 API). 브라우저를 hub 가 준 주소로 보낸다. 쿠키는 왕복마다 하나다 — 이름에 `tx`, 값은 그 브라우저만 아는 무작위 값(gate 는 해시만 둔다), https 면 `__Host-`. 하나를 돌려 쓰면 한 브라우저의 로그인 둘이 서로를 덮어쓴다(2c-4).
 4. hub 로그인 프런트: FE 세션이 있으면 바로 다음으로, 없으면 인증 수단 선택 → 인증. 그다음 동의(빠진 항목만), **정책 평가**(`PolicyEngine.evaluate` — Handoff 발급과 같은 호출). 통과하면 로그인 결과를 1회용 코드(60초)로 묶어 `{gate}/oidc/login/callback?tx&code` 로 돌려보낸다.
-5. gate 콜백: 주소의 `tx` 와 쿠키의 `tx` 가 같은지 본다. 코드를 내부 API 로 로그인 결과와 바꾼다(한 번만). 결과를 `tx` 에 붙이고 저장해 둔 인가 요청 주소로 다시 보낸다.
+5. gate 콜백: 그 `tx` 의 쿠키가 이 브라우저에 있고 값이 맞는지 본다. 코드를 내부 API 로 로그인 결과와 바꾼다(한 번만). 결과를 `tx` 에 붙이고 저장해 둔 인가 요청 주소로 다시 보낸다. **주소로는 `tx` 와 코드만 받는다 — 오류도 코드를 바꿔서 받는다**(주소는 브라우저를 쥔 사람이 고칠 수 있다).
 6. gate: 이 요청 **한 번에만** 이용자가 인증된 것으로 본다(`tx` 는 꺼내는 순간 지운다). 로그인 결과가 이 client 의 서비스 것인지 한 번 더 보고, 인가 코드를 내준다(60초).
 7. RP 가 `POST {gate}/oauth2/token`(client 인증 + `code` + `code_verifier`)으로 토큰을 받는다.
 
@@ -104,7 +104,7 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 |---|---|---|
 | gate → hub | `GET /api/internal/v1/oidc/clients/{clientId}` **신규** | 프로파일에서 온 client: 서비스 코드·활성 여부·`redirectUris`·`postLogoutRedirectUris`·`backchannelLogoutUri`·`clientAuthMethod`·secret 해시(§6.5)·세션 정책. gate 가 짧게(30초) 캐시한다 |
 | gate → hub | `POST /api/internal/v1/oidc/login-requests` **신규** | `{tx, clientId, prompt, maxAge, acrValues}` → `{loginUrl}`. hub 는 Handoff 의 로그인 요청과 같은 저장소(Redis 10분)에 넣는다 |
-| 브라우저 | hub 로그인 프런트 → `{gate}/oidc/login/callback?tx&code` 또는 `&error` | 결과는 주소에 싣지 않는다 |
+| 브라우저 | hub 로그인 프런트 → `{gate}/oidc/login/callback?tx&code` | 결과도 오류도 주소에 싣지 않는다 — 거절한 로그인도 코드를 주고, gate 가 그 코드를 바꿔 오류를 받는다(2c-4 에서 좁혔다) |
 | gate → hub | `POST /api/internal/v1/oidc/login-results` **신규** | `{tx, code}` → 로그인 결과(한 번만): 플랫폼 ID·`sub`·서비스·인증 수준·인증 수단·`auth_time`·`sid`·역할·상태 |
 | gate → hub | `POST /api/internal/v1/oidc-rp/access` 기존 | refresh·userinfo 의 재판정. 입력의 Keycloak `sub` 를 플랫폼 ID 로 바꾼다 |
 | gate → hub | `POST /api/internal/v1/session/idp-logout` 기존 | RP 가 시작한 로그아웃을 hub 에 알린다 |
@@ -186,7 +186,7 @@ Keycloak 의 중계 로그인과 소셜 자리표시자는 Keycloak 과 함께 �
 
 ### 6.8 Discovery 와 약속
 
-issuer 는 gate 의 공개 주소 그대로다(`/realms/idem` 이 없어진다). 엔드포인트는 프레임워크의 기본 경로다.
+issuer 는 gate 의 공개 주소 그대로다(`/realms/idem` 이 없어진다). 엔드포인트는 프레임워크의 기본 경로다. **2c-4 는 로그아웃 없이 열었다** — `/connect/logout` 과 아래 표의 로그아웃 항목은 2e 에서 세션 종료와 함께 더한다(프레임워크의 기본 로그아웃은 아무것도 끝내지 않는다). RFC 8414 의 메타데이터 주소(`/.well-known/oauth-authorization-server`)는 내지 않는다. 문서 전체는 흐름 테스트가 고정한다.
 
 | 항목 | 값 |
 |---|---|
@@ -248,8 +248,9 @@ gate 모듈에 시제품을 올려 쟀다(저장소에는 넣지 않았다). hub
 | 2 | 인가 요청 검증기 설정(`authorizationCodeRequestAuthenticationValidator`)은 기본 검증기를 **대체**한다 | 시제품 첫 판에서 **등록되지 않은 `redirect_uri` 가 로그인까지 통과했다.** 테스트가 잡았다. 기본 검증기 뒤에 붙인다 |
 | 3 | ID 토큰의 `auth_time` 은 주체의 `FactorGrantedAuthority` 발급 시각에서 온다. 없으면 토큰 엔드포인트가 **500** | 주체에 인증 수단과 시각을 실어야 한다. refresh 때는 앞선 ID 토큰의 `auth_time` 을 `Date` 로 꺼낸다 — 저장소가 타입을 되돌려야 한다 |
 | 4 | 프레임워크의 기본 Discovery 가 지원하지 않을 것까지 광고한다 | §6.8 |
-| 5 | `prompt=none` 을 프레임워크가 먼저 끊는다 | 오류 처리기에서 hub 로 우회한다(§3.2) |
+| 5 | `prompt=none` 을 프레임워크가 먼저 끊는다 | 오류 처리기에서 hub 로 우회한다(§3.2). **2c-4 에서 고쳐 적는다**: 프레임워크가 `login_required` 를 내는 곳은 인가 엔드포인트의 처리기이고, 로그인하지 않은 요청은 거기까지 가지 않는다(앞의 인가 필터가 진입점으로 보낸다). `prompt` 가 무엇이든 진입점 하나로 hub 에 간다 |
 | 6 | 프레임워크에 `form_post`·`max_age`·`acr_values` 처리가 없다 | 약속에서 빼거나 hub 로 넘긴다 |
+| 7 | **OIDC 를 켜면 프레임워크가 인가 요청마다 HTTP 세션을 만든다**(2c-4 에서 알았다 — 시제품은 보지 못했다). `request.getSession()` 을 불러 `JSESSIONID` 를 내고 메모리 세션 목록에 올리며, ID 토큰의 `sid`·`auth_time` 을 거기서 얻는다. 세션 정책이 STATELESS 여도 그렇다 | 뗀다. gate 는 세션을 만들지 않는다(§6.3) — 인스턴스마다 다른 메모리이고 요청마다 쌓인다. `sid`·`auth_time` 은 hub 의 로그인 사실에서 넣는다. 테스트가 "HTTP 세션 0개" 를 고정한다 |
 
 **시제품이 하지 않은 것**: hub 쪽 전부(로그인 프런트 연결·내부 API·client secret) · PostgreSQL 저장소(메모리에서 "행에 들어갈 것만" 남기는 방식으로 확인) · KMS 봉인과 키 회전(기동할 때 만든 키 하나) · Redis `tx` · Back-Channel 재시도 · 아이디·비밀번호 인증 수단 · 다중 인스턴스 · 성능.
 
@@ -291,10 +292,11 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - 프로파일의 `identity.attributes`(Handoff 페이로드의 속성 선택)를 OIDC claim 으로 내는 방법과 scope 의 대응. 2.0 의 첫 판은 `sub` 와 `idem_*` 만 낸다.
 - userinfo 의 `idem_user_id`(플랫폼 ID)를 계속 줄지. `PAIRWISE_HMAC` 을 고른 서비스에는 가명의 뜻이 없어진다.
 - 로그인 프런트의 주소 이름(`/api/v1/handoff/login` 이 OIDC 에도 쓰인다) — 5단계 개명 때 함께.
-- **introspect 가 답하는 범위**(2c-4): 프레임워크는 호출한 client 의 토큰인지 보지 않는다 — 다른 서비스의 토큰을 넣어도 그 claim 을 준다. 호출한 client 의 것만 답하게 한다.
-- **인가 요청의 `nonce` 검증**(2c-4): 프레임워크는 `nonce` 가 여러 번 온 요청을 막지 않고, 토큰을 만들 때 그 값을 글자로 캐스팅하다 500 을 낸다. 저장소는 그런 값(과 NUL 글자가 든 값)을 버린다. 요청 검증에서 `invalid_request` 로 거절한다(여러 번 · 제어 글자 · 길이).
+- **introspect 가 답하는 범위**(2c-4 에서 했다): 프레임워크는 호출한 client 의 토큰인지 보지 않는다 — 다른 서비스의 토큰을 넣어도 그 claim 을 준다. 호출한 client 의 것만 답한다.
+- **인가 요청의 `nonce` 검증**(2c-4 에서 했다): 프레임워크는 `nonce` 가 여러 번 온 요청을 막지 않고, 토큰을 만들 때 그 값을 글자로 캐스팅하다 500 을 낸다. 요청 검증에서 `invalid_request` 로 거절한다(여러 번 · 제어 글자 · 512자 초과).
+- **hub 연결에서 정할 것**(2d): client 조회의 캐시(30초 — 지금은 요청마다 묻는다) · 로그인 왕복의 Redis 저장소(지금은 메모리 — 인스턴스 하나에서만 맞다) · 거절한 로그인도 1회용 코드로 돌려주기(gate 는 주소로 오는 오류를 받지 않는다).
 - **로그아웃의 `id_token_hint`**(2e): 프레임워크는 저장된 마지막 ID 토큰과 글자가 같아야 받는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 것을 내는 RP 는 거절된다. 서명과 `sid` 로 받는 길을 둔다.
-- **Discovery 의 주소**(2c-4·2g): `/.well-known/openid-configuration` 은 지금 Keycloak 프런트(`OidcFrontController`)가 답한다. 발급 체인을 켜면 같은 주소를 새 엔진이 가져간다.
+- **Discovery 의 주소**(2g): `/.well-known/openid-configuration` 은 지금 Keycloak 프런트(`OidcFrontController`)가 답한다. 발급 엔진을 켜면 같은 주소를 새 엔진이 가져간다(2c-4 에서 확인했다 — Keycloak 프런트의 문서는 `/realms/{realm}/…` 에 남는다).
 
 **확인하지 못한 것**
 - hub 쪽 설계는 코드를 읽고 쓴 것이다. 시제품에서는 대역이었다.

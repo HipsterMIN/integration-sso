@@ -1,0 +1,33 @@
+package io.github.hipstermin.idem.gate.issuer.hub;
+
+import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
+import java.util.Optional;
+
+/**
+ * 발급 엔진이 hub 에 묻는 것 전부({@code docs/oidc-issuer-design.md} §4). gate 는 사람도 서비스도 모른다 —
+ * client(서비스 프로파일) · 로그인 · 정책 판정은 hub 의 것이다.
+ *
+ * <p>실제 구현은 내부 서명(HMAC)을 쓰는 내부 API 호출이고 2d 에서 온다. hub 에 닿지 않으면 {@link HubUnavailableException} 을 던진다 —
+ * 부르는 쪽은 닫힌 쪽으로 실패한다(코드도 토큰도 내주지 않는다).
+ */
+public interface HubGateway {
+
+    /** client = 서비스 프로파일(OIDC RP). 모르는 client 면 빈 값. */
+    Optional<OidcClient> findClient(String clientId);
+
+    /**
+     * 로그인 요청을 hub 에 등록한다.
+     *
+     * @return 브라우저를 보낼 hub 로그인 프런트의 주소
+     */
+    String startLogin(LoginStart start);
+
+    /** hub 가 콜백에 실어 준 1회용 코드를 로그인 결과로 바꾼다. 한 번만 된다. */
+    LoginOutcome consumeLogin(String tx, String code);
+
+    /**
+     * refresh · userinfo 때의 재판정 — 그사이 세션이 끝났거나 사용자가 막혔거나 할당이 풀렸을 수 있다.
+     * userinfo 로 내줄 {@code idem_*} 값도 이 답에 실려 온다.
+     */
+    AccessCheck checkAccess(String clientId, UserLogin login);
+}

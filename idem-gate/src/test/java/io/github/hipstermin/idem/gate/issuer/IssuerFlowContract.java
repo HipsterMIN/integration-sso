@@ -1,0 +1,542 @@
+package io.github.hipstermin.idem.gate.issuer;
+
+import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.ISSUER;
+import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.enc;
+import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.jwtClaims;
+import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.jwtHeader;
+import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.post;
+import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.s256;
+import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.secretHash;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Browser;
+import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Resp;
+import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
+import io.github.hipstermin.idem.gate.issuer.hub.LoginStart;
+import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
+import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 발급 엔진의 약속 — <b>실제 HTTP</b> 로 한 걸음씩 간다(리다이렉트를 따라가지 않는다). hub 는 대역({@link HubStub})이고 테스트가 hub 노릇을 한다.
+ * 같은 테스트를 DB 없는 작은 구성({@code IssuerFlowTest} — PR 게이트)과 gate 전체 + 실제 PostgreSQL({@code IssuerFlowPostgresIntegrationTest})에 돌린다.
+ */
+abstract class IssuerFlowContract {
+
+    static final String RP_A = "https://rp-a.example.org/callback";
+    static final String RP_B = "https://rp-b.example.org/cb?tenant=b";       // 등록된 주소에 이미 매개변수가 있는 경우
+    static final String SECRET_A = "secret-a-0123456789abcdef0123456789abcdef";
+    static final String SECRET_B = "secret-b-0123456789abcdef0123456789abcdef";
+    static final String VERIFIER = "verifier-0123456789-0123456789-0123456789-01";
+
+    /** {@code http://localhost:포트} */
+    abstract String base();
+
+    abstract HubStub hub();
+
+    /** 저장된 인가 상태 전부를 글자로. */
+    abstract String storedAuthorizations();
+
+    /** 이 테스트가 도는 동안 만들어진 HTTP 세션의 수. */
+    abstract int httpSessionsCreated();
+
+    @BeforeEach
+    void registerClients() {
+        hub().reset();
+        hub().clients.put("svc-a", new OidcClient("svc-a", true, List.of(secretHash(SECRET_A)), Set.of(RP_A), OidcClient.BASIC));
+        hub().clients.put("svc-b", new OidcClient("svc-b", true, List.of(secretHash(SECRET_B)), Set.of(RP_B), OidcClient.POST));
+    }
+
+    // ── 도우미 ──────────────────────────────────────────────────────────────
+
+    static UserLogin kim(String service, String sid) {
+        return new UserLogin("user-kim", "pairwise-kim-" + service, service, "L2", "LOCAL_PASSWORD", Instant.now().minusSeconds(20), sid);
+    }
+
+    static String authorizeUrl(String clientId, String redirectUri, String state, String... extra) {
+        StringBuilder url = new StringBuilder("/oauth2/authorize?response_type=code&client_id=").append(enc(clientId))
+                .append("&redirect_uri=").append(enc(redirectUri)).append("&scope=openid%20profile&state=").append(enc(state))
+                .append("&code_challenge=").append(s256(VERIFIER)).append("&code_challenge_method=S256");
+        for (String pair : extra) url.append('&').append(pair);
+        return url.toString();
+    }
+
+    /** 인가 요청을 보내 hub 로 가는 응답을 받는다. 그 응답의 {@code oidc_tx} 가 이 왕복의 id 다. */
+    static String startLogin(Browser browser, String authorizeUrl) throws Exception {
+        Resp toHub = browser.get(authorizeUrl);
+        assertThat(toHub.status()).as("hub 로: %s", toHub.body()).isEqualTo(302);
+        assertThat(toHub.location()).startsWith(HubStub.LOGIN_FRONT);
+        return toHub.query().get("oidc_tx");
+    }
+
+    /** hub 가 로그인을 마치고 브라우저를 돌려보낸다 → 콜백 → 다시 인가 요청. 마지막 응답(RP 로 가는 것)을 준다. */
+    Resp finishLogin(Browser browser, String tx, LoginOutcome outcome) throws Exception {
+        Resp back = browser.get("/oidc/login/callback?tx=" + enc(tx) + "&code=" + enc(hub().finish(tx, outcome)));
+        assertThat(back.status()).isEqualTo(302);
+        assertThat(back.location()).startsWith(ISSUER + "/oauth2/authorize?");
+        return browser.get(back.location());
+    }
+
+    Resp signIn(Browser browser, String authorizeUrl, LoginOutcome outcome) throws Exception {
+        return finishLogin(browser, startLogin(browser, authorizeUrl), outcome);
+    }
+
+    Resp exchange(String clientId, String secret, String code, String redirectUri) throws Exception {
+        return post(base(), "/oauth2/token", clientId, secret, Map.of("grant_type", "authorization_code", "code", code,
+                "redirect_uri", redirectUri, "code_verifier", VERIFIER));
+    }
+
+    Resp refresh(String refreshToken) throws Exception {
+        return post(base(), "/oauth2/token", "svc-a", SECRET_A, Map.of("grant_type", "refresh_token", "refresh_token", refreshToken));
+    }
+
+    /** svc-a 로 로그인해 토큰까지 받는다. */
+    Map<String, Object> tokensForA(String sid) throws Exception {
+        Resp toRp = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, "st", "nonce=n-1"), LoginOutcome.success(kim("svc-a", sid)));
+        assertThat(toRp.query()).containsKey("code");
+        Resp tokens = exchange("svc-a", SECRET_A, toRp.query().get("code"), RP_A);
+        assertThat(tokens.status()).as(tokens.body()).isEqualTo(200);
+        return tokens.json();
+    }
+
+    // ── 문서와 약속 ─────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("Discovery 문서는 우리가 하는 것 그대로다 — 하나라도 더 있거나 덜 있으면 실패한다")
+    void discoveryDocumentIsExactlyWhatWeOffer() throws Exception {
+        Resp discovery = IssuerFlowSupport.get(base(), "/.well-known/openid-configuration", null);
+
+        assertThat(discovery.status()).isEqualTo(200);
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("issuer", ISSUER);
+        expected.put("authorization_endpoint", ISSUER + "/oauth2/authorize");
+        expected.put("token_endpoint", ISSUER + "/oauth2/token");
+        expected.put("jwks_uri", ISSUER + "/oauth2/jwks");
+        expected.put("userinfo_endpoint", ISSUER + "/userinfo");
+        expected.put("introspection_endpoint", ISSUER + "/oauth2/introspect");
+        expected.put("revocation_endpoint", ISSUER + "/oauth2/revoke");
+        expected.put("response_types_supported", List.of("code"));
+        expected.put("response_modes_supported", List.of("query"));
+        expected.put("grant_types_supported", List.of("authorization_code", "refresh_token"));
+        expected.put("code_challenge_methods_supported", List.of("S256"));
+        expected.put("token_endpoint_auth_methods_supported", List.of("client_secret_basic", "client_secret_post"));
+        expected.put("introspection_endpoint_auth_methods_supported", List.of("client_secret_basic", "client_secret_post"));
+        expected.put("revocation_endpoint_auth_methods_supported", List.of("client_secret_basic", "client_secret_post"));
+        expected.put("id_token_signing_alg_values_supported", List.of("RS256"));
+        expected.put("subject_types_supported", List.of("pairwise", "public"));
+        expected.put("scopes_supported", List.of("openid", "profile"));
+        expected.put("claims_supported", List.of("sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "azp", "sid", "idem_service"));
+        expected.put("request_parameter_supported", false);
+        expected.put("request_uri_parameter_supported", false);
+        expected.put("claims_parameter_supported", false);
+        assertThat(discovery.json()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("문서에 없는 것은 실제로도 안 된다 — client_credentials · private_key_jwt · 로그아웃 · RFC 8414 메타데이터 · implicit")
+    void whatIsNotInTheDocumentIsRejected() throws Exception {
+        Resp machine = post(base(), "/oauth2/token", "svc-a", SECRET_A, Map.of("grant_type", "client_credentials"));
+        assertThat(machine.status()).isEqualTo(400);
+        assertThat(machine.json()).containsEntry("error", "unsupported_grant_type");
+
+        Resp assertion = post(base(), "/oauth2/token", null, null, Map.of("grant_type", "refresh_token", "refresh_token", "x",
+                "client_id", "svc-a", "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", "client_assertion", "a.b.c"));
+        assertThat(assertion.status()).isEqualTo(401);
+
+        Resp publicClient = post(base(), "/oauth2/token", null, null, Map.of("grant_type", "authorization_code", "code", "x",
+                "client_id", "svc-a", "code_verifier", VERIFIER));
+        assertThat(publicClient.status()).isEqualTo(401);                   // secret 없는 client 는 없다
+
+        assertThat(IssuerFlowSupport.get(base(), "/connect/logout", null).status()).isEqualTo(404);
+        assertThat(IssuerFlowSupport.get(base(), "/.well-known/oauth-authorization-server", null).status()).isEqualTo(404);
+
+        Resp implicit = new Browser(base()).get(authorizeUrl("svc-a", RP_A, "st").replace("response_type=code", "response_type=token"));
+        assertThat(implicit.status()).isEqualTo(400);
+        assertThat(implicit.location()).isNull();
+        assertThat(hub().starts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("잘못된 인가 요청은 hub 에 가지 않고 오류로 RP 에 돌아간다 — openid 없음 · PKCE 없음/plain · request 객체 · form_post · nonce 두 번 · max_age · prompt")
+    void malformedRequestsGoBackToTheRpWithoutReachingHub() throws Exception {
+        Map<String, String> cases = new LinkedHashMap<>();
+        cases.put(authorizeUrl("svc-a", RP_A, "st").replace("scope=openid%20profile", "scope=profile"), "invalid_scope");
+        cases.put(authorizeUrl("svc-a", RP_A, "st").replace("&code_challenge=" + s256(VERIFIER), ""), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st").replace("code_challenge_method=S256", "code_challenge_method=plain"), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st", "request=eyJhbGciOiJub25lIn0.e30."), "request_not_supported");
+        cases.put(authorizeUrl("svc-a", RP_A, "st", "response_mode=form_post"), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st", "nonce=a", "nonce=b"), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st", "nonce=" + "n".repeat(513)), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st", "nonce=a%00b"), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st", "max_age=soon"), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st", "prompt=weird"), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st", "prompt=none%20login"), "invalid_request");
+        cases.put(authorizeUrl("svc-a", RP_A, "st").replace("scope=openid%20profile", "scope=openid%20email"), "invalid_scope");
+
+        for (Map.Entry<String, String> c : cases.entrySet()) {
+            Resp response = new Browser(base()).get(c.getKey());
+            assertThat(response.status()).as(c.getKey()).isEqualTo(302);
+            assertThat(response.location()).as(c.getKey()).startsWith(RP_A + "?");
+            assertThat(response.query()).as(c.getKey()).containsEntry("error", c.getValue()).containsEntry("state", "st").doesNotContainKey("code");
+            assertThat(response.setCookies()).as(c.getKey()).isEmpty();
+        }
+        assertThat(hub().starts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("모르는 client 와 등록되지 않은 redirect_uri 는 400 이다 — 어디로도 돌려보내지 않고, hub 에도 가지 않는다")
+    void unknownClientOrRedirectUriNeverLeavesGate() throws Exception {
+        hub().clients.put("svc-off", new OidcClient("svc-off", false, List.of(secretHash("x")), Set.of(RP_A), OidcClient.BASIC));
+        for (String url : List.of(authorizeUrl("no-such-client", RP_A, "st"), authorizeUrl("svc-off", RP_A, "st"),
+                authorizeUrl("svc-a", "https://evil.example.org/callback", "st"), authorizeUrl("svc-a", RP_A + "/more", "st"),
+                authorizeUrl("svc-a", RP_B, "st"))) {
+            Resp response = new Browser(base()).get(url);
+            assertThat(response.status()).as(url).isEqualTo(400);
+            assertThat(response.location()).as(url).isNull();
+            assertThat(response.setCookies()).as(url).isEmpty();
+        }
+        assertThat(hub().starts).isEmpty();
+    }
+
+    // ── 끝-끝 ───────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("인가 코드 + PKCE 끝-끝 — hub 왕복, 토큰, JWKS 로 서명 검증, userinfo, refresh 회전, introspect, revoke. gate 는 세션을 만들지 않고 토큰을 저장하지 않는다")
+    @SuppressWarnings("unchecked")
+    void codeFlowEndToEnd() throws Exception {
+        int sessionsBefore = httpSessionsCreated();
+        Browser browser = new Browser(base());
+        UserLogin login = kim("svc-a", "sid-1");
+
+        // ① 인가 요청 → hub 로. 이 브라우저에 왕복 쿠키 하나
+        Resp toHub = browser.get(authorizeUrl("svc-a", RP_A, "st-1", "nonce=n-1"));
+        assertThat(toHub.status()).isEqualTo(302);
+        assertThat(toHub.location()).startsWith(HubStub.LOGIN_FRONT);
+        String tx = toHub.query().get("oidc_tx");
+        assertThat(toHub.setCookies()).singleElement().satisfies(cookie -> assertThat(cookie)
+                .startsWith("__Host-idem_oidc_tx_" + tx + "=").contains("HttpOnly").contains("Secure").contains("SameSite=Lax")
+                .contains("Path=/").contains("Max-Age=600").doesNotContain("Domain"));
+        assertThat(hub().starts).singleElement().isEqualTo(new LoginStart(tx, "svc-a", Set.of(), null, List.of()));
+
+        // ② hub 가 로그인을 마쳤다 → 콜백 → 인가 요청으로 → RP 로(코드)
+        Resp toRp = finishLogin(browser, tx, LoginOutcome.success(login));
+        assertThat(toRp.status()).isEqualTo(302);
+        assertThat(toRp.location()).startsWith(RP_A + "?");
+        assertThat(toRp.query()).containsOnlyKeys("code", "state").containsEntry("state", "st-1");
+        assertThat(browser.cookies).isEmpty();                              // 쓴 왕복의 쿠키는 치운다
+
+        // ③ 토큰
+        Resp tokenResponse = exchange("svc-a", SECRET_A, toRp.query().get("code"), RP_A);
+        assertThat(tokenResponse.status()).as(tokenResponse.body()).isEqualTo(200);
+        Map<String, Object> tokens = tokenResponse.json();
+        assertThat(tokens).containsOnlyKeys("access_token", "refresh_token", "id_token", "token_type", "expires_in", "scope")
+                .containsEntry("token_type", "Bearer").containsEntry("scope", "openid profile");
+        String access = (String) tokens.get("access_token");
+        String refresh = (String) tokens.get("refresh_token");
+        String idToken = (String) tokens.get("id_token");
+
+        // ④ ID 토큰 — JWKS 의 공개키로 검증된다. JWKS 에 개인키 성분은 없다
+        Map<String, Object> jwks = IssuerFlowSupport.get(base(), "/oauth2/jwks", null).json();
+        for (Map<String, Object> key : (List<Map<String, Object>>) jwks.get("keys")) {
+            assertThat(key).containsKeys("kid", "n", "e").doesNotContainKeys("d", "p", "q", "dp", "dq", "qi");
+        }
+        assertThat(jwtHeader(idToken)).containsEntry("alg", "RS256");
+        assertThat(IssuerFlowSupport.verifiedByJwks(idToken, jwks)).isTrue();
+        assertThat(IssuerFlowSupport.verifiedByJwks(access, jwks)).isTrue();
+        Map<String, Object> id = jwtClaims(idToken);
+        assertThat(id).containsEntry("iss", ISSUER).containsEntry("sub", login.subject()).containsEntry("aud", List.of("svc-a"))
+                .containsEntry("azp", "svc-a").containsEntry("nonce", "n-1").containsEntry("sid", "sid-1").containsEntry("acr", "L2")
+                .containsEntry("amr", List.of("LOCAL_PASSWORD")).containsEntry("idem_service", "svc-a");
+        assertThat(((Number) id.get("auth_time")).longValue()).isEqualTo(login.authTime().getEpochSecond());
+        assertThat(((Number) id.get("exp")).longValue() - ((Number) id.get("iat")).longValue()).isEqualTo(1800);
+        assertThat(id).doesNotContainKey("idem_user_id");                    // 플랫폼 ID 는 토큰에 싣지 않는다
+        Map<String, Object> at = jwtClaims(access);
+        assertThat(at).containsEntry("iss", ISSUER).containsEntry("sub", login.subject()).containsEntry("aud", List.of("svc-a"))
+                .containsEntry("sid", "sid-1").containsEntry("idem_service", "svc-a");
+        assertThat(((Number) at.get("exp")).longValue() - ((Number) at.get("iat")).longValue()).isEqualTo(300);
+
+        // ⑤ userinfo — hub 에 다시 물은 값. hub 의 답이 sub 를 덮어쓰지 못한다
+        Resp userInfo = IssuerFlowSupport.get(base(), "/userinfo", access);
+        assertThat(userInfo.status()).as(userInfo.body()).isEqualTo(200);
+        assertThat(userInfo.json()).containsEntry("sub", login.subject()).containsEntry("idem_service", "svc-a")
+                .containsEntry("idem_user_id", "user-kim").containsEntry("idem_roles", List.of("USER"));
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", null).status()).isEqualTo(401);
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", idToken).status()).isEqualTo(401);      // ID 토큰은 액세스 토큰이 아니다
+
+        // ⑥ refresh — 토큰이 바뀌고 sid · auth_time 이 이어진다. 물러난 토큰은 못 쓴다
+        Resp refreshed = refresh(refresh);
+        assertThat(refreshed.status()).as(refreshed.body()).isEqualTo(200);
+        String refresh2 = (String) refreshed.json().get("refresh_token");
+        String access2 = (String) refreshed.json().get("access_token");
+        assertThat(refresh2).isNotEqualTo(refresh);
+        assertThat(jwtClaims((String) refreshed.json().get("id_token"))).containsEntry("sid", "sid-1").containsEntry("auth_time", id.get("auth_time"))
+                .containsEntry("sub", login.subject());
+        Resp reused = refresh(refresh);
+        assertThat(reused.status()).isEqualTo(400);
+        assertThat(reused.json()).containsEntry("error", "invalid_grant");
+
+        // ⑦ introspect · revoke
+        Resp active = post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", access2));
+        assertThat(active.json()).containsEntry("active", true).containsEntry("sub", login.subject()).containsEntry("client_id", "svc-a");
+        assertThat(post(base(), "/oauth2/revoke", "svc-a", SECRET_A, Map.of("token", refresh2)).status()).isEqualTo(200);
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", access2)).json()).isEqualTo(Map.of("active", false));
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", access2).status()).isEqualTo(401);
+        assertThat(refresh(refresh2).status()).isEqualTo(400);
+
+        // ⑧ 쉬는 데이터에 토큰 글자가 없다. HTTP 세션도 만들지 않았다
+        assertThat(storedAuthorizations()).doesNotContain(toRp.query().get("code"), access, refresh, idToken, access2, refresh2);
+        assertThat(httpSessionsCreated()).isEqualTo(sessionsBefore);
+        for (Resp response : List.of(toHub, toRp, tokenResponse, userInfo, refreshed)) {
+            assertThat(String.join(";", response.setCookies())).doesNotContainIgnoringCase("JSESSIONID");
+        }
+    }
+
+    @Test
+    @DisplayName("인가 요청은 POST(폼)로도 온다 — hub 를 다녀온 뒤에는 같은 매개변수의 GET 으로 이어진다")
+    void postedAuthorizationRequest() throws Exception {
+        Browser browser = new Browser(base());
+        String url = authorizeUrl("svc-a", RP_A, "st-post", "nonce=n-post");
+
+        Resp toHub = browser.postForm("/oauth2/authorize", url.substring(url.indexOf('?') + 1));
+        assertThat(toHub.status()).as(toHub.body()).isEqualTo(302);
+        assertThat(toHub.location()).startsWith(HubStub.LOGIN_FRONT);
+        Resp toRp = finishLogin(browser, toHub.query().get("oidc_tx"), LoginOutcome.success(kim("svc-a", "sid-1")));
+
+        assertThat(toRp.query()).containsKey("code").containsEntry("state", "st-post");
+        Resp tokens = exchange("svc-a", SECRET_A, toRp.query().get("code"), RP_A);
+        assertThat(jwtClaims((String) tokens.json().get("id_token"))).containsEntry("nonce", "n-post");
+    }
+
+    @Test
+    @DisplayName("쓴 코드는 다시 못 쓴다. 틀린 verifier · 다른 redirect_uri 로도 못 바꾼다")
+    void codeIsSingleUseAndBoundToPkceAndRedirectUri() throws Exception {
+        Browser browser = new Browser(base());
+        String code1 = signIn(browser, authorizeUrl("svc-a", RP_A, "st"), LoginOutcome.success(kim("svc-a", "sid-1"))).query().get("code");
+        Resp wrongVerifier = post(base(), "/oauth2/token", "svc-a", SECRET_A, Map.of("grant_type", "authorization_code", "code", code1,
+                "redirect_uri", RP_A, "code_verifier", "wrong-verifier-0123456789-0123456789-012345678"));
+        assertThat(wrongVerifier.status()).isEqualTo(400);
+        assertThat(wrongVerifier.json()).containsEntry("error", "invalid_grant");
+        Resp otherRedirect = exchange("svc-a", SECRET_A, code1, RP_A + "/other");
+        assertThat(otherRedirect.json()).containsEntry("error", "invalid_grant");
+
+        Resp first = exchange("svc-a", SECRET_A, code1, RP_A);
+        assertThat(first.status()).as(first.body()).isEqualTo(200);
+        Resp again = exchange("svc-a", SECRET_A, code1, RP_A);
+        assertThat(again.status()).isEqualTo(400);
+        assertThat(again.json()).containsEntry("error", "invalid_grant");
+        // 코드가 두 번 쓰였다 — 그 코드로 나간 토큰은 폐기된다
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", (String) first.json().get("access_token"))).json())
+                .isEqualTo(Map.of("active", false));
+    }
+
+    // ── hub 의 판정 ─────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("hub 가 거절하면 코드 없이 그 오류가 RP 에 간다 — error_description 의 첫 낱말이 Idem 오류 코드다. 모르는 오류 코드는 server_error 로")
+    void hubDenialGoesToTheRpWithoutACode() throws Exception {
+        String storedBefore = storedAuthorizations();
+        Resp denied = signIn(new Browser(base()), authorizeUrl("svc-b", RP_B, "st 2", "nonce=n"),
+                LoginOutcome.error("access_denied", "E-IDO-120 인증 수준이 모자란다"));
+        assertThat(denied.status()).isEqualTo(302);
+        assertThat(denied.location()).startsWith(RP_B + "&");               // 등록된 주소의 매개변수는 그대로, 뒤에 붙인다
+        assertThat(denied.query()).containsOnlyKeys("tenant", "error", "error_description", "state").containsEntry("tenant", "b")
+                .containsEntry("error", "access_denied").containsEntry("error_description", "E-IDO-120 인증 수준이 모자란다")
+                .containsEntry("state", "st 2");
+
+        Resp odd = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, "st"), LoginOutcome.error("made_up_by_hub", "E-IDO-199 x"));
+        assertThat(odd.query()).containsEntry("error", "server_error").doesNotContainKey("code");
+        assertThat(storedAuthorizations()).isEqualTo(storedBefore);          // 인가 상태가 생기지 않았다
+    }
+
+    @Test
+    @DisplayName("prompt=none · max_age · acr_values 는 hub 에 넘긴다 — 세션은 hub 가 안다. 세션이 없으면 login_required, 있으면 코드")
+    void promptNoneAndMaxAgeAreDecidedByHub() throws Exception {
+        Browser browser = new Browser(base());
+        String tx = startLogin(browser, authorizeUrl("svc-a", RP_A, "st", "prompt=none", "max_age=300", "acr_values=L2%20L3"));
+        assertThat(hub().starts).singleElement().isEqualTo(new LoginStart(tx, "svc-a", Set.of("none"), 300L, List.of("L2", "L3")));
+
+        Resp noSession = finishLogin(browser, tx, LoginOutcome.error("login_required", "E-IDO-130 세션이 없다"));
+        assertThat(noSession.query()).containsEntry("error", "login_required").containsEntry("state", "st").doesNotContainKey("code");
+
+        Resp withSession = signIn(browser, authorizeUrl("svc-a", RP_A, "st", "prompt=none"), LoginOutcome.success(kim("svc-a", "sid-1")));
+        assertThat(withSession.query()).containsKey("code").doesNotContainKey("error");
+    }
+
+    @Test
+    @DisplayName("로그인 결과는 그 브라우저의, 그 요청에, 그 서비스에만, 한 번만 쓰인다")
+    void loginResultIsBoundToBrowserRequestServiceAndUsedOnce() throws Exception {
+        String url = authorizeUrl("svc-a", RP_A, "st-1");
+
+        // 다른 브라우저가 콜백을 받는다(주소를 가로챘다) — 쿠키가 없다
+        Browser victim = new Browser(base());
+        String tx = startLogin(victim, url);
+        String code = hub().finish(tx, LoginOutcome.success(kim("svc-a", "sid-1")));
+        assertThat(new Browser(base()).get("/oidc/login/callback?tx=" + tx + "&code=" + code).status()).isEqualTo(400);
+        // 쿠키 이름은 맞고 값이 다르다
+        Browser forged = new Browser(base());
+        forged.cookies.put("__Host-idem_oidc_tx_" + tx, "not-the-binding-value");
+        assertThat(forged.get("/oidc/login/callback?tx=" + tx + "&code=" + code).status()).isEqualTo(400);
+        assertThat(new Browser(base()).get("/oidc/login/callback?tx=no-such-tx&code=x").status()).isEqualTo(400);
+        // 정작 그 브라우저는 된다(위의 실패가 왕복을 망가뜨리지 않았다)
+        Resp back = victim.get("/oidc/login/callback?tx=" + tx + "&code=" + code);
+        assertThat(back.status()).isEqualTo(302);
+
+        // 돌아온 요청이 떠날 때의 요청과 다르면(state 를 바꿨다) 로그인 결과를 쓰지 않는다 — 다시 hub 로
+        Resp changed = victim.get(back.location().replace("state=st-1", "state=st-2"));
+        assertThat(changed.location()).startsWith(HubStub.LOGIN_FRONT);
+        // 같은 요청은 코드를 받는다. 한 번만 — 같은 주소를 다시 열면 hub 로 간다
+        Resp toRp = victim.get(back.location());
+        assertThat(toRp.query()).containsKey("code").containsEntry("state", "st-1");
+        assertThat(victim.get(back.location()).location()).startsWith(HubStub.LOGIN_FRONT);
+        // 끝난 왕복의 콜백은 없다
+        assertThat(victim.get("/oidc/login/callback?tx=" + tx + "&code=" + code).status()).isEqualTo(400);
+
+        // 다른 서비스의 로그인 결과는 쓰지 않는다
+        Resp wrongService = signIn(new Browser(base()), url, LoginOutcome.success(kim("svc-b", "sid-1")));
+        assertThat(wrongService.query()).containsEntry("error", "access_denied").doesNotContainKey("code");
+        // 주소로 온 오류 · 결과는 믿지 않는다 — 코드 없는 콜백은 server_error 다
+        Browser noCode = new Browser(base());
+        String tx2 = startLogin(noCode, url);
+        Resp back2 = noCode.get("/oidc/login/callback?tx=" + tx2 + "&error=access_denied&error_description=" + enc("<script>x</script>"));
+        Resp result2 = noCode.get(back2.location());
+        assertThat(result2.query()).containsEntry("error", "server_error").doesNotContainKey("error_description").doesNotContainKey("code");
+    }
+
+    @Test
+    @DisplayName("한 브라우저의 로그인 둘이 서로를 망가뜨리지 않는다(탭 둘) — 왕복마다 쿠키가 따로다. 다섯을 넘으면 오래된 것부터 버린다")
+    void concurrentLoginsInOneBrowserDoNotCollide() throws Exception {
+        Browser browser = new Browser(base());
+        String txA = startLogin(browser, authorizeUrl("svc-a", RP_A, "st-a"));
+        String txB = startLogin(browser, authorizeUrl("svc-b", RP_B, "st-b"));
+        assertThat(browser.cookies).hasSize(2);
+
+        Resp toB = finishLogin(browser, txB, LoginOutcome.success(kim("svc-b", "sid-1")));       // 나중 것부터 끝낸다
+        Resp toA = finishLogin(browser, txA, LoginOutcome.success(kim("svc-a", "sid-1")));
+
+        assertThat(toA.location()).startsWith(RP_A);
+        assertThat(toB.location()).startsWith(RP_B);
+        assertThat(jwtClaims((String) exchange("svc-a", SECRET_A, toA.query().get("code"), RP_A).json().get("id_token")))
+                .containsEntry("sub", "pairwise-kim-svc-a").containsEntry("sid", "sid-1");
+        Resp tokensB = post(base(), "/oauth2/token", null, null, Map.of("grant_type", "authorization_code", "code", toB.query().get("code"),
+                "redirect_uri", RP_B, "code_verifier", VERIFIER, "client_id", "svc-b", "client_secret", SECRET_B));
+        assertThat(jwtClaims((String) tokensB.json().get("id_token"))).containsEntry("sub", "pairwise-kim-svc-b").containsEntry("sid", "sid-1");
+        assertThat(browser.cookies).isEmpty();
+
+        // 끝내지 않은 왕복이 쌓이지 않는다
+        String first = startLogin(browser, authorizeUrl("svc-a", RP_A, "st-0"));
+        for (int i = 1; i < 8; i++) startLogin(browser, authorizeUrl("svc-a", RP_A, "st-" + i));
+        assertThat(browser.cookies).hasSize(5);
+        assertThat(browser.cookies).doesNotContainKey("__Host-idem_oidc_tx_" + first);
+    }
+
+    @Test
+    @DisplayName("refresh 와 userinfo 는 hub 에 다시 묻는다 — 그사이 막힌 사용자는 invalid_grant · 401. hub 에 닿지 않으면 503 이고 토큰은 그대로 살아 있다")
+    void refreshAndUserInfoAskHubAgain() throws Exception {
+        Map<String, Object> tokens = tokensForA("sid-1");
+        String refreshToken = (String) tokens.get("refresh_token");
+        String access = (String) tokens.get("access_token");
+
+        hub().down = true;
+        Resp unavailable = refresh(refreshToken);
+        assertThat(unavailable.status()).isEqualTo(503);
+        assertThat(unavailable.json()).isEqualTo(Map.of("error", "temporarily_unavailable"));
+        assertThat(unavailable.headers().get("retry-after")).containsExactly("5");
+        Resp userInfoUnavailable = IssuerFlowSupport.get(base(), "/userinfo", access);
+        assertThat(userInfoUnavailable.status()).isEqualTo(503);
+        assertThat(userInfoUnavailable.json()).isEqualTo(Map.of("error", "temporarily_unavailable"));
+
+        hub().down = false;
+        hub().blocked.add("user-kim");
+        Resp denied = refresh(refreshToken);
+        assertThat(denied.status()).isEqualTo(400);
+        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-IDO-120");
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", access).status()).isEqualTo(401);
+
+        hub().blocked.clear();                                               // 거절과 503 은 토큰을 쓰지 않았다
+        Resp ok = refresh(refreshToken);
+        assertThat(ok.status()).as(ok.body()).isEqualTo(200);
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", (String) ok.json().get("access_token")).status()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("hub 에 닿지 않으면 닫힌 쪽으로 — 로그인 시작 · 결과 수령은 RP 에 temporarily_unavailable, client 조회는 503(모르는 client 로 답하지 않는다)")
+    void hubOutageFailsClosed() throws Exception {
+        hub().down = true;
+        Resp atStart = new Browser(base()).get(authorizeUrl("svc-a", RP_A, "st-1"));
+        assertThat(atStart.status()).isEqualTo(302);
+        assertThat(atStart.location()).startsWith(RP_A + "?");
+        assertThat(atStart.query()).containsOnlyKeys("error", "state").containsEntry("error", "temporarily_unavailable").containsEntry("state", "st-1");
+        assertThat(atStart.setCookies()).isEmpty();
+
+        hub().down = false;
+        Browser browser = new Browser(base());
+        String tx = startLogin(browser, authorizeUrl("svc-a", RP_A, "st-2"));
+        String code = hub().finish(tx, LoginOutcome.success(kim("svc-a", "sid-1")));
+        hub().down = true;
+        Resp back = browser.get("/oidc/login/callback?tx=" + tx + "&code=" + code);
+        Resp atConsume = browser.get(back.location());
+        assertThat(atConsume.query()).containsEntry("error", "temporarily_unavailable").containsEntry("state", "st-2").doesNotContainKey("code");
+
+        hub().down = false;
+        hub().clientsDown = true;
+        Resp authorize = new Browser(base()).get(authorizeUrl("svc-a", RP_A, "st-3"));
+        assertThat(authorize.status()).isEqualTo(503);
+        assertThat(authorize.location()).isNull();
+        Resp token = post(base(), "/oauth2/token", "svc-a", SECRET_A, Map.of("grant_type", "refresh_token", "refresh_token", "x"));
+        assertThat(token.status()).isEqualTo(503);
+        assertThat(token.json()).isEqualTo(Map.of("error", "temporarily_unavailable"));
+    }
+
+    // ── client ──────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("introspect 는 호출한 client 의 토큰에만 답한다. 남의 토큰은 폐기하지도 못한다")
+    void introspectionAndRevocationAreForOwnTokensOnly() throws Exception {
+        String access = (String) tokensForA("sid-1").get("access_token");
+        Map<String, String> asB = Map.of("token", access, "client_id", "svc-b", "client_secret", SECRET_B);
+
+        assertThat(post(base(), "/oauth2/introspect", null, null, asB).json()).isEqualTo(Map.of("active", false));
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", "no-such-token")).json()).isEqualTo(Map.of("active", false));
+        assertThat(post(base(), "/oauth2/revoke", null, null, asB).status()).isEqualTo(400);
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", access)).json()).containsEntry("active", true);
+    }
+
+    @Test
+    @DisplayName("client 인증 — 틀린 secret 은 401. 회전 중에는 옛 secret 과 새 secret 을 함께 받는다. 인증 방식은 프로파일이 고른 하나뿐이다")
+    void clientAuthentication() throws Exception {
+        String refreshToken = (String) tokensForA("sid-1").get("refresh_token");
+        Map<String, String> form = Map.of("grant_type", "refresh_token", "refresh_token", refreshToken);
+
+        Resp wrong = post(base(), "/oauth2/token", "svc-a", "not-the-secret", form);
+        assertThat(wrong.status()).isEqualTo(401);
+        assertThat(wrong.json()).containsEntry("error", "invalid_client");
+        // svc-a 는 basic 이다 — 폼에 실어 보내면 받지 않는다
+        Map<String, String> posted = new LinkedHashMap<>(form);
+        posted.put("client_id", "svc-a");
+        posted.put("client_secret", SECRET_A);
+        assertThat(post(base(), "/oauth2/token", null, null, posted).status()).isEqualTo(401);
+        // svc-b 는 post 다 — basic 으로는 받지 않는다
+        assertThat(post(base(), "/oauth2/introspect", "svc-b", SECRET_B, Map.of("token", "x")).status()).isEqualTo(401);
+        // gate 가 받은 것은 해시다 — 해시를 secret 으로 내도 통하지 않는다
+        assertThat(post(base(), "/oauth2/token", "svc-a", secretHash(SECRET_A), form).status()).isEqualTo(401);
+
+        // 회전: 옛 것과 새 것 둘 다
+        String rotated = "new-secret-a-0123456789abcdef0123456789";
+        hub().clients.put("svc-a", new OidcClient("svc-a", true, List.of(secretHash(rotated), secretHash(SECRET_A)), Set.of(RP_A), OidcClient.BASIC));
+        Resp withOld = post(base(), "/oauth2/token", "svc-a", SECRET_A, form);
+        assertThat(withOld.status()).as(withOld.body()).isEqualTo(200);
+        Resp withNew = post(base(), "/oauth2/token", "svc-a", rotated,
+                Map.of("grant_type", "refresh_token", "refresh_token", (String) withOld.json().get("refresh_token")));
+        assertThat(withNew.status()).as(withNew.body()).isEqualTo(200);
+        // 겹침 기간이 끝났다 — 옛 것은 안 된다
+        hub().clients.put("svc-a", new OidcClient("svc-a", true, List.of(secretHash(rotated)), Set.of(RP_A), OidcClient.BASIC));
+        assertThat(post(base(), "/oauth2/token", "svc-a", SECRET_A, form).status()).isEqualTo(401);
+    }
+}

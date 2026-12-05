@@ -107,6 +107,11 @@ class IssuerConfigurationIntegrationTest {
     void encoderSignsWithRegistryKeyAndJwksVerifies() throws Exception {
         assertThat(encoder).isInstanceOf(IdemJwtEncoder.class);
         assertThat(context.getBeanNamesForType(JWKSource.class)).containsExactly("issuerJwkSource");   // 키의 출처는 레지스트리 하나다
+        // 보안 체인은 둘 — 발급 엔드포인트의 것이 앞, "나머지는 통과" 가 뒤
+        assertThat(context.getBeanNamesForType(org.springframework.security.web.SecurityFilterChain.class))
+                .containsExactlyInAnyOrder("issuerChain", "everythingElse");
+        // hub 연결이 아직 없다(2d) — client 가 하나도 없는 자리다
+        assertThat(context.getBean(io.github.hipstermin.idem.gate.issuer.hub.HubGateway.class).findClient("svc-a")).isEmpty();
         assertThat(context.getBeanDefinitionNames()).noneMatch(name -> name.contains("oauth2.server.authorization.autoconfigure"));
         Instant now = Instant.now();
         Jwt jwt = encoder.encode(JwtEncoderParameters.from(JwtClaimsSet.builder().issuer(props.issuer()).subject("pw-x")
