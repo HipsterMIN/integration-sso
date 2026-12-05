@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import java.net.URI;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -66,11 +67,11 @@ public class LlmClient {
         try {
             JsonNode root = objectMapper.readTree(res.getBody());
             JsonNode content = root.path("choices").path(0).path("message").path("content");
-            if (!content.isTextual() || content.asText().isBlank()) {
+            if (!JsonNodes.isTextual(content) || JsonNodes.asText(content).isBlank()) {
                 throw new PlatformException(PlatformErrorCode.AI_OUTPUT_INVALID, correlationId, "choices[0].message.content 없음");
             }
-            log.info("[AI] LLM 응답: model={} ms={} chars={} cid={}", props.getModel(), System.currentTimeMillis() - t0, content.asText().length(), correlationId);
-            return content.asText();
+            log.info("[AI] LLM 응답: model={} ms={} chars={} cid={}", props.getModel(), System.currentTimeMillis() - t0, JsonNodes.asText(content).length(), correlationId);
+            return JsonNodes.asText(content);
         } catch (java.io.IOException e) {
             throw new PlatformException(PlatformErrorCode.AI_OUTPUT_INVALID, correlationId, "응답 JSON 해석 실패: " + e.getMessage());
         }

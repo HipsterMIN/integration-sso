@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.plugin.anyid;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import jakarta.annotation.PostConstruct;
 import java.util.Base64;
 import lombok.extern.slf4j.Slf4j;
@@ -214,7 +215,7 @@ public class AnyIdKmsClient {
             JsonNode root = objectMapper.readTree(response.getBody());
             assertKdistSuccess(root);
 
-            String encKey = root.path("enc_key").asText();
+            String encKey = JsonNodes.asText(root.path("enc_key"));
             if (encKey.isBlank()) {
                 throw new KmsDecryptException("[AnyId-KMS] kdist 응답에 enc_key 없음", null);
             }
@@ -370,9 +371,9 @@ public class AnyIdKmsClient {
 
     /** Any-ID kdist 응답 성공 여부 검증 */
     private void assertKdistSuccess(JsonNode root) {
-        String resultCode = root.path("result_code").asText("9999");
+        String resultCode = JsonNodes.asText(root.path("result_code"), "9999");
         if (!"0000".equals(resultCode)) {
-            String resultMsg = root.path("result_msg").asText("unknown");
+            String resultMsg = JsonNodes.asText(root.path("result_msg"), "unknown");
             throw new KmsDecryptException(
                     String.format("[AnyId-KMS] kdist API 오류: result_code=%s result_msg=%s",
                             resultCode, resultMsg), null);

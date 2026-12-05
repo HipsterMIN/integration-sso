@@ -103,7 +103,7 @@ AI 몫으로 남은 조건부 항목은 1.2 Keycloak 26.8(결정 D9), Spring Boo
 | 1 | PR #296 머지 | — | ✅ 2026-12-05 (main `9aacafc`) |
 | 2 | 결정 기록 — ADR-016·이 절 | 1일 | ✅ 2026-12-05 #297 (main `ca66d57`) |
 | 3 | 1.2.0 체크포인트 — 버전 커밋, 태그는 사용자(§5.5 #4) | 1일 | ✅ 2026-12-05 #298 (main `ece26c9`) — 태그 `v1.2.0` 은 사용자 |
-| 4 | Spring Boot 4 + Jackson 3 (§6 #1) | 3~5주 | 1단계 PR-2.0-1a(Boot 4.2.0 + Jackson 2 공존) 2026-12-05 — 2단계 PR-2.0-1b(Jackson 3)는 셋으로 나눴다: 1b-1 골든 테스트 2026-12-05, 1b-2 준비 리팩터링·1b-3 전환이 남았다 |
+| 4 | Spring Boot 4 + Jackson 3 (§6 #1) | 3~5주 | 1단계 PR-2.0-1a(Boot 4.2.0 + Jackson 2 공존) 2026-12-05 — 2단계 PR-2.0-1b(Jackson 3)는 셋으로 나눴다: 1b-1 골든 테스트·1b-2 준비 리팩터링 2026-12-05, 1b-3 전환이 남았다 |
 | 5 | 자체 발급 엔진 · 이용자용 아이디/비밀번호 인증 수단 · Keycloak 제거 (§6 #2~#4) | 6~10주 | |
 | 6 | API 경로·오류 코드 개명, 호환 계층·업그레이드 스크립트 제거 (§6 #5) | 미산정 | |
 | 7 | 전 항목 재시험·매뉴얼·증적 재작성, 4차 적대적 점검 → `v2.0.0` (§6 #6) | 4주 안팎 | |
@@ -296,8 +296,8 @@ PR 단위로 나눈다. 순서는 의존 관계 순이며 병행 가능한 것�
 |---|---|---|
 | PR-2.0-1a | 1단계 — Spring Boot 4.2.0 + Jackson 2 공존. 시험 컴파일 3회차는 이 작업에 흡수했다. 억제 19건·`.trivyignore` 3건·`SpringAdvisoryGuardTest` 제거, 이미지의 jar 추출 명령, hub 추적 속성 키, CI 의 K8s 리허설 경로 필터 | 2026-12-05 |
 | PR-2.0-1b-1 | 2단계의 첫 PR — **직렬화 계약 골든 테스트**. 제품이 쓰는 매퍼 전부(웹 매퍼 3 · Spring Boot 자동 구성 2 · Redis·Kafka 직렬화기 · 상태 저장용 매퍼)의 지금 동작을, 매퍼 타입을 모르는 탐침(`JsonContractProbe` — idem-common 테스트 픽스처, 쓰기 17·읽기 62 표본)으로 고정. 도메인 이벤트·티켓·서비스 프로파일·이벤트 피드 응답의 정확한 JSON, hub 전체 컨텍스트의 MVC 변환기. 제품 코드 변경 없음. Jackson 2 ↔ 3 실측 차이는 `analysis/spring-boot-4-assessment.md` §9 | 2026-12-05 |
-| PR-2.0-1b-2 | **준비 리팩터링**(Jackson 2 위에서, 동작 보존) — 매퍼를 만드는 16곳을 idem-common 의 공장 하나로, 트리 읽기(`asText()`·`asInt()` … — Jackson 3 에서 null·객체 노드의 뜻이 달라진다)를 도우미로 모은다. 트리 계약 테스트. 전환 PR 의 차이를 import 와 공장 내부로 줄이는 것이 목적이다 | 다음 |
-| PR-2.0-1b-3 | **전환** — Jackson 3 패키지 이행. 범위(1a 뒤 측정): `com.fasterxml.jackson` import 가 main 143·test 74 파일이고 그중 52 는 애너테이션만 써서 그대로다. 공장 내부를 Jackson 3 으로(속성 정렬 끔 · 모르는 속성 · 원시 타입 null · 뒤따르는 토큰을 종전대로), 공존 장치 제거(`spring-boot-jackson2`·`Jackson2Http`·`Jackson2CoexistenceEnvironmentPostProcessor`·WebClient 코덱 2곳), Kafka·Redis 의 Jackson 2 직렬화기(`JsonSerializer`·`GenericJackson2JsonRedisSerializer` — 4.2 에서 제거 예정 표시), Lombok `jacksonVersion` 3, networknt 3.x, jjwt. 골든 테스트는 그대로 통과해야 하고, 실스택 응답을 앞뒤로 대조한다 | |
+| PR-2.0-1b-2 | **준비 리팩터링**(Jackson 2 위에서, 동작 보존) — 매퍼를 만드는 16곳을 idem-common 의 공장 `JsonMappers`(`lenient`·`strict`·`plain`)로, 트리 읽기 110곳(`asText()`·`asInt()` … — Jackson 3 에서 노드 종류 30가지 중 24가지의 답이 달라진다)을 `JsonNodes` 로 모았다. 계약 테스트(`JsonNodesContractTest`·`JsonMappersContractTest`)와 가드(`JsonUsageGuardTest` — 제품 코드의 직접 사용 금지). 테스트 쪽의 모듈 등록 18곳도 공장으로 | 2026-12-05 |
+| PR-2.0-1b-3 | **전환** — Jackson 3 패키지 이행. 범위(1a 뒤 측정): `com.fasterxml.jackson` import 가 main 143·test 74 파일이고 그중 52 는 애너테이션만 써서 그대로다. 공장 내부를 Jackson 3 으로(속성 정렬 끔 · 모르는 속성 · 원시 타입 null · 뒤따르는 토큰을 종전대로), 공존 장치 제거(`spring-boot-jackson2`·`Jackson2Http`·`Jackson2CoexistenceEnvironmentPostProcessor`·WebClient 코덱 2곳), Kafka·Redis 의 Jackson 2 직렬화기(`JsonSerializer`·`GenericJackson2JsonRedisSerializer` — 4.2 에서 제거 예정 표시), Lombok `jacksonVersion` 3, networknt 3.x, jjwt. 골든 테스트는 그대로 통과해야 하고, 실스택 응답을 앞뒤로 대조한다 | 다음 |
 | (미정) | Kafka 를 켠 구성의 기존 결함(§8) — 고칠지 뺄지 결정이 먼저다. 고친다면 브로커를 쓰는 IT·컨텍스트 기동 테스트와 함께, 1b 앞이 좋다(1b 가 Kafka 직렬화기를 바꾼다) | 결정 대기 |
 
 평가 문서 §6 의 검증 목록 가운데 1a 에서 하지 않은 것: 콘솔 캡처 스크립트 2종(응답 형식이 Jackson 2 그대로라 전환 PR 1b-3 에서 실스택 응답을 앞뒤로 대조할 때 함께 본다).

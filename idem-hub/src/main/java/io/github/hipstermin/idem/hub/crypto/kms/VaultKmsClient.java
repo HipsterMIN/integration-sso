@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.crypto.kms;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import jakarta.annotation.PostConstruct;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -431,7 +432,7 @@ public class VaultKmsClient implements KmsClient {
         JsonNode data = root.path("data");
 
         if ("encrypt".equals(operation)) {
-            String ct = data.path("ciphertext").asText();
+            String ct = JsonNodes.asText(data.path("ciphertext"));
             if (ct.isBlank()) {
                 throw new KmsEncryptException("[KMS-Vault] 응답에 ciphertext 없음: " + responseBody, null);
             }
@@ -439,7 +440,7 @@ public class VaultKmsClient implements KmsClient {
                       ct.length() > 20 ? ct.substring(0, 20) + "..." : ct);
             return ct;
         } else {
-            String pt = data.path("plaintext").asText();
+            String pt = JsonNodes.asText(data.path("plaintext"));
             if (pt.isBlank()) {
                 throw new KmsDecryptException("[KMS-Vault] 응답에 plaintext 없음: " + responseBody, null);
             }
@@ -481,8 +482,7 @@ public class VaultKmsClient implements KmsClient {
             String body = "{\"role_id\":\"" + roleId + "\",\"secret_id\":\"" + secretId + "\"}";
             ResponseEntity<String> resp = restTemplate.postForEntity(
                 url, new HttpEntity<>(body, jsonHeaders()), String.class);
-            String token = objectMapper.readTree(resp.getBody())
-                               .path("auth").path("client_token").asText();
+            String token = JsonNodes.asText(objectMapper.readTree(resp.getBody()).path("auth").path("client_token"));
             if (token.isBlank()) {
                 log.error("[KMS-Vault] AppRole 로그인 응답에 client_token 없음");
                 return null;
@@ -512,8 +512,7 @@ public class VaultKmsClient implements KmsClient {
             String body = "{\"role\":\"" + k8sRole + "\",\"jwt\":\"" + jwt + "\"}";
             ResponseEntity<String> resp = restTemplate.postForEntity(
                 url, new HttpEntity<>(body, jsonHeaders()), String.class);
-            String token = objectMapper.readTree(resp.getBody())
-                               .path("auth").path("client_token").asText();
+            String token = JsonNodes.asText(objectMapper.readTree(resp.getBody()).path("auth").path("client_token"));
             if (token.isBlank()) {
                 log.error("[KMS-Vault] Kubernetes 로그인 응답에 client_token 없음");
                 return null;

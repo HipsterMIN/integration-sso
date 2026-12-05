@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.plugin.anyid;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.common.spi.broker.BrokerAuthCompletion;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.common.util.UuidV7;
@@ -144,8 +145,8 @@ public class AnyIdController {
         try {
             var ssoData = anyIdBrokerAdapter.verifySsoToken(txId, cid);
 
-            String userId    = ssoData.path("userId").asText();
-            String authLevel = ssoData.path("authLevel").asText("L1");
+            String userId    = JsonNodes.asText(ssoData.path("userId"));
+            String authLevel = JsonNodes.asText(ssoData.path("authLevel"), "L1");
 
             BrokerAuthCompletion.Result result = completion.complete(new BrokerAuthCompletion.Command(
                     cid, normalizeProviderCode(provider), txId, userId, authLevel, returnUrl));

@@ -6,6 +6,17 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-1b-2 — 준비 리팩터링: 매퍼 공장 `JsonMappers` · 트리 읽기 `JsonNodes` (2026-12-05, 플랜 §6 #1)
+
+- **무엇**: Jackson 판에 따라 동작이 달라지는 두 지점을 **Jackson 2 위에서, 동작을 바꾸지 않고** 한곳으로 모았다. 매퍼를 만드는 16곳은 `JsonMappers`(idem-common)에서 받고, 트리에서 값을 꺼내는 110곳은 `JsonNodes` 를 거친다. 전환 PR(1b-3)이 바꿀 곳을 import 와 이 두 클래스의 안쪽으로 줄이는 것이 목적이다.
+- **`JsonMappers`** — 구성은 셋뿐이다: `lenient()`(시각 ISO · 모르는 속성 버림 — 앱의 `ObjectMapper` 빈 3, Handoff 로그인 요청 저장, Kafka 소비 3) · `strict()`(시각 ISO · 모르는 속성에서 실패 — Redis 직렬화기 3, Kafka 발행 3) · `plain()`(기본값 — OIDC state 2, id_token 본문 읽기 1). 종전 16곳의 설정을 그대로 옮겼다. Kafka 소비 쪽 셋은 쓰기 설정이 없던 것을 `lenient()` 로 받는다 — 역직렬화기는 읽기만 해서 차이가 없다.
+- **`JsonNodes`** — `asText(node)` · `asText(node, 대체값)` · `asInt` · `asLong` · `asBoolean` · `isTextual` · `fieldNames`. 지금은 Jackson 2 의 같은 이름 메서드를 그대로 부른다. `JsonNodesContractTest` 가 노드 종류 30가지(문자열 12 · 숫자 10 · 불리언 · null · 객체·배열 · 없는 값) × 접근자 9가지의 답을 글자 단위로 고정한다. **Jackson 3 의 같은 이름 메서드는 그 30가지 중 24가지에서 다르게 답하거나 예외를 던진다**(실측 — 숫자가 아닌 문자열의 `asBoolean()`, 불리언·넘치는 수·소수 문자열의 `asInt(대체값)`, 객체·배열의 `asText()`, null 의 `asText()`). 호출부는 IdP 토큰·KMS·SCIM·LLM·AnyID 응답을 읽는 곳이라, 그대로 두면 "값 없음" 이던 경로가 예외로 바뀐다.
+- **JSON null 이 `"null"` 문자열이 되는 것**(Jackson 2 의 `asText()`)도 그대로 옮겼다. 호출부가 바라는 동작이 아닐 수 있지만 이 PR 은 동작을 바꾸지 않는다 — 고칠 곳은 호출부에서 대체값을 주는 쪽으로 따로 본다.
+- **가드** `JsonUsageGuardTest`: 모든 모듈의 `src/main/java` 에서 매퍼를 직접 만들거나(`new ObjectMapper(` …) 트리 접근자를 직접 부르면(`.asText(` …) 실패한다. 테스트 코드는 대상이 아니다.
+- **테스트 쪽**: 모듈을 등록해 매퍼를 만들던 18곳(`findAndRegisterModules()` · `registerModule(new JavaTimeModule())` …)을 공장으로 바꿨다 — Jackson 3 에 없는 API 이고, 테스트 대상이 실제로 받는 매퍼(앱의 빈)와 같은 구성으로 시험하게 된다. `JsonContractReferenceTest` 는 `JsonMappersContractTest` 가 됐다(공장의 세 구성 · `readTree` 의 뒤따르는 토큰·빈 입력).
+- **플러그인**: AnyID 플러그인의 트리 읽기 15곳도 옮겼다(1b-1 의 조사는 `plugins/` 를 빠뜨렸다 — 가드는 저장소의 모든 `src/main/java` 를 스스로 찾는다).
+- **CI — OWASP 결과 요약**: `Found 0 vulnerabilities` 한 줄로는 무엇을 검사했는지 알 수 없다(예전 run 34049253507 의 0건은 무검사였다). 리포트에서 분석한 의존성 수 · 모듈별 분포 · CPE 가 식별된 수 · 탐지·억제 내역을 로그에 남기는 단계를 넣었다.
+
 ### 2.0 · PR-2.0-1b-1 — 직렬화 계약 골든 테스트: Jackson 3 이행 전에 지금 동작을 고정 (2026-12-05, 플랜 §6 #1)
 
 - **무엇**: Jackson 3 으로 옮기기 전에, 제품이 쓰는 JSON 매퍼 전부의 **지금 동작(Jackson 2.21.8)** 을 테스트로 고정했다. 제품 코드는 건드리지 않았다 — 테스트·테스트 픽스처·CI 정의뿐이다. PR-2.0-1b 는 셋으로 나눈다: 골든 테스트(이 PR) → 준비 리팩터링(Jackson 2 위에서 매퍼 생성과 트리 읽기를 한곳으로 모은다, 동작 보존) → 전환.

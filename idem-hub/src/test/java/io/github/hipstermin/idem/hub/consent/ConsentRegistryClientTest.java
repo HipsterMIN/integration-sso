@@ -12,10 +12,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
@@ -32,7 +31,7 @@ class ConsentRegistryClientTest {
 
     private final RestTemplate rest = new RestTemplate();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(rest).build();
-    private final ObjectMapper om = JsonMapper.builder().findAndAddModules().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+    private final ObjectMapper om = JsonMappers.lenient();
     private final ConsentRegistryClient sut = new ConsentRegistryClient(rest, om, "http://registry.test/", "k-internal");
 
     private static final String ITEMS = "[{\"versionId\":\"v1\",\"consentType\":\"TERMS_OF_SERVICE\",\"status\":\"ACTIVE\",\"versionTag\":\"2026-10\",\"title\":\"이용약관\","

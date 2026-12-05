@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.gate.keycloak.dto.KeycloakIdTokenClaims;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -71,8 +72,8 @@ public class KeycloakJwksVerifier {
             String   headerJson = new String(
                     Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8);
             JsonNode header     = objectMapper.readTree(headerJson);
-            String   kid        = header.path("kid").asText();
-            String   alg        = header.path("alg").asText(ALG_RS256);
+            String   kid        = JsonNodes.asText(header.path("kid"));
+            String   alg        = JsonNodes.asText(header.path("alg"), ALG_RS256);
 
             if (!ALG_RS256.equalsIgnoreCase(alg)) {
                 throw new PlatformException(PlatformErrorCode.IDP_SIGNATURE_MISMATCH, correlationId,
@@ -150,10 +151,10 @@ public class KeycloakJwksVerifier {
             JsonNode keys     = jwks.path("keys");
 
             for (JsonNode key : keys) {
-                if (kid.equals(key.path("kid").asText())) {
+                if (kid.equals(JsonNodes.asText(key.path("kid")))) {
                     // RSA n (modulus), e (exponent) 추출
-                    byte[]     nBytes = Base64.getUrlDecoder().decode(key.path("n").asText());
-                    byte[]     eBytes = Base64.getUrlDecoder().decode(key.path("e").asText());
+                    byte[]     nBytes = Base64.getUrlDecoder().decode(JsonNodes.asText(key.path("n")));
+                    byte[]     eBytes = Base64.getUrlDecoder().decode(JsonNodes.asText(key.path("e")));
                     BigInteger n      = new BigInteger(1, nBytes);
                     BigInteger e      = new BigInteger(1, eBytes);
 

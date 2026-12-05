@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.scim;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -84,7 +85,7 @@ public class ScimClient {
         body.put("userName", externalId);
         body.put("active", active);
         JsonNode created = send(t, HttpMethod.POST, "/Users", body);
-        String newId = created != null ? created.path("id").asText(null) : null;
+        String newId = created != null ? JsonNodes.asText(created.path("id"), null) : null;
         return newId != null ? newId : findUserId(t, externalId).orElse(null);
     }
 
@@ -134,7 +135,7 @@ public class ScimClient {
         body.put("schemas", List.of(SCHEMA_GROUP));
         body.put("displayName", displayName);
         JsonNode created = send(t, HttpMethod.POST, "/Groups", body);
-        String id = created != null ? created.path("id").asText(null) : null;
+        String id = created != null ? JsonNodes.asText(created.path("id"), null) : null;
         if (id == null) id = findGroupId(t, displayName).orElse(null);
         if (id == null) throw new ScimException(502, "그룹 생성 응답에 id 없음: " + displayName);
         return id;
@@ -204,7 +205,7 @@ public class ScimClient {
         if (list == null) return Optional.empty();
         JsonNode resources = list.path("Resources");
         if (!resources.isArray() || resources.isEmpty()) return Optional.empty();
-        String id = resources.get(0).path("id").asText(null);
+        String id = JsonNodes.asText(resources.get(0).path("id"), null);
         return Optional.ofNullable(id);
     }
 

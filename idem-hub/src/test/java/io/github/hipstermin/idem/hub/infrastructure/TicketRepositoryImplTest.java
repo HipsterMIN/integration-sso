@@ -14,6 +14,7 @@ import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.HandoffTicket;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,8 +59,7 @@ class TicketRepositoryImplTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.findAndRegisterModules(); // Instant 직렬화
+        objectMapper = JsonMappers.lenient();
 
         sut = new TicketRepositoryImpl(redisTemplate, jdbcTemplate, objectMapper);
 

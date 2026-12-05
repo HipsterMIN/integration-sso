@@ -1,8 +1,7 @@
 package io.github.hipstermin.idem.registry.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.common.messaging.KafkaOptional;
 import java.util.HashMap;
 import java.util.Map;
@@ -80,9 +79,7 @@ public class KafkaProducerConfig {
     }
 
     private JsonSerializer<Object> jsonSerializer() {
-        ObjectMapper om = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        ObjectMapper om = JsonMappers.strict();
         return new JsonSerializer<>(om);
     }
 }

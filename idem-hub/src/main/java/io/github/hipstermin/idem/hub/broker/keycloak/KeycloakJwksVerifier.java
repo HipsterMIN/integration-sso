@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.hub.broker.keycloak.dto.KeycloakJwtClaims;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jws;
@@ -126,13 +127,13 @@ public class KeycloakJwksVerifier {
             }
 
             for (JsonNode key : keys) {
-                String keyId  = key.path("kid").asText();
-                String keyUse = key.path("use").asText();
-                String kty    = key.path("kty").asText();
+                String keyId  = JsonNodes.asText(key.path("kid"));
+                String keyUse = JsonNodes.asText(key.path("use"));
+                String kty    = JsonNodes.asText(key.path("kty"));
 
                 if (kid.equals(keyId) && "sig".equals(keyUse) && "RSA".equals(kty)) {
-                    String nStr = key.path("n").asText();
-                    String eStr = key.path("e").asText();
+                    String nStr = JsonNodes.asText(key.path("n"));
+                    String eStr = JsonNodes.asText(key.path("e"));
                     return buildRsaPublicKey(nStr, eStr);
                 }
             }
@@ -156,7 +157,7 @@ public class KeycloakJwksVerifier {
             String[] parts  = jwt.split("\\.");
             String   header = new String(Base64.getUrlDecoder().decode(parts[0]));
             JsonNode node   = objectMapper.readTree(header);
-            String   kid    = node.path("kid").asText();
+            String   kid    = JsonNodes.asText(node.path("kid"));
             if (kid.isBlank()) throw new IllegalArgumentException("kid 클레임 없음");
             return kid;
         } catch (Exception e) {

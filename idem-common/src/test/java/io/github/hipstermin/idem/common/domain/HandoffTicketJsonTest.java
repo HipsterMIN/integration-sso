@@ -3,8 +3,7 @@ package io.github.hipstermin.idem.common.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,7 +17,7 @@ import org.junit.jupiter.api.Test;
 @DisplayName("HandoffTicket — JSON 직렬화/역직렬화 왕복")
 class HandoffTicketJsonTest {
 
-    private final ObjectMapper om = JsonMapper.builder().addModule(new JavaTimeModule()).build();
+    private final ObjectMapper om = JsonMappers.lenient();
 
     @Test
     @DisplayName("빌더로 만든 티켓을 JSON 으로 쓰고 다시 읽으면 모든 필드가 보존된다")

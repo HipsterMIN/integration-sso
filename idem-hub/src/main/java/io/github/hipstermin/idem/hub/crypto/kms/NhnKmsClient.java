@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.crypto.kms;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import jakarta.annotation.PostConstruct;
 import java.util.Base64;
 import lombok.extern.slf4j.Slf4j;
@@ -234,7 +235,7 @@ public class NhnKmsClient implements KmsClient {
             String url = endpoint + "/keymanager/v1.0/appkey/" + appkey + "/confirm";
             ResponseEntity<String> resp = restTemplate.getForEntity(url, String.class);
             JsonNode root = objectMapper.readTree(resp.getBody());
-            boolean success = root.path("header").path("isSuccessful").asBoolean(false);
+            boolean success = JsonNodes.asBoolean(root.path("header").path("isSuccessful"), false);
             if (success) {
                 log.debug("[KMS-NHN] 헬스체크 성공");
             }
@@ -275,7 +276,7 @@ public class NhnKmsClient implements KmsClient {
 
             assertSkmSuccess(root, "기밀 데이터 조회");
 
-            String secret = root.path("body").path("secret").asText();
+            String secret = JsonNodes.asText(root.path("body").path("secret"));
             if (secret.isBlank()) {
                 throw new KmsDecryptException("[KMS-NHN] 기밀 데이터가 비어 있음: keyId=" + secretKeyId, null);
             }
@@ -325,7 +326,7 @@ public class NhnKmsClient implements KmsClient {
 
             assertSkmSuccess(root, "대칭 키 복호화");
 
-            String plaintext = root.path("body").path("plaintext").asText();
+            String plaintext = JsonNodes.asText(root.path("body").path("plaintext"));
             if (plaintext.isBlank()) {
                 throw new KmsDecryptException("[KMS-NHN] 복호화 결과가 비어 있음: keyId=" + symKeyId, null);
             }
@@ -374,7 +375,7 @@ public class NhnKmsClient implements KmsClient {
 
             assertSkmSuccess(root, "대칭 키 암호화");
 
-            String ciphertext = root.path("body").path("ciphertext").asText();
+            String ciphertext = JsonNodes.asText(root.path("body").path("ciphertext"));
             if (ciphertext.isBlank()) {
                 throw new KmsEncryptException("[KMS-NHN] 암호화 결과가 비어 있음: keyId=" + symKeyId, null);
             }
@@ -403,10 +404,10 @@ public class NhnKmsClient implements KmsClient {
      */
     private void assertSkmSuccess(JsonNode root, String operation) {
         JsonNode header = root.path("header");
-        boolean success = header.path("isSuccessful").asBoolean(false);
+        boolean success = JsonNodes.asBoolean(header.path("isSuccessful"), false);
         if (!success) {
-            int code    = header.path("resultCode").asInt(-1);
-            String msg  = header.path("resultMessage").asText("unknown");
+            int code    = JsonNodes.asInt(header.path("resultCode"), -1);
+            String msg  = JsonNodes.asText(header.path("resultMessage"), "unknown");
             throw new KmsDecryptException(
                     String.format("[KMS-NHN] %s API 오류: resultCode=%d message=%s", operation, code, msg), null);
         }

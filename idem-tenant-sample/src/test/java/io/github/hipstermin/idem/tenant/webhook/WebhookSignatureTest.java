@@ -6,7 +6,7 @@ import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.lenient;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.tenant.session.AgencySessionService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -54,8 +54,7 @@ class WebhookSignatureTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper = JsonMappers.lenient();
         controller = new WebhookInboundController(jdbcTemplate, agencySessionService, objectMapper);
         ReflectionTestUtils.setField(controller, "signingSecret", SIGNING_SECRET);
         ReflectionTestUtils.setField(controller, "agencyCode", AGENCY_CODE);

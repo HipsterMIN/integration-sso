@@ -10,9 +10,9 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -64,7 +64,7 @@ class AdminAuthServiceTest {
         given(values.setIfAbsent(anyString(), anyString(), any(java.time.Duration.class)))
                 .willAnswer(inv -> kv.putIfAbsent(inv.getArgument(0, String.class), inv.getArgument(1, String.class)) == null);
         given(redis.delete(anyString())).willAnswer(inv -> kv.remove(inv.getArgument(0, String.class)) != null);
-        sessions = new AdminSessionStore(redis, new ObjectMapper().findAndRegisterModules(), props);
+        sessions = new AdminSessionStore(redis, JsonMappers.lenient(), props);
         sut = new AdminAuthService(users, sessions, totp, cipher, policy, props, auditor, jdbc);
         user = AdminUserEntity.builder().adminId("a1").username("alice").role(AdminRole.POLICY_ADMIN)
                 .passwordHash(policy.hash("Correct-Horse-9")).mustChangePassword(false).build();

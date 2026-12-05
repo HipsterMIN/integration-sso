@@ -1,8 +1,7 @@
 package io.github.hipstermin.idem.hub.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.hub.broker.provider.ProviderConfig;
 import java.time.Duration;
 import org.springframework.cache.annotation.EnableCaching;
@@ -38,9 +37,7 @@ public class RedisConfig {
         RedisTemplate<String, Object> template = new RedisTemplate<>();
         template.setConnectionFactory(factory);
 
-        ObjectMapper om = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        ObjectMapper om = JsonMappers.strict();
 
         GenericJackson2JsonRedisSerializer jsonSerializer =
                 new GenericJackson2JsonRedisSerializer(om);
@@ -60,9 +57,7 @@ public class RedisConfig {
      */
     @Bean
     public RedisCacheManager cacheManager(RedisConnectionFactory factory) {
-        ObjectMapper om = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        ObjectMapper om = JsonMappers.strict();
 
         RedisCacheConfiguration defaultCfg = RedisCacheConfiguration.defaultCacheConfig()
                 .serializeKeysWith(

@@ -248,10 +248,11 @@ jobs:
             owasp-nvd-${{ hashFiles('build.gradle.kts') }}-
             owasp-nvd-
 
-      # 2.0 PR-2.0-1b(run 47491977280): 캐시에서 되살린 데이터 디렉터리에 잠금 파일이 남아 있으면 dependency-check 가
-      # "다른 갱신이 진행 중" 으로 보고 15초 × 160회(40분)를 기다린 뒤 "Unable to obtain the update lock" 으로 실패한다
-      # (WriteLock — 30분이 지난 잠금만 스스로 지운다. 그 run 은 NVD 동기화 뒤 RetireJS 저장소 잠금에서 정확히 40분을 썼다).
-      # 호스트 러너는 매번 새 머신이라 되살린 잠금의 주인이 있을 수 없다 — 있으면 목록을 남기고 지운다.
+      # 2.0 PR-2.0-1b(run 47491977280): dependency-check 는 데이터 디렉터리에 잠금 파일(*.lock)이 있으면 "다른 갱신이 진행 중" 으로 보고
+      # 15초 × 160회(40분)를 기다린 뒤 "Unable to obtain the update lock" 으로 실패한다(WriteLock — 30분이 지난 잠금만 스스로 지운다).
+      # 그 run 은 NVD 동기화 뒤 RetireJS 저장소 잠금에서 정확히 40분을 썼다. 그 잠금이 어디서 왔는지는 확정하지 못했다 — 다음 실행
+      # (run 47500081470)이 되살린 캐시에는 잠금 파일이 없었고 통과했다. 호스트 러너는 매번 새 머신이라 되살린 잠금에 주인이 있을 수 없으므로
+      # 있으면 목록을 남기고 지우고, 디렉터리 상태를 로그에 남긴다(다음에 같은 일이 생기면 원인을 좁힐 수 있게).
       - name: OWASP 캐시의 남은 잠금 파일 제거
         if: runner.environment == 'github-hosted'
         run: |
@@ -283,6 +284,44 @@ jobs:
             -Pdependency.check.formats=HTML,JSON,SARIF
           # SECURITY: CVSS 7.0 이상 취약점 발견 시 빌드 실패 (보안 게이트 활성화)
           # '|| true' 제거 — CVE 발견 시 반드시 검토 후 suppression 처리할 것
+
+      # 2.0 PR-2.0-1b: "Found 0 vulnerabilities" 한 줄로는 무엇을 검사했는지 알 수 없다(run 34049253507 의 0건은 무검사였다).
+      # 리포트(JSON)에서 분석한 의존성 수·모듈별 분포·CPE 가 식별된 수·탐지·억제 내역을 로그에 남긴다 — 아티팩트를 열지 않아도 확인된다.
+      - name: OWASP 결과 요약
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import collections, json, os, sys
+          f = 'build/reports/dependency-check/dependency-check-report.json'
+          if not os.path.exists(f):
+              print('리포트 없음 — 분석이 리포트를 쓰기 전에 끝났다')
+              sys.exit(0)
+          d = json.load(open(f, encoding='utf-8'))
+          info = d.get('scanInfo', {})
+          print('엔진', info.get('engineVersion'), '· 리포트 시각', d.get('projectInfo', {}).get('reportDate'))
+          for src in info.get('dataSource', []):
+              print('  데이터:', src.get('name'), src.get('timestamp'))
+          deps = d.get('dependencies', [])
+          identified = [x for x in deps if x.get('vulnerabilityIds')]
+          vulnerable = [x for x in deps if x.get('vulnerabilities')]
+          suppressed = [x for x in deps if x.get('suppressedVulnerabilities')]
+          print('분석한 의존성 %d개 · CPE 가 식별된 것 %d개 · 탐지가 있는 것 %d개 · 억제가 걸린 것 %d개'
+                % (len(deps), len(identified), len(vulnerable), len(suppressed)))
+          modules = collections.Counter()
+          for x in deps:
+              for ref in x.get('projectReferences', []):
+                  modules[ref.split(':')[0]] += 1
+          print('모듈별(의존성 수):', ', '.join('%s %d' % kv for kv in sorted(modules.items())) or '참조 정보 없음')
+          for x in vulnerable:
+              for v in x['vulnerabilities']:
+                  score = (v.get('cvssv3') or {}).get('baseScore') or (v.get('cvssv4') or {}).get('baseScore') or (v.get('cvssv2') or {}).get('score')
+                  print('  탐지: %s — %s (%s, %s)' % (x.get('fileName'), v.get('name'), v.get('severity'), score))
+          for x in suppressed:
+              print('  억제: %s — %s' % (x.get('fileName'), ', '.join(v.get('name', '?') for v in x['suppressedVulnerabilities'])))
+          for e in info.get('analysisExceptions', []):
+              print('  분석 예외:', str(e)[:300])
+          PY
 
       # 타임아웃/취소 직후에는 Gradle 데몬(JVM)이 아직 H2 DB(odc.mv.db)를 쓰고 있어
       # tar가 "file changed as we read it"로 실패한다(run 33595730174 실측) → 저장 전 종료.

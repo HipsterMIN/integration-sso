@@ -1,9 +1,8 @@
 package io.github.hipstermin.idem.gate.config;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.hipstermin.idem.common.event.UserEvent;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -153,9 +152,7 @@ public class KafkaConsumerConfig {
     }
 
     private <T> ErrorHandlingDeserializer<T> errorHandlingDeserializer(Class<T> targetType) {
-        ObjectMapper om = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        ObjectMapper om = JsonMappers.lenient();
         JsonDeserializer<T> delegate = new JsonDeserializer<>(targetType, om);
         delegate.addTrustedPackages("io.github.hipstermin.idem.*");
         delegate.setUseTypeMapperForKey(false);

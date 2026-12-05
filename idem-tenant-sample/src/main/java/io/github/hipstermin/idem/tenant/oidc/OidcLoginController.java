@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.tenant.oidc;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.HandoffPayload;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.tenant.session.AgencySessionService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -144,8 +145,8 @@ public class OidcLoginController {
             log.warn("[OIDC-RP] logout_token 거부: {}", e.getMessage());
             return ResponseEntity.badRequest().body(Map.of("error", "invalid_logout_token"));
         }
-        String sid = claims.path("sid").asText(null);
-        String sub = claims.path("sub").asText(null);
+        String sid = JsonNodes.asText(claims.path("sid"), null);
+        String sub = JsonNodes.asText(claims.path("sub"), null);
         int n = sid != null ? sessions.invalidateByTicketId(OIDC_TICKET_PREFIX + sid, "BACKCHANNEL_LOGOUT", cid)
                             : sessions.invalidateByTicketId(OIDC_TICKET_PREFIX + sub, "BACKCHANNEL_LOGOUT", cid);
         log.info("[OIDC-RP] Back-Channel Logout 수신: sid={} invalidated={} cid={}", sid != null, n, cid);

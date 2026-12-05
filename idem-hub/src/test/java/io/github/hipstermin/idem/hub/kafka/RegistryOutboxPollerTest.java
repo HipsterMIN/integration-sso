@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.UserEvent;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.hub.infrastructure.QimClient;
 import io.github.hipstermin.idem.hub.infrastructure.QimUserEventRecord;
 import java.time.Instant;
@@ -43,7 +44,7 @@ class RegistryOutboxPollerTest {
     @Mock IdempotentEventStore idempotent;
     @Mock StringRedisTemplate redis;
     @Mock ValueOperations<String, String> values;
-    final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    final ObjectMapper mapper = JsonMappers.lenient();
     RegistryOutboxPoller sut;
     final Instant t1 = Instant.parse("2026-09-25T00:00:01Z");
     final Instant t2 = Instant.parse("2026-09-25T00:00:02Z");

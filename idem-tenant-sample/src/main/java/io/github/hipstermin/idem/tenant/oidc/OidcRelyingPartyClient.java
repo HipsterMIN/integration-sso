@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.tenant.oidc;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import java.math.BigInteger;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -72,13 +73,13 @@ public class OidcRelyingPartyClient {
 
     /** 로그인 결과 — 검증된 id_token 클레임 + userinfo. */
     public record Login(JsonNode idToken, JsonNode userInfo, String accessToken, String rawIdToken) {
-        public String sub() { return idToken.path("sub").asText(null); }
-        public String sid() { return idToken.path("sid").asText(null); }
-        public String idemService() { return userInfo.path("idem_service").asText(idToken.path("idem_service").asText(null)); }
-        public String idemState() { return userInfo.path("idem_state").asText(null); }
-        public String idemSubject() { return userInfo.path("idem_subject").asText(null); }
-        public String idemUserId() { return userInfo.path("idem_user_id").asText(null); }
-        public String acr() { return idToken.path("acr").asText(null); }
+        public String sub() { return JsonNodes.asText(idToken.path("sub"), null); }
+        public String sid() { return JsonNodes.asText(idToken.path("sid"), null); }
+        public String idemService() { return JsonNodes.asText(userInfo.path("idem_service"), JsonNodes.asText(idToken.path("idem_service"), null)); }
+        public String idemState() { return JsonNodes.asText(userInfo.path("idem_state"), null); }
+        public String idemSubject() { return JsonNodes.asText(userInfo.path("idem_subject"), null); }
+        public String idemUserId() { return JsonNodes.asText(userInfo.path("idem_user_id"), null); }
+        public String acr() { return JsonNodes.asText(idToken.path("acr"), null); }
     }
 
     // ── discovery ──────────────────────────────────────────────────────────
@@ -87,8 +88,8 @@ public class OidcRelyingPartyClient {
         JsonNode d = discovery;
         if (d == null) {
             d = get(props.getIssuer() + "/.well-known/openid-configuration");
-            if (!props.getIssuer().equals(d.path("issuer").asText())) {
-                throw new IllegalStateException("Discovery issuer 불일치: " + d.path("issuer").asText());
+            if (!props.getIssuer().equals(JsonNodes.asText(d.path("issuer")))) {
+                throw new IllegalStateException("Discovery issuer 불일치: " + JsonNodes.asText(d.path("issuer")));
             }
             discovery = d;
         }
@@ -103,7 +104,7 @@ public class OidcRelyingPartyClient {
 
     public String authorizationUrl(PendingLogin login) {
         String challenge = b64url(sha256(login.getCodeVerifier().getBytes(StandardCharsets.US_ASCII)));
-        return discovery().path("authorization_endpoint").asText()
+        return JsonNodes.asText(discovery().path("authorization_endpoint"))
                 + "?response_type=code"
                 + "&client_id=" + enc(props.getClientId())
                 + "&redirect_uri=" + enc(props.getRedirectUri())
@@ -125,30 +126,30 @@ public class OidcRelyingPartyClient {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
         h.setBasicAuth(props.getClientId(), props.getClientSecret());
-        ResponseEntity<String> resp = http.exchange(URI.create(discovery().path("token_endpoint").asText()), HttpMethod.POST,
+        ResponseEntity<String> resp = http.exchange(URI.create(JsonNodes.asText(discovery().path("token_endpoint"))), HttpMethod.POST,
                 new HttpEntity<>(form, h), String.class);
         JsonNode token = parse(resp.getBody());
-        String rawId = token.path("id_token").asText(null);
+        String rawId = JsonNodes.asText(token.path("id_token"), null);
         if (rawId == null) throw new IllegalStateException("토큰 응답에 id_token 없음");
         JsonNode claims = verifyJwt(rawId);
-        if (!props.getIssuer().equals(claims.path("iss").asText())) throw new IllegalStateException("id_token iss 불일치");
+        if (!props.getIssuer().equals(JsonNodes.asText(claims.path("iss")))) throw new IllegalStateException("id_token iss 불일치");
         if (!audienceContains(claims, props.getClientId())) throw new IllegalStateException("id_token aud 불일치");
-        if (claims.path("exp").asLong(0) < Instant.now().getEpochSecond()) throw new IllegalStateException("id_token 만료");
-        if (!login.getNonce().equals(claims.path("nonce").asText())) throw new IllegalStateException("nonce 불일치");
-        String access = token.path("access_token").asText();
+        if (JsonNodes.asLong(claims.path("exp"), 0) < Instant.now().getEpochSecond()) throw new IllegalStateException("id_token 만료");
+        if (!login.getNonce().equals(JsonNodes.asText(claims.path("nonce")))) throw new IllegalStateException("nonce 불일치");
+        String access = JsonNodes.asText(token.path("access_token"));
         HttpHeaders uh = new HttpHeaders();
         uh.setBearerAuth(access);
-        ResponseEntity<String> ui = http.exchange(URI.create(discovery().path("userinfo_endpoint").asText()), HttpMethod.GET,
+        ResponseEntity<String> ui = http.exchange(URI.create(JsonNodes.asText(discovery().path("userinfo_endpoint"))), HttpMethod.GET,
                 new HttpEntity<>(uh), String.class);
         JsonNode userInfo = parse(ui.getBody());
-        if (!claims.path("sub").asText().equals(userInfo.path("sub").asText())) throw new IllegalStateException("userinfo sub 불일치");
+        if (!JsonNodes.asText(claims.path("sub")).equals(JsonNodes.asText(userInfo.path("sub")))) throw new IllegalStateException("userinfo sub 불일치");
         return new Login(claims, userInfo, access, rawId);
     }
 
     // ── 3. RP-Initiated Logout URL ─────────────────────────────────────────
 
     public String endSessionUrl(String rawIdToken) {
-        return discovery().path("end_session_endpoint").asText()
+        return JsonNodes.asText(discovery().path("end_session_endpoint"))
                 + "?id_token_hint=" + enc(rawIdToken)
                 + "&post_logout_redirect_uri=" + enc(props.getPostLogoutRedirectUri())
                 + "&client_id=" + enc(props.getClientId());
@@ -158,7 +159,7 @@ public class OidcRelyingPartyClient {
 
     public JsonNode verifyLogoutToken(String logoutToken) {
         JsonNode c = verifyJwt(logoutToken);
-        if (!props.getIssuer().equals(c.path("iss").asText())) throw new IllegalStateException("logout_token iss 불일치");
+        if (!props.getIssuer().equals(JsonNodes.asText(c.path("iss")))) throw new IllegalStateException("logout_token iss 불일치");
         if (!audienceContains(c, props.getClientId())) throw new IllegalStateException("logout_token aud 불일치");
         if (!c.path("events").has("http://schemas.openid.net/event/backchannel-logout")) throw new IllegalStateException("events 없음");
         if (c.has("nonce")) throw new IllegalStateException("logout_token 에 nonce 금지");
@@ -172,8 +173,8 @@ public class OidcRelyingPartyClient {
         String[] parts = jwt.split("\\.");
         if (parts.length != 3) throw new IllegalStateException("JWT 형식 오류");
         JsonNode header = parse(new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8));
-        if (!"RS256".equals(header.path("alg").asText())) throw new IllegalStateException("지원하지 않는 alg: " + header.path("alg").asText());
-        PublicKey key = publicKey(header.path("kid").asText());
+        if (!"RS256".equals(JsonNodes.asText(header.path("alg")))) throw new IllegalStateException("지원하지 않는 alg: " + JsonNodes.asText(header.path("alg")));
+        PublicKey key = publicKey(JsonNodes.asText(header.path("kid")));
         try {
             Signature sig = Signature.getInstance("SHA256withRSA");
             sig.initVerify(key);
@@ -190,15 +191,15 @@ public class OidcRelyingPartyClient {
     private PublicKey publicKey(String kid) {
         PublicKey cached = jwks.get(kid);
         if (cached != null) return cached;
-        JsonNode set = get(discovery().path("jwks_uri").asText());
+        JsonNode set = get(JsonNodes.asText(discovery().path("jwks_uri")));
         for (JsonNode k : set.path("keys")) {
-            if ("RSA".equals(k.path("kty").asText())) {
+            if ("RSA".equals(JsonNodes.asText(k.path("kty")))) {
                 try {
-                    BigInteger n = new BigInteger(1, Base64.getUrlDecoder().decode(k.path("n").asText()));
-                    BigInteger e = new BigInteger(1, Base64.getUrlDecoder().decode(k.path("e").asText()));
-                    jwks.put(k.path("kid").asText(), KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e)));
+                    BigInteger n = new BigInteger(1, Base64.getUrlDecoder().decode(JsonNodes.asText(k.path("n"))));
+                    BigInteger e = new BigInteger(1, Base64.getUrlDecoder().decode(JsonNodes.asText(k.path("e"))));
+                    jwks.put(JsonNodes.asText(k.path("kid")), KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e)));
                 } catch (Exception ex) {
-                    log.warn("[OIDC-RP] JWK 파싱 실패 kid={}", k.path("kid").asText());
+                    log.warn("[OIDC-RP] JWK 파싱 실패 kid={}", JsonNodes.asText(k.path("kid")));
                 }
             }
         }
@@ -211,8 +212,8 @@ public class OidcRelyingPartyClient {
 
     private static boolean audienceContains(JsonNode claims, String clientId) {
         JsonNode aud = claims.path("aud");
-        if (aud.isArray()) { for (JsonNode a : aud) if (clientId.equals(a.asText())) return true; return false; }
-        return clientId.equals(aud.asText());
+        if (aud.isArray()) { for (JsonNode a : aud) if (clientId.equals(JsonNodes.asText(a))) return true; return false; }
+        return clientId.equals(JsonNodes.asText(aud));
     }
 
     private JsonNode get(String url) {
