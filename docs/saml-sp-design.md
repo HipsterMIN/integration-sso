@@ -1,6 +1,8 @@
 # SAML 2.0 (SAML_SP) 설계 노트 — 범용화 S6 PR-2 ⑤ (구현 아님)
 
 > 상태: 설계만. 구현 우선순위는 S7·S9 뒤(GS 1.0 범위 밖). 표준 OIDC(OIDC_RP, ADR-014)가 먼저 정식화됐고, SAML 은 그 위에 같은 모양으로 얹는다.
+>
+> **2026-12-05 — 이 설계는 구현하지 않는다.** Keycloak 을 2.0 에서 빼기로 해(`wiki/adr/ADR-016-own-oidc-provider.md`) §2 의 전제(Keycloak SAML client + authenticator 확장)가 사라졌다. SAML 은 **2.1 이후**에 자체 구현으로 다시 설계한다(`execution-plan.md` §8 D13). 방향이 둘이다 — **Idem 이 IdP**(§1 의 요구: 기관 시스템이 SP. Spring 에 구현이 없어 OpenSAML 로 직접 만든다), **Idem 이 SP**(기관의 SAML IdP 를 인증 수단으로 받는다 — `spring-security-saml2-service-provider`). §1 의 요구와 §3 의 범위 밖 목록은 그때의 입력으로 남긴다. 그 전까지의 답은 기관 쪽 SAML ↔ OIDC 브리지다(`requirements-checklist.md` §3).
 
 ## 1. 요구
 기관 SSO 가 SAML 2.0 SP 로만 붙을 수 있는 경우(기존 상용 SSO·레거시 포털). Idem 은 **SAML IdP** 역할이어야 한다(기관 = SP).

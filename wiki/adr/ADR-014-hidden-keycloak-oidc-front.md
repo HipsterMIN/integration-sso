@@ -1,6 +1,6 @@
 # ADR-014: Keycloak 을 숨긴 표준 OIDC 프런트 (OIDC_RP)
 
-> **상태**: ✅ 채택 (범용화 S6, 2026-09-24)  
+> **상태**: ✅ 채택 (범용화 S6, 2026-09-24) — **2.0 에서 [ADR-016](ADR-016-own-oidc-provider.md)(자체 발급 엔진, Keycloak 제거)으로 대체된다**(2026-12-05 결정). 1.x(1.2.0 까지)는 이 문서대로다  
 > **작성일**: 2026-09-24  
 > **관련**: `docs/generalization-plan.md` §0 "Keycloak 유지"·S6, ADR-010(CAST), ADR-011(HMAC 내부 인증)
 
