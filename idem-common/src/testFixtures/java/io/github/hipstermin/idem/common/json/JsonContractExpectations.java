@@ -17,6 +17,7 @@ import java.util.Map;
  *   <li>{@link #READ_STRICT} — 모르는 속성에서 실패하는 매퍼(Redis 직렬화기). 느슨한 쪽과 다른 것만 적었다.</li>
  *   <li>{@link #WRITE_BOOT} — Spring Boot 가 자동 구성한 매퍼(registry·authz). 읽기는 {@link #READ_LENIENT} 와 같다.</li>
  *   <li>{@link #WRITE_ISO_UTF8_BYTES} · {@link #READ_STRICT_REDIS} — 바이트를 직접 다루는 Redis·Kafka 직렬화기의 차이 두 가지.</li>
+ *   <li>{@link #WRITE_HTTP_CLIENT} — 외부 호출의 변환기(RestTemplate·WebClient). 읽기는 {@link #READ_LENIENT} 와 같다.</li>
  * </ul>
  */
 public final class JsonContractExpectations {
@@ -134,6 +135,23 @@ public final class JsonContractExpectations {
     public static final Map<String, String> READ_STRICT_REDIS = with(READ_STRICT,
             "doc.empty", "OK null"
     );
+
+    /**
+     * 쓰기 — 외부 호출(HTTP 클라이언트)의 변환기({@code HttpClientJson}). {@link #WRITE_ISO_UTF8_BYTES} 와 다른 경우만:
+     * <b>시각을 숫자(초.나노)로, 날짜·일시를 배열로</b> 쓴다 — 1.x 가 쓰던 Spring 기본 변환기의 동작이다. 속성 순서·null·enum 은 같다.
+     */
+    public static final Map<String, String> WRITE_HTTP_CLIENT = with(WRITE_ISO_UTF8_BYTES,
+            "record", "{\"zeta\":\"z\",\"alpha\":\"a\",\"instant\":1796450400.123456789,\"grade\":\"L2\",\"active\":true,\"enabled\":null,\"count\":7,\"big\":9000000000,\"ratio\":0.5,\"uuid\":\"01a2b4b4-0000-7000-8000-00000000b401\",\"list\":[\"x\",\"y\"],\"map\":{\"zz\":1,\"aa\":\"two\",\"nullValue\":null,\"nested\":{\"y\":true,\"x\":[1,2]}},\"inner\":{\"name\":\"in\",\"at\":1796450400.000000000},\"nothing\":null,\"bytes\":\"AQID\"}",
+            "bean", "{\"zeta\":\"z\",\"alpha\":\"a\",\"active\":true,\"at\":1796450400.120000000,\"count\":3,\"grade\":\"L1\",\"computed\":\"z/a\"}",
+            "builder", "{\"zeta\":\"z\",\"alpha\":\"a\",\"at\":1796450400.000000000,\"grade\":\"L2\",\"count\":2}",
+            "nonNull.allSet", "{\"zeta\":\"z\",\"alpha\":\"a\",\"at\":1796450400.000000000}",
+            "raw.object", "{\"createdAt\":1796450400.000000000,\"payload\":{\"b\":1,\"a\":[1,2]}}",
+            "raw.null", "{\"createdAt\":1796450400.000000000,\"payload\":null}",
+            "times", "{\"instant\":1796450400.000000000,\"localDateTime\":[2026,12,5,15,0],\"localDate\":[2026,12,5],\"duration\":90.000000000}",
+            "instant.epoch", "{\"name\":\"e\",\"at\":0.0}",
+            "instant.millis", "{\"name\":\"m\",\"at\":1796450400.120000000}",
+            "instant.micros", "{\"name\":\"u\",\"at\":1796450400.000120000}",
+            "map", "{\"b\":1796450400.000000000,\"a\":\"L1\",\"empty\":[],\"emptyMap\":{}}");
 
     private static Map<String, String> of(String... kv) {
         Map<String, String> m = new LinkedHashMap<>();

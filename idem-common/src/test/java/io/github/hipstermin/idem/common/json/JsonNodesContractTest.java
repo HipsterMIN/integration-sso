@@ -21,9 +21,9 @@ import org.junit.jupiter.api.Test;
 @DisplayName("JsonNodes 계약 — JSON 트리에서 값을 꺼낼 때의 뜻(노드 종류마다)")
 class JsonNodesContractTest {
 
-    /** 노드 종류를 다 담은 문서 — 문자열 12가지, 숫자 10가지, 불리언, null, 객체·배열(빈 것 포함). 없는 값은 {@code missing} 으로 따로 본다. */
+    /** 노드 종류를 다 담은 문서 — 문자열 14가지, 숫자 10가지, 불리언, null, 객체·배열(빈 것 포함). 없는 값은 {@code missing} 으로 따로 본다. */
     private static final String DOC = "{\"string\":\"str\",\"emptyString\":\"\",\"blankString\":\"  \",\"intString\":\"17\",\"paddedIntString\":\" 17 \",\"plusIntString\":\"+17\","
-            + "\"floatString\":\"1.5\",\"hugeIntString\":\"9000000000\",\"trueString\":\"true\",\"TrueString\":\"True\",\"falseString\":\"false\",\"nullString\":\"null\","
+            + "\"floatString\":\"1.5\",\"hugeIntString\":\"9000000000\",\"trueString\":\"true\",\"TrueString\":\"True\",\"paddedTrueString\":\" true \",\"falseString\":\"false\",\"nullString\":\"null\",\"exponentString\":\"1e3\","
             + "\"int\":42,\"zero\":0,\"negative\":-3,\"long\":9000000000,\"bigInteger\":123456789012345678901234567890,"
             + "\"float\":1.5,\"floatWhole\":2.0,\"floatSmall\":1.0E-7,\"floatLarge\":1.0E10,\"floatTrailingZero\":1.50,"
             + "\"true\":true,\"false\":false,\"null\":null,\"object\":{\"k\":\"v\"},\"emptyObject\":{},\"array\":[1,\"two\"],\"emptyArray\":[]}";
@@ -40,8 +40,10 @@ class JsonNodesContractTest {
             "hugeIntString",     "'9000000000' | '9000000000' | '9000000000' | -1 | 9000000000 | false | true | true | []",
             "trueString",        "'true' | 'true' | 'true' | -1 | -1 | true | true | true | []",
             "TrueString",        "'True' | 'True' | 'True' | -1 | -1 | false | true | true | []",
+            "paddedTrueString",  "' true ' | ' true ' | ' true ' | -1 | -1 | true | true | true | []",
             "falseString",       "'false' | 'false' | 'false' | -1 | -1 | false | false | true | []",
             "nullString",        "'null' | 'null' | 'null' | -1 | -1 | false | true | true | []",
+            "exponentString",    "'1e3' | '1e3' | '1e3' | 1000 | 1000 | false | true | true | []",
             "int",               "'42' | '42' | '42' | 42 | 42 | true | true | false | []",
             "zero",              "'0' | '0' | '0' | 0 | 0 | false | false | false | []",
             "negative",          "'-3' | '-3' | '-3' | -3 | -3 | true | true | false | []",
@@ -62,7 +64,7 @@ class JsonNodesContractTest {
             "missing",           "'' | 'd' | null | -1 | -1 | false | true | false | []");
 
     @Test
-    @DisplayName("노드 종류 30가지 × 접근자 9가지 — Jackson 2.21 에서 잰 값과 같다")
+    @DisplayName("노드 종류 32가지 × 접근자 9가지 — Jackson 2.21 에서 잰 값과 같다")
     void contract() throws Exception {
         JsonNode root = JsonMappers.plain().readTree(DOC);
         List<String> keys = new ArrayList<>();

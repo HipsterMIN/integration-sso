@@ -2,7 +2,7 @@ package io.github.hipstermin.idem.tenant.oidc;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import java.math.BigInteger;
 import java.net.URI;
@@ -60,7 +60,7 @@ public class OidcRelyingPartyClient {
         SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
         f.setConnectTimeout(props.getHttpTimeoutMs());
         f.setReadTimeout(props.getHttpTimeoutMs());
-        this.http = Jackson2Http.pin(new RestTemplate(f));
+        this.http = HttpClientJson.pin(new RestTemplate(f));
     }
 
     /** 인가 요청 하나의 상태 — state 키로 서버 측에 보관(쿠키에 두지 않는다). */

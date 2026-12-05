@@ -2,7 +2,7 @@ package io.github.hipstermin.idem.plugin.anyid;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import jakarta.annotation.PostConstruct;
 import java.util.Base64;
@@ -84,7 +84,7 @@ public class AnyIdKmsClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(kms.getConnectTimeoutMs());
         factory.setReadTimeout(kms.getReadTimeoutMs());
-        this.restTemplate = Jackson2Http.pin(new RestTemplate(factory));
+        this.restTemplate = HttpClientJson.pin(new RestTemplate(factory));
 
         if (kms.getAppKey() == null || kms.getAppKey().isBlank()) {
             log.warn("[AnyId-KMS] idem.hub.anyid.kms.app-key 미설정 — " +

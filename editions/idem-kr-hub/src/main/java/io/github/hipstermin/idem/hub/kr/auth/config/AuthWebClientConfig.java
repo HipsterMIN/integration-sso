@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.hub.kr.auth.config;
 
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.netty.channel.ChannelOption;
 import java.time.Duration;
 import lombok.extern.slf4j.Slf4j;
@@ -90,11 +91,8 @@ public class AuthWebClientConfig {
         return WebClient.builder()
                 .baseUrl(baseUrl)
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
-                // 2.0 1단계(Jackson 2 공존): WebClient 기본 코덱은 Jackson 3 을 먼저 고른다 — 종전처럼 Jackson 2 로 보내고 읽는다(2단계에서 지운다)
-                .codecs(c -> {
-                    c.customCodecs().register(new org.springframework.http.codec.json.Jackson2JsonDecoder());
-                    c.customCodecs().register(new org.springframework.http.codec.json.Jackson2JsonEncoder());
-                })
+                // 외부 호출의 JSON 은 한 가지로 고정한다 — 프레임워크 기본 코덱은 클래스패스에 따라 달라진다(HttpClientJson)
+                .codecs(HttpClientJson::pin)
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .filter(logOutboundRequest());

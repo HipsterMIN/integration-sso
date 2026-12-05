@@ -1,7 +1,7 @@
 package io.github.hipstermin.idem.gate.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -51,7 +51,7 @@ public class QSignWebConfig implements WebMvcConfigurer {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeoutMs);
         factory.setReadTimeout(readTimeoutMs);
-        return Jackson2Http.pin(new RestTemplate(factory));
+        return HttpClientJson.pin(new RestTemplate(factory));
     }
 
     // ── ObjectMapper ────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.hub.ai;
 
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import org.springframework.context.annotation.Bean;
@@ -20,6 +20,6 @@ public class AiConfig {
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
         factory.setReadTimeout(Duration.ofMillis(props.getReadTimeoutMs()));
-        return Jackson2Http.pin(new RestTemplate(factory));
+        return HttpClientJson.pin(new RestTemplate(factory));
     }
 }

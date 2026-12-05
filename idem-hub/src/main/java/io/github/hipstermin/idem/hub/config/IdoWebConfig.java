@@ -1,7 +1,7 @@
 package io.github.hipstermin.idem.hub.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
 import lombok.extern.slf4j.Slf4j;
@@ -70,7 +70,7 @@ public class IdoWebConfig {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
-        return Jackson2Http.pin(new RestTemplate(factory));
+        return HttpClientJson.pin(new RestTemplate(factory));
     }
 
     /**
@@ -81,7 +81,7 @@ public class IdoWebConfig {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(qimConnectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(qimReadTimeoutMs));
-        return Jackson2Http.pin(new RestTemplate(factory));
+        return HttpClientJson.pin(new RestTemplate(factory));
     }
 
     /**
@@ -95,7 +95,7 @@ public class IdoWebConfig {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(qAuthzConnectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(qAuthzReadTimeoutMs));
-        return Jackson2Http.pin(new RestTemplate(factory));
+        return HttpClientJson.pin(new RestTemplate(factory));
     }
 
     /**
@@ -115,7 +115,7 @@ public class IdoWebConfig {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(webhookConnectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(webhookReadTimeoutMs));
-        return Jackson2Http.pin(new RestTemplate(factory));
+        return HttpClientJson.pin(new RestTemplate(factory));
     }
 
     // ── JSON 직렬화 ───────────────────────────────────────────────────────

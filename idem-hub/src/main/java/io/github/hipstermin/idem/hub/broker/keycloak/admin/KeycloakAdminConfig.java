@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.hub.broker.keycloak.admin;
 
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.hub.protocol.oidcrp.OidcRpProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,7 +17,7 @@ public class KeycloakAdminConfig {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(props.getProvisioner().getConnectTimeoutMs());
         factory.setReadTimeout(props.getProvisioner().getReadTimeoutMs());
-        RestTemplate rt = Jackson2Http.pin(new RestTemplate(factory));
+        RestTemplate rt = HttpClientJson.pin(new RestTemplate(factory));
         rt.setErrorHandler(new DefaultResponseErrorHandler() {
             @Override
             public boolean hasError(org.springframework.http.client.ClientHttpResponse response) {

@@ -8,12 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
-import org.springframework.web.client.RestTemplate;
 
-/** 2.0 1단계(Jackson 2 공존) 장치 둘 — 2단계에서 장치와 함께 지운다. */
-@DisplayName("Jackson 2 공존 — MVC 기본값과 RestTemplate 변환기 고정")
+/** 2.0 1단계(Jackson 2 공존) 장치 — MVC 가 Jackson 2 변환기를 쓰게 하는 기본값. 2단계에서 장치와 함께 지운다. 외부 호출 쪽은 {@code HttpClientJsonContractTest}. */
+@DisplayName("Jackson 2 공존 — MVC 변환기 기본값")
 class Jackson2CoexistenceTest {
 
     private final Jackson2CoexistenceEnvironmentPostProcessor processor = new Jackson2CoexistenceEnvironmentPostProcessor();
@@ -37,22 +34,5 @@ class Jackson2CoexistenceTest {
         assertThat(env.getProperty(Jackson2CoexistenceEnvironmentPostProcessor.PREFERRED_JSON_MAPPER)).isEqualTo("jackson");
         assertThat(env.getPropertySources().stream()
                 .filter(s -> s.getName().equals(Jackson2CoexistenceEnvironmentPostProcessor.PROPERTY_SOURCE_NAME))).hasSize(1);
-    }
-
-    @Test
-    @DisplayName("RestTemplate 의 Jackson 3 변환기를 같은 자리의 Jackson 2 변환기로 바꾼다 — 나머지 변환기는 그대로")
-    @SuppressWarnings("removal")
-    void pinsRestTemplate() {
-        RestTemplate fresh = new RestTemplate();
-        // 전제: Framework 7 은 둘 다 있으면 Jackson 3 을 고른다 — 이 전제가 깨지면(프레임워크가 바뀌면) 도우미를 다시 본다
-        assertThat(fresh.getMessageConverters()).anyMatch(c -> c instanceof JacksonJsonHttpMessageConverter);
-        int size = fresh.getMessageConverters().size();
-
-        RestTemplate pinned = Jackson2Http.pin(fresh);
-
-        assertThat(pinned).isSameAs(fresh);
-        assertThat(pinned.getMessageConverters()).hasSize(size);
-        assertThat(pinned.getMessageConverters()).noneMatch(c -> c instanceof JacksonJsonHttpMessageConverter);
-        assertThat(pinned.getMessageConverters()).anyMatch(c -> c instanceof MappingJackson2HttpMessageConverter);
     }
 }

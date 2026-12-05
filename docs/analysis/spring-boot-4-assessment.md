@@ -216,6 +216,7 @@ Spring Boot 4.2 에는 `spring.jackson.use-jackson2-defaults`(기본 false)가 �
 | Kafka 생산자 | hub · gate · registry | `WRITE_ISO_UTF8_BYTES` | — |
 | Kafka 소비자 | hub · gate · tenant-sample | — | 느슨하다(깨진 값은 null) |
 | 상태 저장용 매퍼 | `KeycloakStateEntry` · `IdoOidcStateEntry` · `AdminSessionStore` · `AccessDecisionCache` | 값의 정확한 JSON | 왕복 |
+| 외부 호출의 변환기(1b-2 에서 추가) | `HttpClientJson` — RestTemplate 19곳 · WebClient 2곳 | `WRITE_HTTP_CLIENT` — **시각은 숫자(초.나노), 날짜·일시는 배열** | `READ_LENIENT` |
 
 - **값의 정확한 JSON**: 도메인 이벤트 7종 표본 9개 · `HandoffTicket` 2개(idem-common), 서비스 프로파일 정규 JSON(hub), 이벤트 피드 응답(registry·authz), 탈퇴 요청(registry).
 - **HTTP 결선**: hub 통합 테스트가 전체 컨텍스트의 MVC JSON 변환기를 같은 탐침에 건다. 나머지 앱은 전체 컨텍스트 테스트가 없다 — 전환 PR 에서 실스택 응답을 앞뒤로 대조한다(8.3 에서 미룬 콘솔 캡처 스크립트 2종도 그때).
@@ -241,7 +242,8 @@ Spring Boot 4.2 에는 `spring.jackson.use-jackson2-defaults`(기본 false)가 �
 | 객체 · 배열 | 빈 문자열 (**예외**) | 빈 문자열 (**`d`**) | -1 | false (**예외**) |
 | 없는 값 | 빈 문자열 | `d` | -1 | false |
 
-노드 종류 30가지 가운데 24가지에서 답이 갈린다. 전환 때 `JsonNodes` 의 안쪽을 Jackson 3 API 로 다시 쓰고 같은 테스트를 통과시킨다.
+노드 종류 32가지 가운데 26가지에서 답이 갈린다. 전환 때 `JsonNodes` 의 안쪽을 Jackson 3 API 로 다시 쓰고 같은 테스트를 통과시킨다.
 
+- **`HttpClientJson`**(idem-common — 1a 의 `Jackson2Http` 와 WebClient 코덱 2곳을 모아 이름을 판과 무관하게 바꿨다): 외부 호출의 JSON 변환기. 1b-1 의 골든 테스트가 보지 않던 곳이다. 재 보니 1.x 의 외부 호출은 Spring 기본 변환기라 **요청 본문의 시각을 ISO 문자열이 아니라 숫자로 쓴다**(`Instant` → `1796450400.123456789`, `LocalDateTime` → `[2026,12,5,15,0]`) — 앱의 매퍼(ISO)와 다르다. 속성 순서(선언 순서)·null·읽기(느슨)는 같다. Jackson 3 의 기본 변환기로 넘어가면 시각 표기와 속성 순서가 함께 바뀐다. 전환 때 이 클래스의 안쪽만 바꾸고 `HttpClientJsonContractTest` 를 그대로 통과시킨다.
 - **가드** `JsonUsageGuardTest`: 제품 코드(모든 `src/main/java`)가 매퍼를 직접 만들거나 트리 접근자를 직접 부르면 실패한다.
 - **남긴 것**: JSON null 이 `"null"` 문자열이 되는 Jackson 2 의 동작도 그대로 옮겼다 — 호출부가 바라는 바가 아닐 수 있다. 전환과 섞지 않고 따로 본다.

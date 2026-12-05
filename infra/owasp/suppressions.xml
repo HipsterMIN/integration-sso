@@ -26,16 +26,12 @@
          Spring Data JPA 4.2.0 · Reactor Netty 1.4.0 을 쓴다. 전제 조건을 막던 SpringAdvisoryGuardTest 와 루트 .trivyignore 의 세 줄도 함께 지웠다.
          지금 (1)에 해당하는 억제는 없다. -->
 
-    <!-- CPE 오탐 — 다른 아티팩트의 CVE 가 같은 CPE(jetbrains:kotlin)로 잡힌 것 -->
-    <suppress>
-        <notes>CVE-2026-53914 는 kotlin-gradle-plugin(빌드 캐시 역직렬화)만 해당, 런타임 kotlin-stdlib 와 무관. CVE-2020-29582 는 kotlin-stdlib 1.4.21 미만(임시 디렉터리) — 1.9.25 는 범위 밖 (2026-10-10)</notes>
-        <packageUrl regex="true">^pkg:maven/org\.jetbrains\.kotlin/kotlin\-stdlib.*@1\.9\..*$</packageUrl>
-        <cve>CVE-2026-53914</cve>
-        <cve>CVE-2020-29582</cve>
-    </suppress>
+    <!-- 2.0 PR-2.0-1b-2 (2026-12-05, run 47503239419 — 분석한 의존성 264개, 탐지 0): kotlin-stdlib 1.9.x 의 CPE 오탐 억제
+         (CVE-2026-53914 · CVE-2020-29582)를 지웠다 — Spring Boot 4.2 에서 kotlin-stdlib 가 2.4.21 이 되어 정규식(@1.9.)이 더는 걸리지 않고,
+         2.4.21 에는 두 CVE 가 잡히지 않는다. 남은 억제는 아래 하나(15개 jar)뿐이다. -->
     <!-- CPE 오탐 — npm @opentelemetry/core 의 CVE 가 Java SDK(io.opentelemetry) 에 잡힌 것 -->
     <suppress>
-        <notes>CVE-2026-54285 는 npm @opentelemetry/core(W3C Baggage 전파 메모리) 의 것, Java opentelemetry-* 1.49 와 무관 (2026-10-10)</notes>
+        <notes>CVE-2026-54285 는 npm @opentelemetry/core(W3C Baggage 전파 메모리) 의 것, Java opentelemetry-* 와 무관 (2026-10-10 — 당시 1.49, 2026-12-05 현재 1.68.0 에서도 같은 오탐)</notes>
         <packageUrl regex="true">^pkg:maven/io\.opentelemetry/opentelemetry\-.*$</packageUrl>
         <cve>CVE-2026-54285</cve>
     </suppress>
