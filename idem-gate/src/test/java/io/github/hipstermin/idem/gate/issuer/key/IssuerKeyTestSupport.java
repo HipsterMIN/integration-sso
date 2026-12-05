@@ -13,9 +13,17 @@ import java.util.Comparator;
 import java.util.List;
 
 /** 서명 키 테스트의 대역 — 메모리 저장소(유일 인덱스를 흉내 낸다), 되돌릴 수 있는 봉인, 손으로 돌리는 시계. */
-final class IssuerKeyTestSupport {
+public final class IssuerKeyTestSupport {
 
     private IssuerKeyTestSupport() { }
+
+    /** 다른 패키지의 테스트가 쓰는 서명기 — 메모리 레지스트리에 키 하나를 만들어 둔 실제 {@link IdemJwtEncoder}. */
+    public static IdemJwtEncoder newEncoder() {
+        SigningKeyRegistry registry = new SigningKeyRegistry(new MemoryStore(), new ReversingKms(),
+                io.github.hipstermin.idem.common.crypto.CryptoProviders.current(), POLICY, Clock.systemUTC());
+        registry.start();
+        return new IdemJwtEncoder(registry);
+    }
 
     static final IssuerProperties.Keys POLICY = new IssuerProperties.Keys(Duration.ofDays(90), Duration.ofHours(24), Duration.ofHours(24), Duration.ofSeconds(60));
 

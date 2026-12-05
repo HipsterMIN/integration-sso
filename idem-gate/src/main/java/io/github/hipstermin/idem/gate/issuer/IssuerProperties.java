@@ -11,7 +11,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param issuer  issuer 식별자 = gate 의 공개 주소(경로 없이)
  */
 @ConfigurationProperties(prefix = "idem.gate.issuer")
-public record IssuerProperties(@DefaultValue("false") boolean enabled, String issuer, @DefaultValue Keys keys) {
+public record IssuerProperties(@DefaultValue("false") boolean enabled, String issuer, @DefaultValue Keys keys,
+                               @DefaultValue Authorizations authorizations) {
 
     /**
      * 서명 키의 회전.
@@ -23,5 +24,13 @@ public record IssuerProperties(@DefaultValue("false") boolean enabled, String is
      */
     public record Keys(@DefaultValue("90d") Duration rotation, @DefaultValue("24h") Duration announce,
                        @DefaultValue("24h") Duration retire, @DefaultValue("60s") Duration refresh) {
+    }
+
+    /**
+     * 인가 상태의 저장소.
+     *
+     * @param cleanupInterval 만료된 인가 상태를 지우는 주기
+     */
+    public record Authorizations(@DefaultValue("5m") Duration cleanupInterval) {
     }
 }

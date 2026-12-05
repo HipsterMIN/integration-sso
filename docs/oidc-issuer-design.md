@@ -134,11 +134,14 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 
 - **PostgreSQL(`idem_gate`)에 둔다.** refresh 토큰은 세션만큼 살아야 하고, 백업·복구 절차 안에 있어야 한다. Redis 가 비면 전원이 다시 로그인하는 구조("버전 올림 = 전원 재로그인")를 다시 만들지 않는다. Redis 에는 `tx`(10분)만 둔다.
 - **토큰 값을 저장하지 않는다.** 코드·액세스 토큰·refresh 토큰·ID 토큰 모두 SHA-256 해시로만 찾는다. DB 나 백업이 새도 쓸 수 있는 토큰이 나오지 않는다. 프레임워크의 JDBC 구현은 값을 평문으로 둔다 — 그래서 쓰지 않는다.
-- **주체는 우리 필드로 둔다.** 프레임워크의 JDBC 구현은 `Authentication` 객체를 타입 정보가 든 JSON 으로 직렬화한다(허용 목록 관리가 필요한 다형 역직렬화). 우리는 로그인 결과의 필드(플랫폼 ID·`sub`·`sid`·서비스·인증 수준·인증 수단·`auth_time`·역할)를 열로 두고 읽을 때 다시 만든다.
+- **주체는 우리 필드로 둔다.** 프레임워크의 JDBC 구현은 `Authentication` 객체를 타입 정보가 든 JSON 으로 직렬화한다(허용 목록 관리가 필요한 다형 역직렬화). 우리는 로그인 결과의 필드(플랫폼 ID·`sub`·`sid`·서비스·인증 수준·인증 수단·`auth_time`)를 열로 두고 읽을 때 다시 만든다. 역할은 두지 않는다 — refresh·userinfo 때 hub 에 다시 묻는 값이다(§3.4).
 - 시제품으로 확인한 가정: **프레임워크는 "찾을 때 낸 그 토큰" 말고는 값을 요구하지 않는다.** 코드 교환·refresh 회전·introspect·revoke·logout·userinfo 가 해시만 남긴 저장소로 통과했다(§8).
-- 만료된 행은 스케줄러가 지운다(ShedLock — relay 가 쓰는 것과 같다). refresh 토큰이 회전된 뒤 **옛 값이 다시 오면** 그 인가 상태 전체를 폐기하고 감사에 남긴다(탈취 신호 — 프레임워크는 그냥 `invalid_grant` 만 낸다).
+- 만료된 행은 스케줄러가 지운다(묶음으로, `SKIP LOCKED` — 여러 인스턴스가 같이 돌아도 서로의 줄을 건너뛴다. 삭제는 몇 번을 해도 같아서 ShedLock 은 쓰지 않았다). refresh 토큰이 회전된 뒤 **옛 값이 다시 오면** 그 인가 상태 전체를 폐기하고 감사에 남긴다(탈취 신호 — 프레임워크는 그냥 `invalid_grant` 만 낸다).
+- **동시 사용은 행 버전으로 막는다**(구현하면서 더했다). 프레임워크는 읽고 → 고치고 → 저장하며 잠그지 않는다 — 같은 코드가 동시에 두 번 오면 둘 다 토큰을 만든다. 읽을 때의 버전을 저장할 때 대조해, 코드 하나에서 토큰 묶음은 하나 · refresh 토큰 하나에서 다음 토큰은 하나만 나오게 하고, 폐기(revoke·세션 종료)를 그 전에 읽어 간 요청이 덮어쓰지 못하게 한다. 진 쪽은 `invalid_grant` 다.
 
-표 초안(`idem_gate`, Flyway V7): `oidc_authorization`(id, client_id, service_code, principal_name, user_id, sid, auth_level, provider_code, auth_time, roles, scopes, 인가 요청의 redirect_uri·state·nonce·code_challenge, 토큰 종류마다 hash·issued_at·expires_at·invalidated, ID 토큰 claim, 이전 refresh 해시) — 인덱스는 해시 넷과 `sid`.
+표(`idem_gate`, Flyway V8 — 2c-3): `oidc_authorization`(id, version, registered_client_id, client_id, 주체: principal_name·user_id·service_code·sid·auth_level·provider_code·auth_time, 인가 요청에서 남기는 것: authorization_uri·redirect_uri·scope·nonce·PKCE — `state` 와 그 밖의 매개변수는 두지 않는다, 토큰 종류마다 hash·issued_at·expires_at·invalidated, 액세스 토큰과 ID 토큰의 claim(JSONB), expires_at) — 인덱스는 해시 넷(유일)과 `sid`·`expires_at`. `oidc_refresh_consumed`(회전으로 물러난 refresh 토큰의 해시 전부 — 초안의 "이전 해시 하나" 를 바꿨다: 직전 것만 두면 한쪽이 두 번 앞서간 뒤의 재사용을 알아채지 못한다).
+
+- **구현(2c-3)**: `gate.issuer.authorization` — `IdemAuthorizationService`(프레임워크의 `OAuth2AuthorizationService`). 줄에서 되살린 토큰에는 값 대신 자리표시를 넣고, claim 은 프레임워크가 타입으로 꺼내는 것(`iat`·`exp`·`nbf`·`auth_time`)만 되돌린다. 테스트는 프레임워크의 실제 처리기를 저장소 위에서 돌린다 — 같은 것을 메모리 대역과 실제 PostgreSQL 에. 세션(`sid`) 일괄 폐기와 물러난 토큰 조회는 만들어 두었고, 로그아웃·재사용 처리에 잇는 것은 2e 다.
 
 ### 6.2 `sub`: 서비스별 가명이 기본
 
@@ -288,6 +291,10 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - 프로파일의 `identity.attributes`(Handoff 페이로드의 속성 선택)를 OIDC claim 으로 내는 방법과 scope 의 대응. 2.0 의 첫 판은 `sub` 와 `idem_*` 만 낸다.
 - userinfo 의 `idem_user_id`(플랫폼 ID)를 계속 줄지. `PAIRWISE_HMAC` 을 고른 서비스에는 가명의 뜻이 없어진다.
 - 로그인 프런트의 주소 이름(`/api/v1/handoff/login` 이 OIDC 에도 쓰인다) — 5단계 개명 때 함께.
+- **introspect 가 답하는 범위**(2c-4): 프레임워크는 호출한 client 의 토큰인지 보지 않는다 — 다른 서비스의 토큰을 넣어도 그 claim 을 준다. 호출한 client 의 것만 답하게 한다.
+- **인가 요청의 `nonce` 검증**(2c-4): 프레임워크는 `nonce` 가 여러 번 온 요청을 막지 않고, 토큰을 만들 때 그 값을 글자로 캐스팅하다 500 을 낸다. 저장소는 그런 값(과 NUL 글자가 든 값)을 버린다. 요청 검증에서 `invalid_request` 로 거절한다(여러 번 · 제어 글자 · 길이).
+- **로그아웃의 `id_token_hint`**(2e): 프레임워크는 저장된 마지막 ID 토큰과 글자가 같아야 받는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 것을 내는 RP 는 거절된다. 서명과 `sid` 로 받는 길을 둔다.
+- **Discovery 의 주소**(2c-4·2g): `/.well-known/openid-configuration` 은 지금 Keycloak 프런트(`OidcFrontController`)가 답한다. 발급 체인을 켜면 같은 주소를 새 엔진이 가져간다.
 
 **확인하지 못한 것**
 - hub 쪽 설계는 코드를 읽고 쓴 것이다. 시제품에서는 대역이었다.
