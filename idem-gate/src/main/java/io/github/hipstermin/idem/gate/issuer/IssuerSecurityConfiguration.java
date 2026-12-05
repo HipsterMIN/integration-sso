@@ -1,0 +1,169 @@
+package io.github.hipstermin.idem.gate.issuer;
+
+import io.github.hipstermin.idem.common.crypto.CryptoProvider;
+import io.github.hipstermin.idem.common.crypto.CryptoProviders;
+import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
+import io.github.hipstermin.idem.gate.issuer.client.ClientSecretHashes;
+import io.github.hipstermin.idem.gate.issuer.client.ProfileRegisteredClientRepository;
+import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
+import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableFilter;
+import io.github.hipstermin.idem.gate.issuer.hub.UnavailableHubGateway;
+import io.github.hipstermin.idem.gate.issuer.key.IdemJwtDecoder;
+import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
+import io.github.hipstermin.idem.gate.issuer.login.AuthorizationRequestRules;
+import io.github.hipstermin.idem.gate.issuer.login.HubLoginEntryPoint;
+import io.github.hipstermin.idem.gate.issuer.login.InMemoryLoginTxStore;
+import io.github.hipstermin.idem.gate.issuer.login.LoginReturnFilter;
+import io.github.hipstermin.idem.gate.issuer.login.LoginTxCookies;
+import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
+import io.github.hipstermin.idem.gate.issuer.token.IdemTokenCustomizer;
+import io.github.hipstermin.idem.gate.issuer.token.IdemUserInfoMapper;
+import io.github.hipstermin.idem.gate.issuer.token.OwnTokenIntrospection;
+import io.github.hipstermin.idem.gate.issuer.token.TemporarilyUnavailable;
+import java.time.Clock;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.ObjectPostProcessor;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.server.authorization.authentication.ClientSecretAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
+import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2RefreshTokenGenerator;
+import org.springframework.security.oauth2.server.authorization.web.OAuth2AuthorizationEndpointFilter;
+import org.springframework.security.oauth2.server.authorization.web.authentication.ClientSecretBasicAuthenticationConverter;
+import org.springframework.security.oauth2.server.authorization.web.authentication.ClientSecretPostAuthenticationConverter;
+import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AuthorizationCodeAuthenticationConverter;
+import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ErrorAuthenticationFailureHandler;
+import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2RefreshTokenAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+/**
+ * 발급 엔드포인트의 보안 체인(2.0 PR-2.0-2c-4, {@code docs/oidc-issuer-design.md} §5 · §7) — {@code idem.gate.issuer.enabled=true} 일 때만 뜬다.
+ *
+ * <p>프로토콜 처리(인가 코드 · PKCE · 토큰 · JWKS · introspect · revoke · Discovery)는 Spring Security 의 authorization server 가 하고,
+ * 여기서는 그것을 우리 것에 잇는다: client 는 서비스 프로파일, 인가 상태는 우리 저장소, 서명은 우리 키, 로그인은 hub.
+ * 이 체인은 발급 엔드포인트만 잡는다. 나머지 경로는 {@code GateSecurityConfig} 의 "전부 통과" 체인이 종전대로 맡는다.
+ *
+ * <p><b>프레임워크의 기본값에서 뺀 것</b> — 켜 두면 Discovery 에 없는 것이 실제로는 되거나, gate 가 상태를 갖게 된다:
+ * <ul>
+ *   <li>client 인증은 secret 뿐이다({@code private_key_jwt} · mTLS · 공개 client 없음). 토큰은 인가 코드와 refresh 로만 나간다
+ *       ({@code client_credentials} · 기기 흐름 · token exchange 의 처리기를 뺀다 — 사람 없이 토큰이 나가는 길이 없다).</li>
+ *   <li>OIDC 를 켜면 프레임워크는 인가 요청마다 HTTP 세션을 만들어({@code JSESSIONID}) 메모리 세션 목록에 올리고, 토큰의
+ *       {@code sid} · {@code auth_time} 을 거기서 얻는다. 끈다 — gate 는 세션을 만들지 않고, 그 값은 hub 의 로그인 사실에서 온다.</li>
+ *   <li>로그아웃({@code /connect/logout})과 RFC 8414 메타데이터 주소는 이 체인에 넣지 않는다(404). 로그아웃은 2e 에서 세션 종료와 함께 연다 —
+ *       프레임워크의 기본 로그아웃은 아무것도 끝내지 않고 "로그아웃됐다" 고 돌려보낸다.</li>
+ * </ul>
+ */
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "idem.gate.issuer.enabled", havingValue = "true")
+@EnableConfigurationProperties(IssuerProperties.class)
+public class IssuerSecurityConfiguration {
+
+    private static final String AUTHORIZE = "/oauth2/authorize";
+
+    /** hub 연결 — 실제 구현(내부 API 호출)은 2d 에서 이 빈을 바꾼다. 그때까지는 client 가 없는 자리다. */
+    @Bean
+    HubGateway issuerHubGateway() {
+        return new UnavailableHubGateway();
+    }
+
+    /** 로그인 왕복의 저장소 — Redis 구현은 2d 에서 이 빈을 바꾼다. 메모리 구현은 인스턴스가 하나일 때만 맞다. */
+    @Bean
+    LoginTxStore issuerLoginTxStore() {
+        return new InMemoryLoginTxStore(Clock.systemUTC());
+    }
+
+    @Bean
+    LoginTxCookies issuerLoginTxCookies(IssuerProperties props) {
+        return new LoginTxCookies(props.issuer());
+    }
+
+    @Bean
+    @Order(0)
+    SecurityFilterChain issuerChain(HttpSecurity http, IssuerProperties props, HubGateway hub, LoginTxStore txs, LoginTxCookies cookies,
+                                    IdemAuthorizationService authorizations, SigningKeyRegistry keys, JwtEncoder jwtEncoder) throws Exception {
+        CryptoProvider crypto = CryptoProviders.current();
+        ClientSecretHashes secrets = new ClientSecretHashes(crypto);
+        JwtGenerator jwtGenerator = new JwtGenerator(jwtEncoder);
+        jwtGenerator.setJwtCustomizer(new IdemTokenCustomizer(hub));
+        PathPatternRequestMatcher.Builder path = PathPatternRequestMatcher.withDefaults();
+
+        OAuth2AuthorizationServerConfigurer server = new OAuth2AuthorizationServerConfigurer();
+        server.withObjectPostProcessor(new NoHttpSessionTracking());
+        RequestMatcher endpoints = server.getEndpointsMatcher();
+        RequestMatcher notOffered = new OrRequestMatcher(path.matcher("/connect/logout"), path.matcher("/.well-known/oauth-authorization-server"));
+
+        http.securityMatcher(request -> endpoints.matches(request) && !notOffered.matches(request))
+                .with(server, s -> s
+                        .registeredClientRepository(new ProfileRegisteredClientRepository(hub))
+                        .authorizationService(authorizations)
+                        .authorizationServerSettings(AuthorizationServerSettings.builder().issuer(props.issuer()).build())
+                        .tokenGenerator(new DelegatingOAuth2TokenGenerator(jwtGenerator, new OAuth2RefreshTokenGenerator()))
+                        .clientAuthentication(client -> client
+                                .authenticationConverters(converters -> converters.removeIf(c ->
+                                        !(c instanceof ClientSecretBasicAuthenticationConverter) && !(c instanceof ClientSecretPostAuthenticationConverter)))
+                                .authenticationProviders(providers -> {
+                                    providers.removeIf(p -> !(p instanceof ClientSecretAuthenticationProvider));
+                                    providers.forEach(p -> ((ClientSecretAuthenticationProvider) p).setPasswordEncoder(secrets));
+                                }))
+                        // 이 설정은 기본 검증기(redirect_uri · scope)를 "대체" 한다 — 기본 검증기 뒤에 붙인다
+                        .authorizationEndpoint(authorize -> authorize.authorizationCodeRequestAuthenticationValidator(
+                                new OAuth2AuthorizationCodeRequestAuthenticationValidator().andThen(new AuthorizationRequestRules())))
+                        .tokenEndpoint(token -> token
+                                .accessTokenRequestConverters(converters -> converters.removeIf(c ->
+                                        !(c instanceof OAuth2AuthorizationCodeAuthenticationConverter) && !(c instanceof OAuth2RefreshTokenAuthenticationConverter)))
+                                .authenticationProviders(providers -> providers.removeIf(p ->
+                                        !(p instanceof OAuth2AuthorizationCodeAuthenticationProvider) && !(p instanceof OAuth2RefreshTokenAuthenticationProvider)))
+                                .errorResponseHandler(new TemporarilyUnavailable(new OAuth2ErrorAuthenticationFailureHandler())))
+                        .tokenIntrospectionEndpoint(introspect -> introspect
+                                .authenticationProviders(providers -> providers.replaceAll(OwnTokenIntrospection::new)))
+                        .oidc(oidc -> oidc
+                                .providerConfigurationEndpoint(discovery -> discovery
+                                        .providerConfigurationCustomizer(document -> document.claims(IssuerDiscovery::offered)))
+                                .userInfoEndpoint(userInfo -> userInfo
+                                        .userInfoMapper(new IdemUserInfoMapper(hub))
+                                        .errorResponseHandler(new TemporarilyUnavailable(TemporarilyUnavailable.userInfoDefault())))))
+                .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
+                // userinfo 의 액세스 토큰 — 우리 키로 한 서명만, CryptoProvider 로 검증한다
+                .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.decoder(new IdemJwtDecoder(keys, props.issuer()))))
+                .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
+                        new HubLoginEntryPoint(hub, txs, cookies, crypto, Clock.systemUTC()),
+                        new OrRequestMatcher(path.matcher(HttpMethod.GET, AUTHORIZE), path.matcher(HttpMethod.POST, AUTHORIZE))))
+                .addFilterBefore(new HubUnavailableFilter(), SecurityContextHolderFilter.class)
+                // 프레임워크의 사전 검증보다 앞 — 사전 검증이 그때의 주체를 요청에 묶는다
+                .addFilterAfter(new LoginReturnFilter(path.matcher(HttpMethod.GET, AUTHORIZE), txs, cookies, crypto), SecurityContextHolderFilter.class)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(cache -> cache.disable())
+                .csrf(csrf -> csrf.disable())
+                .logout(logout -> logout.disable());
+        return http.build();
+    }
+
+    /**
+     * 프레임워크가 인가 엔드포인트에 다는 세션 추적을 뗀다. OIDC 를 켜면 프레임워크는 {@code openid} 요청마다
+     * {@code request.getSession()} 을 불러 HTTP 세션을 만들고(세션 정책이 STATELESS 여도) 메모리 세션 목록에 올린다 —
+     * 인스턴스마다 다른 메모리이고, 요청마다 세션이 쌓인다. 필터가 다 만들어진 뒤에 아무것도 하지 않는 것으로 바꾼다.
+     */
+    private static final class NoHttpSessionTracking implements ObjectPostProcessor<OAuth2AuthorizationEndpointFilter> {
+        @Override
+        public <O extends OAuth2AuthorizationEndpointFilter> O postProcess(O filter) {
+            filter.setSessionAuthenticationStrategy((authentication, request, response) -> { });
+            return filter;
+        }
+    }
+}

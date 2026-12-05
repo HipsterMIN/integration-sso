@@ -1,0 +1,19 @@
+package io.github.hipstermin.idem.gate.issuer.hub;
+
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 서비스 프로파일에서 온 client(설계 문서 §6.5).
+ *
+ * @param clientId     서비스 코드
+ * @param active       꺼진 서비스는 없는 client 로 다룬다
+ * @param secretHashes client secret 의 SHA-256(소문자 hex). gate 는 해시만 받는다. 회전 중에는 옛 것과 새 것 둘이 온다
+ * @param redirectUris 등록된 주소 — 인가 요청의 것과 글자까지 같아야 한다
+ * @param authMethod   {@code client_secret_basic} 또는 {@code client_secret_post} — 프로파일이 고른 하나
+ */
+public record OidcClient(String clientId, boolean active, List<String> secretHashes, Set<String> redirectUris, String authMethod) {
+
+    public static final String BASIC = "client_secret_basic";
+    public static final String POST = "client_secret_post";
+}

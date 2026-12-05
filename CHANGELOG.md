@@ -6,6 +6,42 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2c-4 — 발급 체인: 인가 · 토큰 · JWKS · Discovery · userinfo · introspect · revoke (기본은 끔) (2026-12-05, 플랜 §6 #2)
+
+- **무엇**: gate 에 발급 엔드포인트가 생겼다(`docs/oidc-issuer-design.md` §5 · §7). 프로토콜 처리는 Spring Security 의 authorization server 가 하고, 이 PR 은 그것을 우리 것에 잇는다 — client 는 서비스 프로파일, 인가 상태는 2c-3 의 저장소, 서명과 검증은 2c-2 의 키, 로그인은 hub. 전부 `idem.gate.issuer.enabled`(기본 false) 뒤에 있고, 켜지 않은 gate 에는 새 경로가 없다(404).
+- **hub 연결은 아직 없다**: gate 가 hub 에 묻는 것 넷(client 조회 · 로그인 시작 · 로그인 결과 수령 · 재판정)을 `HubGateway` 로 정했고, 실제 구현(내부 API 호출)은 2d 다. 지금의 기본 구현은 닫힌 쪽이다 — client 가 하나도 없어, 발급 엔진을 켜도 Discovery 와 JWKS 만 답하고 인가 요청은 전부 400 이다. 흐름 테스트는 hub 대역으로 돈다.
+- **로그인 위임**: gate 는 브라우저 세션을 갖지 않는다. 로그인하지 않은 인가 요청을 hub 로그인 프런트로 보내고, 돌아온 **그 한 번**에만 주체를 붙인다. 로그인 결과는 그 브라우저의(쿠키) · 떠날 때의 그 요청에 · 그 서비스에만 · 한 번만 쓰인다.
+  - 왕복마다 쿠키가 따로다(이름에 왕복의 id, 값은 그 브라우저만 아는 무작위 값. https 면 `__Host-`). 쿠키 하나를 돌려 쓰면 한 브라우저의 로그인 둘(탭 둘 · 창 복원)이 서로를 덮어쓴다. 한 브라우저에 다섯까지이고 넘으면 오래된 것부터 버린다.
+  - 콜백의 주소로는 왕복의 id 와 1회용 코드만 받는다. **결과도 오류도 주소로 받지 않는다** — 코드를 hub 에 내고 받은 것만 믿는다(주소는 브라우저를 쥔 사람이 고칠 수 있다). 설계 문서의 "또는 `&error`" 를 좁혔다.
+  - 로그인 왕복의 저장소는 지금 메모리다 — **인스턴스가 하나일 때만 맞다.** Redis 구현은 2d 다.
+- **프레임워크의 기본값에서 뺀 것**:
+  - **HTTP 세션**: OIDC 를 켜면 프레임워크는 인가 요청마다 HTTP 세션을 만들어(`JSESSIONID`) 메모리 세션 목록에 올리고, 토큰의 `sid` · `auth_time` 을 거기서 얻는다(세션 정책이 STATELESS 여도). 시제품은 이것을 보지 못했다. 뗐다 — gate 는 세션을 만들지 않고, 그 값은 hub 의 로그인 사실에서 온다.
+  - **사람 없이 토큰이 나가는 길**: `client_credentials` · 기기 흐름 · token exchange 의 처리기를 뺐다. client 인증은 secret 뿐이다(`private_key_jwt` · mTLS · 공개 client 없음).
+  - **로그아웃과 RFC 8414 메타데이터**: 이 체인에 넣지 않았다(404). 프레임워크의 기본 로그아웃은 아무것도 끝내지 않고 "로그아웃됐다" 고 돌려보낸다 — 세션 종료와 함께 2e 에서 연다.
+- **인가 요청의 규칙**(프레임워크의 기본 검증 **뒤에** 붙인다 — 이것만 넣으면 등록되지 않은 `redirect_uri` 가 통과한다): `openid` 없는 요청 · `request` 객체 · `query` 가 아닌 `response_mode` 는 받지 않는다. `nonce`(하나 · 제어 글자 없음 · 512자 이하) · `max_age`(숫자) · `prompt`(표준 값). hub 가 거절하면 그 오류를 RP 에 그대로 돌려보낸다(코드는 나가지 않는다). 로그인 결과가 다른 서비스의 것이면 거절한다.
+- **토큰**: `sid` · `idem_service`(액세스 토큰 · ID 토큰), `acr` · `amr` · `auth_time`(ID 토큰). 플랫폼 ID 는 싣지 않는다. **refresh 와 userinfo 는 hub 에 다시 묻는다** — 그사이 막힌 사용자는 `invalid_grant` · 401 이다.
+- **hub 에 닿지 않으면 닫힌 쪽으로**: 로그인 시작 · 결과 수령은 RP 에 `temporarily_unavailable`, refresh · userinfo · client 조회는 **503**(`Retry-After`). 400 이나 401 로 답하지 않는다 — hub 가 잠깐 끊긴 사이의 refresh 를 `invalid_grant` 로 답하면 RP 들이 세션을 버린다. 503 을 받은 refresh 토큰은 그대로 살아 있다.
+- **introspect 는 호출한 client 의 토큰에만 답한다**(프레임워크는 가리지 않는다 — 2c-3 에서 적어 둔 것).
+- **검증도 `CryptoProvider` 로**: userinfo 가 받는 액세스 토큰의 서명 검증을 프레임워크의 기본 디코더(Nimbus) 대신 `IdemJwtDecoder` 가 한다. 머리의 `alg` 가 그 키의 알고리즘이 아니면 거절한다(`none` · 대칭 알고리즘 바꿔치기).
+- **Discovery**: 남길 것만 남긴다(지우는 목록을 두지 않는다 — 프레임워크가 판을 올리며 무엇을 더 광고해도 들어오지 않는다). 문서 전체를 테스트가 고정하고, 문서에 없는 것이 실제로도 안 되는지 본다. `end_session_endpoint` 와 Back-Channel 항목은 2e 에서 더한다.
+- **테스트는 실제 HTTP 로 한 걸음씩 간다**(리다이렉트를 따라가지 않는다). 같은 15건을 DB 없는 작은 구성(PR 게이트)과 **gate 전체 + 실제 PostgreSQL**(통합 테스트)에 돌린다 — Discovery · 문서에 없는 것의 거절 · 잘못된 요청 12가지 · 모르는 client 와 `redirect_uri` · 코드 + PKCE 끝-끝(JWKS 로 서명 검증 · userinfo · refresh 회전 · introspect · revoke · **저장된 것에 토큰 글자 없음 · HTTP 세션 0개**) · POST 인가 요청 · 코드의 1회용 · hub 의 거절 · `prompt=none` · 로그인 결과의 결합 · 한 브라우저의 로그인 둘 · 재판정 · hub 장애 · introspect 범위 · client 인증과 secret 회전.
+- **테스트가 잡는지 봤다**: 체인의 장치를 하나씩 뺐다.
+
+  | 뺀 것 | 실패한 테스트 |
+  |---|---|
+  | HTTP 세션 추적 떼기 | 2건(세션이 실제로 생긴다) |
+  | 우리 규칙 | 4건 |
+  | 프레임워크의 기본 검증(우리 규칙만 둠) | 2건(등록되지 않은 `redirect_uri` 가 통과) |
+  | introspect 범위 | 1건 |
+  | 다른 흐름의 처리기 빼기 | 1건 |
+  | client 인증 수단 줄이기 | 1건 |
+  | Discovery 줄이기 | 1건 |
+  | 로그아웃 · 메타데이터 주소 빼기 | 1건 |
+
+- **실제 기동**(샌드박스, prod 프로파일, PostgreSQL 16): 끈 gate 는 새 경로가 전부 404 이고 루트의 Discovery 는 종전대로 Keycloak 프런트의 것이다. 켠 gate 는 Discovery(21개 항목 · issuer 는 gate 의 공개 주소) · JWKS(공개키만)가 답하고, 모르는 client 의 인가 요청은 400, 인증 없는 토큰 요청은 401, 로그아웃은 404 다. 기존 경로(`/realms/…` · 내부 API)는 그대로다.
+- **검증**: gate 단위 203(175 + 흐름 15 + 부품 12 + 가드 1) · gate 통합 49(32 + gate 전체 흐름 17 — 같은 15건에 기존 경로와 보안 헤더 2건). 바뀐 모듈은 gate 하나다 — 다른 모듈은 다시 돌리지 않았다. 의존성은 바뀌지 않았다.
+- **하지 않은 것**: hub 쪽 전부와 실제 `HubGateway` · Redis 왕복 저장소 · client 조회의 캐시(2d) · 로그아웃 · Back-Channel Logout · refresh 재사용 처리 · 감사 · 레이트리밋(2e) · 설치본(2g) · 성능.
+
 ### 2.0 · PR-2.0-2c-3 — 발급 엔진의 인가 상태 저장소: PostgreSQL, 토큰은 해시만 · 행 버전으로 동시 사용을 막는다 (2026-12-05, 플랜 §6 #2)
 
 - **무엇**: gate 가 인가 코드와 토큰의 상태를 두는 곳(`docs/oidc-issuer-design.md` §6.1). **발급 엔드포인트는 아직 없다** — 2c-4 의 발급 체인이 이것을 `OAuth2AuthorizationService` 로 받아 쓴다. 전부 `idem.gate.issuer.enabled`(기본 false) 뒤에 있다.

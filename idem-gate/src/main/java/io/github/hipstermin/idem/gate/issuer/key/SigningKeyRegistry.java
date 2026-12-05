@@ -108,6 +108,19 @@ public class SigningKeyRegistry {
         return crypto.sign(signer.algorithm().jcaSignature(), signer.privateKey(), signingInput);
     }
 
+    /**
+     * 우리 키로 한 서명인가 — 표에 있는 키(예고·서명·물린 키)의 공개키로 검증한다. 검증도 {@code CryptoProvider} 를 지난다.
+     * 모르는 kid 거나, 머리의 알고리즘이 그 키의 것과 다르면 false 다({@code none}·대칭 알고리즘으로 바꿔치기한 토큰은 여기서 걸린다).
+     */
+    public boolean verify(String kid, String algorithm, byte[] signingInput, byte[] signature) {
+        for (SigningKey k : keys) {
+            if (k.kid().equals(kid) && k.algorithm().equals(algorithm)) {
+                return crypto.verify(SigningAlgorithm.valueOf(k.algorithm()).jcaSignature(), decodePublic(k), signingInput, signature);
+            }
+        }
+        return false;
+    }
+
     /** JWKS 에 내는 공개키 — 예고·서명·물린 키 전부. 개인키 성분은 없다. */
     public List<JWK> publicJwks() {
         List<JWK> out = new ArrayList<>();

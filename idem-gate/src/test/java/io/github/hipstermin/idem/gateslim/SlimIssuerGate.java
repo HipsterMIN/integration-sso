@@ -1,0 +1,77 @@
+package io.github.hipstermin.idem.gateslim;
+
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.SecurityContext;
+import io.github.hipstermin.idem.gate.config.GateSecurityConfig;
+import io.github.hipstermin.idem.gate.issuer.HubStub;
+import io.github.hipstermin.idem.gate.issuer.IssuerSecurityConfiguration;
+import io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationTestBeans;
+import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
+import io.github.hipstermin.idem.gate.issuer.key.IdemJwtEncoder;
+import io.github.hipstermin.idem.gate.issuer.key.IssuerKeyTestSupport;
+import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
+import io.github.hipstermin.idem.gate.issuer.login.OidcLoginCallbackController;
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionListener;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+
+/**
+ * 발급 엔진만 띄우는 작은 구성 — 발급 체인과 "나머지는 통과" 체인, 로그인 콜백. DB 없이: 서명 키와 인가 상태는 메모리, hub 는 대역.
+ *
+ * <p><b>gate 의 패키지({@code io.github.hipstermin.idem.gate}) 밖에 둔다.</b> 안에 두면 gate 전체를 띄우는 테스트의 컴포넌트 스캔에
+ * 딸려 들어가고, 주 구성을 찾아 올라가는 테스트({@code @DataJpaTest})가 gate 대신 이것을 잡는다.
+ */
+@SpringBootConfiguration
+@EnableAutoConfiguration
+@Import({GateSecurityConfig.class, IssuerSecurityConfiguration.class, OidcLoginCallbackController.class})
+public class SlimIssuerGate {
+
+    @Bean
+    SigningKeyRegistry signingKeyRegistry() {
+        return IssuerKeyTestSupport.newRegistry();
+    }
+
+    @Bean
+    JwtEncoder issuerJwtEncoder(SigningKeyRegistry keys) {
+        return new IdemJwtEncoder(keys);
+    }
+
+    @Bean
+    JWKSource<SecurityContext> issuerJwkSource(SigningKeyRegistry keys) {
+        return (selector, context) -> selector.select(new JWKSet(keys.publicJwks()));
+    }
+
+    @Bean
+    IdemAuthorizationService issuerAuthorizationService() {
+        return AuthorizationTestBeans.memoryService();
+    }
+
+    @Bean
+    @Primary
+    HubStub hubStub() {
+        return new HubStub();
+    }
+
+    @Bean
+    SessionCounter sessionCounter() {
+        return new SessionCounter();
+    }
+
+    /** 만들어진 HTTP 세션을 센다 — gate 는 세션을 만들지 않는다는 약속을 본다. */
+    public static class SessionCounter implements HttpSessionListener {
+
+        public final AtomicInteger created = new AtomicInteger();
+
+        @Override
+        public void sessionCreated(HttpSessionEvent event) {
+            created.incrementAndGet();
+        }
+    }
+}
