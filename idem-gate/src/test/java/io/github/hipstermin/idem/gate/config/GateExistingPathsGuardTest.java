@@ -147,11 +147,13 @@ class GateExistingPathsGuardTest {
     }
 
     @Test
-    @DisplayName("발급 엔진은 기본으로 꺼져 있다 — 서명 키 레지스트리도 KMS 클라이언트도 뜨지 않는다(gate 는 KMS 설정 없이 뜬다)")
+    @DisplayName("발급 엔진은 기본으로 꺼져 있다 — 서명 키 레지스트리도 KMS 클라이언트도 인가 상태 저장소도 뜨지 않는다(gate 는 KMS 설정 없이 뜬다)")
     void issuerIsOffByDefault() {
         assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry.class)).isEmpty();
         assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.common.crypto.kms.KmsClient.class)).isEmpty();
         assertThat(context.getBeanNamesForType(org.springframework.security.oauth2.jwt.JwtEncoder.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationCleanup.class)).isEmpty();
     }
 
     @Test

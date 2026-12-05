@@ -1,0 +1,125 @@
+package io.github.hipstermin.idem.gate.issuer.authorization;
+
+import java.io.Serializable;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.util.Assert;
+
+/**
+ * 인가 상태의 저장소 — PostgreSQL, 토큰은 해시만({@code docs/oidc-issuer-design.md} §6.1).
+ *
+ * <p>프레임워크는 읽고 → 고치고 → 저장한다. 잠그지 않는다. 그래서 같은 코드가 동시에 두 번 오면 둘 다 "아직 안 쓴 코드" 를 보고
+ * 둘 다 토큰을 만들어 저장한다(프레임워크의 JDBC 구현이 그렇다). 여기서는 줄마다 버전을 두고, 읽을 때의 버전을 인가 상태의
+ * 속성에 실어 보냈다가 저장할 때 대조한다 — 그사이 줄이 바뀌었으면 저장하지 않고 {@link StaleAuthorizationException} 을 던진다.
+ *
+ * <ul>
+ *   <li>코드 하나에서 토큰 묶음은 하나만 나온다.</li>
+ *   <li>refresh 토큰 하나에서 다음 토큰은 하나만 나온다.</li>
+ *   <li>폐기(revoke·세션 종료)를 그 전에 읽어 간 요청이 덮어쓰지 못한다 — 끝난 세션의 토큰이 되살아나지 않는다.</li>
+ * </ul>
+ *
+ * <p>저장한 뒤의 인가 상태 객체는 옛 버전을 들고 있다. 다시 저장하려면 다시 읽는다.
+ */
+public class IdemAuthorizationService implements OAuth2AuthorizationService {
+
+    private static final Logger log = LoggerFactory.getLogger(IdemAuthorizationService.class);
+
+    /** 줄에서 되살린 인가 상태에 붙이는 속성 — 읽었을 때의 줄 상태. 줄에는 저장하지 않는다. */
+    static final String LOADED = IdemAuthorizationService.class.getName() + ".loaded";
+
+    /**
+     * @param version     읽었을 때의 버전
+     * @param refreshHash 읽었을 때의 refresh 토큰 해시 — 저장할 때 달라져 있으면 회전이고, 이것이 물러난 토큰이다
+     */
+    record Loaded(long version, String refreshHash) implements Serializable { }
+
+    private final AuthorizationStore store;
+    private final Clock clock;
+
+    public IdemAuthorizationService(AuthorizationStore store, Clock clock) {
+        this.store = store;
+        this.clock = clock;
+    }
+
+    @Override
+    public void save(OAuth2Authorization authorization) {
+        Assert.notNull(authorization, "authorization cannot be null");
+        Loaded loaded = authorization.getAttribute(LOADED);
+        AuthorizationRow row = AuthorizationMapping.toRow(authorization, loaded == null);
+        Instant now = clock.instant();
+        boolean saved;
+        if (loaded == null) {
+            saved = store.insert(row, now);
+        } else {
+            String refreshHash = row.refresh() == null ? null : row.refresh().hash();
+            String consumed = loaded.refreshHash() != null && !loaded.refreshHash().equals(refreshHash) ? loaded.refreshHash() : null;
+            saved = store.update(row, loaded.version(), consumed, now);
+        }
+        if (!saved) {
+            // 토큰도 해시도 찍지 않는다
+            log.warn("인가 상태가 읽은 뒤에 바뀌어 저장하지 않았다 — 같은 코드·refresh 토큰의 동시 사용이거나 그사이 폐기됐다 (id={}, client={})",
+                    row.id(), row.clientId());
+            throw new StaleAuthorizationException(row.id());
+        }
+    }
+
+    @Override
+    public void remove(OAuth2Authorization authorization) {
+        Assert.notNull(authorization, "authorization cannot be null");
+        store.delete(authorization.getId());
+    }
+
+    @Override
+    public OAuth2Authorization findById(String id) {
+        Assert.hasText(id, "id cannot be empty");
+        AuthorizationRow row = store.findById(id);
+        return row == null ? null : AuthorizationMapping.toAuthorization(row, null, null);
+    }
+
+    @Override
+    public OAuth2Authorization findByToken(String token, OAuth2TokenType tokenType) {
+        Assert.hasText(token, "token cannot be empty");
+        if (token.startsWith(AuthorizationMapping.HASHED_PREFIX)) return null;   // 자리표시는 토큰이 아니다
+        TokenKind kind = null;
+        if (tokenType != null) {
+            kind = TokenKind.of(tokenType);
+            if (kind == null) return null;                                        // state·device_code·user_code — 두지 않는다
+        }
+        String hash = AuthorizationMapping.hash(token);
+        AuthorizationRow row = store.findByTokenHash(hash, kind);
+        if (row == null) return null;
+        return AuthorizationMapping.toAuthorization(row, kind != null ? kind : row.kindOf(hash), token);
+    }
+
+    /**
+     * 회전으로 물러난 refresh 토큰이면 그것이 속한 인가 상태의 id. 물러난 토큰이 다시 왔다는 것은 탈취 신호다 —
+     * 무엇을 할지(전체 폐기·감사)는 부르는 쪽이 정한다.
+     */
+    public Optional<String> findAuthorizationIdByConsumedRefreshToken(String refreshToken) {
+        Assert.hasText(refreshToken, "refreshToken cannot be empty");
+        return Optional.ofNullable(store.findAuthorizationIdByConsumedRefreshHash(AuthorizationMapping.hash(refreshToken)));
+    }
+
+    /**
+     * 세션이 끝났다 — 그 {@code sid} 의 코드·액세스 토큰·refresh 토큰을 전부 폐기한다. 이미 나간 액세스 토큰(JWT)은 만료까지
+     * 서명 검증을 통과한다. introspect·userinfo·refresh 는 곧바로 거절한다.
+     *
+     * @return 이 호출로 폐기된 인가 상태의 수(이미 폐기된 것은 세지 않는다)
+     */
+    public int revokeSession(String sid) {
+        Assert.hasText(sid, "sid cannot be empty");
+        return store.revokeBySid(sid, clock.instant());
+    }
+
+    /** 인가 상태 하나를 폐기한다. @return 이 호출로 폐기됐으면 true */
+    public boolean revoke(String authorizationId) {
+        Assert.hasText(authorizationId, "authorizationId cannot be empty");
+        return store.revokeById(authorizationId, clock.instant()) > 0;
+    }
+}

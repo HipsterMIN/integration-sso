@@ -108,7 +108,7 @@ spring:
 idem.gate:
   # ── 자체 발급 엔진 (2.0 — ADR-016, docs/oidc-issuer-design.md) ─────────────────────────────
   # 기본은 끔. 켜면 gate 가 서명 키를 만들어 KMS 로 봉인해 두고(아래 idem.kms) 주기적으로 회전한다.
-  # 발급 엔드포인트는 아직 없다(2c-4) — 지금은 키 레지스트리만 뜬다. 설치본은 새 issuer 로 넘어가는 PR(2g)에서 켠다.
+  # 발급 엔드포인트는 아직 없다(2c-4) — 지금은 키 레지스트리와 인가 상태 저장소만 뜬다. 설치본은 새 issuer 로 넘어가는 PR(2g)에서 켠다.
   issuer:
     enabled: ${IDEM_GATE_ISSUER_ENABLED:false}
     issuer: ${IDEM_PUBLIC_URL_GATE:http://localhost:8081}     # issuer 식별자 = gate 의 공개 주소(경로 없이)
@@ -117,6 +117,8 @@ idem.gate:
       announce: ${IDEM_GATE_ISSUER_KEY_ANNOUNCE:24h}          # 다음 키를 JWKS 에 올려 두기만 하는 기간
       retire: ${IDEM_GATE_ISSUER_KEY_RETIRE:24h}              # 물린 키를 JWKS 에 남겨 두는 기간(가장 긴 토큰 수명보다 길게)
       refresh: ${IDEM_GATE_ISSUER_KEY_REFRESH:60s}            # 표를 다시 읽고 회전을 살피는 주기
+    authorizations:
+      cleanup-interval: ${IDEM_GATE_ISSUER_AUTHORIZATION_CLEANUP:5m}   # 만료된 인가 상태(코드·토큰의 해시)를 지우는 주기
 
   # §9.6 잠금·재시도 정책
   lock:
