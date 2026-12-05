@@ -4,7 +4,11 @@ import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
 import java.time.Duration;
 import java.util.Optional;
 
-/** 로그인 왕복의 저장소. 10분을 넘긴 것은 없는 것이다. */
+/**
+ * 로그인 왕복의 저장소. 10분을 넘긴 것은 없는 것이다.
+ *
+ * <p>저장소에 닿지 않으면 어느 메서드든 {@link LoginStoreUnavailableException} 을 던진다 — "그런 왕복은 없다" 로 답하지 않는다.
+ */
 public interface LoginTxStore {
 
     Duration TTL = Duration.ofMinutes(10);

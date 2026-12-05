@@ -39,7 +39,7 @@ public class IdemUserInfoMapper implements Function<OidcUserInfoAuthenticationCo
         }
         AccessCheck check;
         try {
-            check = hub.checkAccess(authorization.getRegisteredClientId(), user.login());
+            check = hub.checkAccess(authorization.getRegisteredClientId(), user.login(), false);     // userinfo 는 세션을 미루지 않는다
         } catch (HubUnavailableException e) {
             log.warn("hub 에 닿지 않아 userinfo 를 재판정하지 못했다 (client={}): {}", authorization.getRegisteredClientId(), e.getMessage());
             throw new OAuth2AuthenticationException(new OAuth2Error(TemporarilyUnavailable.ERROR_CODE));

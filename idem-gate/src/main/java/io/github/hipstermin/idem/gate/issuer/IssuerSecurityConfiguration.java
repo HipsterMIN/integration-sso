@@ -6,26 +6,28 @@ import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationServ
 import io.github.hipstermin.idem.gate.issuer.client.ClientSecretHashes;
 import io.github.hipstermin.idem.gate.issuer.client.ProfileRegisteredClientRepository;
 import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
+import io.github.hipstermin.idem.gate.issuer.hub.HubHttpGateway;
 import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableFilter;
-import io.github.hipstermin.idem.gate.issuer.hub.UnavailableHubGateway;
 import io.github.hipstermin.idem.gate.issuer.key.IdemJwtDecoder;
 import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
 import io.github.hipstermin.idem.gate.issuer.login.AuthorizationRequestRules;
 import io.github.hipstermin.idem.gate.issuer.login.HubLoginEntryPoint;
-import io.github.hipstermin.idem.gate.issuer.login.InMemoryLoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.LoginReturnFilter;
 import io.github.hipstermin.idem.gate.issuer.login.LoginTxCookies;
 import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
+import io.github.hipstermin.idem.gate.issuer.login.RedisLoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.token.IdemTokenCustomizer;
 import io.github.hipstermin.idem.gate.issuer.token.IdemUserInfoMapper;
 import io.github.hipstermin.idem.gate.issuer.token.OwnTokenIntrospection;
 import io.github.hipstermin.idem.gate.issuer.token.TemporarilyUnavailable;
 import java.time.Clock;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -51,6 +53,8 @@ import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 발급 엔드포인트의 보안 체인(2.0 PR-2.0-2c-4, {@code docs/oidc-issuer-design.md} §5 · §7) — {@code idem.gate.issuer.enabled=true} 일 때만 뜬다.
@@ -76,16 +80,22 @@ public class IssuerSecurityConfiguration {
 
     private static final String AUTHORIZE = "/oauth2/authorize";
 
-    /** hub 연결 — 실제 구현(내부 API 호출)은 2d 에서 이 빈을 바꾼다. 그때까지는 client 가 없는 자리다. */
+    /**
+     * hub 연결 — 내부 서명을 단 내부 API 호출(2d-3). hub 의 주소와 서명 비밀은 gate 가 이미 쓰는 것이다
+     * ({@code idem.gate.hub.base-url} · {@code idem.gate.hub.internal-sig-secret}). 비밀이 비어 있으면 뜨지 않는다.
+     */
     @Bean
-    HubGateway issuerHubGateway() {
-        return new UnavailableHubGateway();
+    HubGateway issuerHubGateway(RestTemplate restTemplate, ObjectMapper objectMapper, IssuerProperties props,
+                                @Value("${idem.gate.hub.base-url:http://localhost:8083}") String hubBaseUrl,
+                                @Value("${idem.gate.hub.internal-sig-secret:}") String internalSigSecret) {
+        return new HubHttpGateway(restTemplate, objectMapper, CryptoProviders.current(), Clock.systemUTC(), hubBaseUrl, internalSigSecret,
+                props.hub().clientCacheTtl());
     }
 
-    /** 로그인 왕복의 저장소 — Redis 구현은 2d 에서 이 빈을 바꾼다. 메모리 구현은 인스턴스가 하나일 때만 맞다. */
+    /** 로그인 왕복의 저장소 — Redis(2d-3). 왕복을 시작한 인스턴스와 콜백을 받는 인스턴스가 달라도 이어진다. */
     @Bean
-    LoginTxStore issuerLoginTxStore() {
-        return new InMemoryLoginTxStore(Clock.systemUTC());
+    LoginTxStore issuerLoginTxStore(StringRedisTemplate redis) {
+        return new RedisLoginTxStore(redis, Clock.systemUTC());
     }
 
     @Bean

@@ -65,7 +65,7 @@ public class IdemTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCon
     private void recheck(String clientId, UserLogin login) {
         AccessCheck check;
         try {
-            check = hub.checkAccess(clientId, login);
+            check = hub.checkAccess(clientId, login, true);       // refresh 는 활동이다 — 세션의 유휴 시간을 미룬다
         } catch (HubUnavailableException e) {
             log.warn("hub 에 닿지 않아 refresh 를 재판정하지 못했다 (client={}): {}", clientId, e.getMessage());
             throw new OAuth2AuthenticationException(new OAuth2Error(TemporarilyUnavailable.ERROR_CODE));

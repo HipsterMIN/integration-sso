@@ -10,8 +10,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 로그인 왕복을 이 프로세스의 메모리에 둔다(2.0 PR-2.0-2c-4). <b>인스턴스가 하나일 때만 맞다</b> — 왕복을 시작한 인스턴스와
- * 콜백을 받는 인스턴스가 다르면 로그인이 이어지지 않는다. Redis 구현(2d)이 이것을 대신한다. 발급 엔진은 그때까지 기본으로 꺼져 있다.
+ * 로그인 왕복의 대역 — 이 프로세스의 메모리에 둔다. Redis 없이 도는 테스트가 쓴다. 실제 구현({@link RedisLoginTxStore})과 같은 약속을
+ * 지키는지는 {@code LoginTxStoreContract} 가 둘에 똑같이 돌려 본다. (2c-4 에서는 본 코드였다 — 인스턴스가 하나일 때만 맞아 2d-3 에서 Redis 로 바꿨다.)
  */
 public class InMemoryLoginTxStore implements LoginTxStore {
 
@@ -21,12 +21,20 @@ public class InMemoryLoginTxStore implements LoginTxStore {
     private final AtomicInteger saves = new AtomicInteger();
     private final Clock clock;
 
+    /** 저장소에 닿지 않는 상황 — Redis 구현처럼 어느 메서드든 {@link LoginStoreUnavailableException} 을 던진다. */
+    public volatile boolean down;
+
     public InMemoryLoginTxStore(Clock clock) {
         this.clock = clock;
     }
 
+    private void reach() {
+        if (down) throw new LoginStoreUnavailableException("대역: 저장소가 내려가 있다", null);
+    }
+
     @Override
     public void save(LoginTx tx) {
+        reach();
         txs.put(tx.id(), tx);
         if (saves.incrementAndGet() % SWEEP_EVERY == 0) {       // 돌아오지 않은 왕복이 쌓이지 않게
             Instant now = clock.instant();
@@ -36,6 +44,7 @@ public class InMemoryLoginTxStore implements LoginTxStore {
 
     @Override
     public Optional<LoginTx> find(String id) {
+        reach();
         if (id == null) return Optional.empty();
         LoginTx tx = txs.get(id);
         return tx == null || expired(tx, clock.instant()) ? Optional.empty() : Optional.of(tx);
@@ -43,6 +52,7 @@ public class InMemoryLoginTxStore implements LoginTxStore {
 
     @Override
     public boolean attach(String id, LoginOutcome outcome) {
+        reach();
         if (id == null) return false;
         Instant now = clock.instant();
         AtomicBoolean attached = new AtomicBoolean();
@@ -56,6 +66,7 @@ public class InMemoryLoginTxStore implements LoginTxStore {
 
     @Override
     public Optional<LoginTx> take(String id) {
+        reach();
         if (id == null) return Optional.empty();
         LoginTx tx = txs.remove(id);
         return tx == null || expired(tx, clock.instant()) ? Optional.empty() : Optional.of(tx);

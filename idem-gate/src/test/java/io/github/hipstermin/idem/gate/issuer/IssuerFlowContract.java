@@ -16,6 +16,7 @@ import io.github.hipstermin.idem.gate.issuer.hub.LoginStart;
 import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -367,6 +368,15 @@ abstract class IssuerFlowContract {
 
         Resp withSession = signIn(browser, authorizeUrl("svc-a", RP_A, "st", "prompt=none"), LoginOutcome.success(kim("svc-a", "sid-1")));
         assertThat(withSession.query()).containsKey("code").doesNotContainKey("error");
+
+        // acr_values 는 선호 순이다 — 앞의 16개만 넘긴다(hub 가 받는 수. 더 넘기면 등록이 거절된다). 같은 값은 한 번만
+        hub().starts.clear();
+        List<String> many = new ArrayList<>();
+        for (int i = 1; i <= 20; i++) many.add("urn:acr:" + i);
+        startLogin(new Browser(base()), authorizeUrl("svc-a", RP_A, "st", "acr_values=" + enc("L3 L3 " + String.join(" ", many))));
+        List<String> passed = new ArrayList<>(List.of("L3"));
+        passed.addAll(many.subList(0, 15));
+        assertThat(hub().starts).singleElement().extracting(LoginStart::acrValues).isEqualTo(passed);
     }
 
     @Test
@@ -437,6 +447,25 @@ abstract class IssuerFlowContract {
     }
 
     @Test
+    @DisplayName("hub 가 모르는 코드로 온 콜백은 400 이고 왕복을 망가뜨리지 않는다 — 진짜 코드를 든 콜백은 그 뒤에도 된다")
+    void unknownLoginCodeDoesNotSpoilTheRoundTrip() throws Exception {
+        Browser browser = new Browser(base());
+        String tx = startLogin(browser, authorizeUrl("svc-a", RP_A, "st-1"));
+        String code = hub().finish(tx, LoginOutcome.success(kim("svc-a", "sid-1")));
+
+        // 쿠키는 맞고(그 브라우저다) 코드만 지어냈다 — 몇 번을 해도 400 이고, RP 로 가는 것은 없다
+        for (int i = 0; i < 2; i++) {
+            Resp made = browser.get("/oidc/login/callback?tx=" + tx + "&code=made-up-" + i);
+            assertThat(made.status()).isEqualTo(400);
+            assertThat(made.location()).isNull();
+        }
+        // 진짜 코드는 그 뒤에도 된다 — 지어낸 코드가 왕복에 결과(거절)를 붙이지 못했다
+        Resp back = browser.get("/oidc/login/callback?tx=" + tx + "&code=" + code);
+        assertThat(back.status()).isEqualTo(302);
+        assertThat(browser.get(back.location()).query()).containsKey("code").containsEntry("state", "st-1");
+    }
+
+    @Test
     @DisplayName("refresh 와 userinfo 는 hub 에 다시 묻는다 — 그사이 막힌 사용자는 invalid_grant · 401. hub 에 닿지 않으면 503 이고 토큰은 그대로 살아 있다")
     void refreshAndUserInfoAskHubAgain() throws Exception {
         Map<String, Object> tokens = tokensForA("sid-1");
@@ -460,9 +489,13 @@ abstract class IssuerFlowContract {
         assertThat(IssuerFlowSupport.get(base(), "/userinfo", access).status()).isEqualTo(401);
 
         hub().blocked.clear();                                               // 거절과 503 은 토큰을 쓰지 않았다
+        hub().checks.clear();
         Resp ok = refresh(refreshToken);
         assertThat(ok.status()).as(ok.body()).isEqualTo(200);
         assertThat(IssuerFlowSupport.get(base(), "/userinfo", (String) ok.json().get("access_token")).status()).isEqualTo(200);
+        // 묻는 것은 그 사람의 그 세션이다. refresh 는 활동이라 세션의 유휴 시간을 미루고(touch), userinfo 는 미루지 않는다 — 요청 하나에 한 번씩
+        assertThat(hub().checks).containsExactly(new HubStub.Check("svc-a", "user-kim", "sid-1", true),
+                new HubStub.Check("svc-a", "user-kim", "sid-1", false));
     }
 
     @Test

@@ -1,28 +1,42 @@
 package io.github.hipstermin.idem.gate.issuer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKMatcher;
 import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.crypto.kms.KmsClient;
 import io.github.hipstermin.idem.gate.QSignApplication;
 import io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationCleanup;
 import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
+import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
+import io.github.hipstermin.idem.gate.issuer.hub.HubHttpGateway;
+import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
 import io.github.hipstermin.idem.gate.issuer.key.IdemJwtEncoder;
 import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
 import io.github.hipstermin.idem.gate.issuer.login.IdemUserAuthentication;
+import io.github.hipstermin.idem.gate.issuer.login.LoginStoreUnavailableException;
+import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
+import io.github.hipstermin.idem.gate.issuer.login.RedisLoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.security.Signature;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -58,9 +72,11 @@ import org.testcontainers.utility.DockerImageName;
         "idem.gate.issuer.enabled=true", "idem.gate.issuer.issuer=http://gate.example.org",
         "idem.kms.enabled=true", "idem.kms.provider=local", "idem.kms.local.master-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",   // 시험용 32바이트
         "spring.data.redis.host=127.0.0.1", "spring.data.redis.port=1",
+        "idem.gate.hub.internal-sig-secret=" + IssuerConfigurationIntegrationTest.SIG_SECRET,
         "idem.kafka.enabled=false", "idem.gate.oidc-front.rate-limit.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
         "management.health.redis.enabled=false"})
-@DisplayName("발급 엔진 — 스프링 연결(실제 PostgreSQL): 켜면 키가 만들어지고 JwtEncoder·JWKS 가 그 키를 쓴다. 인가 상태 저장소는 우리 것이다")
+@DisplayName("발급 엔진 — 스프링 연결(실제 PostgreSQL): 켜면 키가 만들어지고 JwtEncoder·JWKS 가 그 키를 쓴다. 인가 상태 저장소는 우리 것이고, "
+        + "hub 는 설정의 주소로 설정의 비밀로 서명해 부른다")
 class IssuerConfigurationIntegrationTest {
 
     static final PostgreSQLContainer<?> POSTGRES =
@@ -68,9 +84,18 @@ class IssuerConfigurationIntegrationTest {
                     .withDatabaseName("idem").withUsername("idem").withPassword("idem")
                     .waitingFor(Wait.forListeningPort());
 
+    static final String SIG_SECRET = "config-it-internal-sig-secret";
+
+    /** hub 노릇 — gate 가 내부 API 를 어디로, 어떤 머리를 달아 부르는지 본다 */
+    static final WireMockServer HUB = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+
     static {
         POSTGRES.start();
-        Runtime.getRuntime().addShutdownHook(new Thread(POSTGRES::stop));
+        HUB.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            POSTGRES.stop();
+            HUB.stop();
+        }));
     }
 
     @DynamicPropertySource
@@ -78,6 +103,7 @@ class IssuerConfigurationIntegrationTest {
         registry.add("spring.datasource.url", () -> POSTGRES.getJdbcUrl() + (POSTGRES.getJdbcUrl().contains("?") ? "&" : "?") + "currentSchema=idem_gate");
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("idem.gate.hub.base-url", HUB::baseUrl);
     }
 
     @Autowired SigningKeyRegistry registry;
@@ -110,8 +136,6 @@ class IssuerConfigurationIntegrationTest {
         // 보안 체인은 둘 — 발급 엔드포인트의 것이 앞, "나머지는 통과" 가 뒤
         assertThat(context.getBeanNamesForType(org.springframework.security.web.SecurityFilterChain.class))
                 .containsExactlyInAnyOrder("issuerChain", "everythingElse");
-        // hub 연결이 아직 없다(2d) — client 가 하나도 없는 자리다
-        assertThat(context.getBean(io.github.hipstermin.idem.gate.issuer.hub.HubGateway.class).findClient("svc-a")).isEmpty();
         assertThat(context.getBeanDefinitionNames()).noneMatch(name -> name.contains("oauth2.server.authorization.autoconfigure"));
         Instant now = Instant.now();
         Jwt jwt = encoder.encode(JwtEncoderParameters.from(JwtClaimsSet.builder().issuer(props.issuer()).subject("pw-x")
@@ -127,6 +151,44 @@ class IssuerConfigurationIntegrationTest {
         s.initVerify(key.toRSAPublicKey());
         s.update((p[0] + "." + p[1]).getBytes(StandardCharsets.US_ASCII));
         assertThat(s.verify(Base64.getUrlDecoder().decode(p[2]))).isTrue();
+    }
+
+    @Test
+    @DisplayName("hub 연결은 실제 구현이다 — 설정의 주소(idem.gate.hub.base-url)로, 설정의 비밀(idem.gate.hub.internal-sig-secret)로 서명해 부른다. "
+            + "로그인 왕복의 저장소는 Redis 구현이고, client 를 기억하는 시간의 기본값은 5초다")
+    void hubGatewayIsRealAndSignsWithTheConfiguredSecret() {
+        HubGateway hub = context.getBean(HubGateway.class);
+        assertThat(hub).isInstanceOf(HubHttpGateway.class);
+        assertThat(context.getBeanNamesForType(HubGateway.class)).containsExactly("issuerHubGateway");
+        assertThat(context.getBean(LoginTxStore.class)).isInstanceOf(RedisLoginTxStore.class);
+        // 이 구성의 Redis 는 닿지 않는 자리다(포트 1) — 저장소는 "그런 왕복은 없다" 가 아니라 닿지 않는다고 답한다
+        assertThatThrownBy(() -> context.getBean(LoginTxStore.class).find("A".repeat(43))).isInstanceOf(LoginStoreUnavailableException.class);
+        assertThat(props.hub().clientCacheTtl()).isEqualTo(Duration.ofSeconds(5));
+        HUB.stubFor(WireMock.get(WireMock.urlEqualTo("/api/internal/v1/oidc/clients/svc-a")).willReturn(WireMock.okJson("""
+                {"clientId":"svc-a","serviceCode":"svc-a","active":true,"clientAuthMethod":"client_secret_basic",
+                 "secretHashes":["%s"],"redirectUris":["https://rp.example.org/callback"],"postLogoutRedirectUris":[],
+                 "backchannelLogoutUri":null,"sessionPolicy":null}
+                """.formatted("a".repeat(64)))));
+
+        long before = Instant.now().getEpochSecond();
+        Optional<OidcClient> client = hub.findClient("svc-a");
+        long after = Instant.now().getEpochSecond();
+
+        assertThat(client).contains(new OidcClient("svc-a", true, List.of("a".repeat(64)), Set.of("https://rp.example.org/callback"),
+                OidcClient.BASIC));
+        LoggedRequest sent = HUB.findAll(WireMock.getRequestedFor(WireMock.urlEqualTo("/api/internal/v1/oidc/clients/svc-a"))).get(0);
+        String cid = sent.getHeader("X-Correlation-Id");
+        assertThat(cid).matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");      // hub 가 받는 꼴(36자 이하) — 벗어나면 hub 가 값을 바꿔 서명이 깨진다
+        assertThat(sent.getHeader("X-Internal-Caller")).isEqualTo("idem-gate");
+        List<String> expected = new ArrayList<>();
+        for (long t = before; t <= after; t++) {
+            expected.add(CryptoProviders.current().hmacSha256Hex(SIG_SECRET.getBytes(StandardCharsets.UTF_8), cid + ":" + t));
+        }
+        assertThat(expected).contains(sent.getHeader("X-Internal-Sig"));
+
+        // 설정의 시간만큼 기억한다 — 바로 다시 물으면 hub 에 가지 않는다
+        assertThat(hub.findClient("svc-a")).isEqualTo(client);
+        HUB.verify(1, WireMock.getRequestedFor(WireMock.urlEqualTo("/api/internal/v1/oidc/clients/svc-a")));
     }
 
     @Test

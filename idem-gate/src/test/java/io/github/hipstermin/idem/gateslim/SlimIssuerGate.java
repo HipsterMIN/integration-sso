@@ -11,9 +11,12 @@ import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationServ
 import io.github.hipstermin.idem.gate.issuer.key.IdemJwtEncoder;
 import io.github.hipstermin.idem.gate.issuer.key.IssuerKeyTestSupport;
 import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
+import io.github.hipstermin.idem.gate.issuer.login.InMemoryLoginTxStore;
+import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.OidcLoginCallbackController;
 import jakarta.servlet.http.HttpSessionEvent;
 import jakarta.servlet.http.HttpSessionListener;
+import java.time.Clock;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -21,9 +24,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.web.client.RestTemplate;
 
 /**
- * 발급 엔진만 띄우는 작은 구성 — 발급 체인과 "나머지는 통과" 체인, 로그인 콜백. DB 없이: 서명 키와 인가 상태는 메모리, hub 는 대역.
+ * 발급 엔진만 띄우는 작은 구성 — 발급 체인과 "나머지는 통과" 체인, 로그인 콜백. DB · Redis 없이: 서명 키 · 인가 상태 · 로그인 왕복은 메모리, hub 는 대역.
  *
  * <p><b>gate 의 패키지({@code io.github.hipstermin.idem.gate}) 밖에 둔다.</b> 안에 두면 gate 전체를 띄우는 테스트의 컴포넌트 스캔에
  * 딸려 들어가고, 주 구성을 찾아 올라가는 테스트({@code @DataJpaTest})가 gate 대신 이것을 잡는다.
@@ -57,6 +61,19 @@ public class SlimIssuerGate {
     @Primary
     HubStub hubStub() {
         return new HubStub();
+    }
+
+    /** 로그인 왕복은 메모리에 — 이 구성에는 Redis 가 없다. Redis 구현은 gate 전체를 띄우는 통합 테스트가 같은 흐름으로 본다. */
+    @Bean
+    @Primary
+    LoginTxStore memoryLoginTxStore() {
+        return new InMemoryLoginTxStore(Clock.systemUTC());
+    }
+
+    /** hub 를 부르는 진짜 구현({@code HubHttpGateway})이 받는 것 — 만들어지기만 하고 불리지 않는다(대역이 앞선다). */
+    @Bean
+    RestTemplate restTemplate() {
+        return new RestTemplate();
     }
 
     @Bean

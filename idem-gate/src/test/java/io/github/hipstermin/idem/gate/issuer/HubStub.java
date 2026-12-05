@@ -6,6 +6,7 @@ import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableException;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginStart;
 import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
+import io.github.hipstermin.idem.gate.issuer.hub.UnknownLoginCodeException;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,13 @@ public class HubStub implements HubGateway {
     public final Map<String, OidcClient> clients = new ConcurrentHashMap<>();
     /** hub 가 받은 로그인 요청 — 테스트가 넘어온 값(prompt · max_age)을 본다. */
     public final List<LoginStart> starts = new CopyOnWriteArrayList<>();
+    /** hub 가 받은 재판정 — 테스트가 누구의 어느 세션을, 유휴 시간을 미루며({@code touch}) 물었는지 본다. */
+    public final List<Check> checks = new CopyOnWriteArrayList<>();
+
+    /** 재판정 한 번. */
+    public record Check(String clientId, String userId, String sid, boolean touch) {
+    }
+
     /** 재판정에서 거부할 사용자(플랫폼 ID). */
     public final Set<String> blocked = ConcurrentHashMap.newKeySet();
     /** hub 에 닿지 않는 상황 — 로그인 · 재판정. */
@@ -35,6 +43,7 @@ public class HubStub implements HubGateway {
     public void reset() {
         clients.clear();
         starts.clear();
+        checks.clear();
         blocked.clear();
         codes.clear();
         down = false;
@@ -65,12 +74,14 @@ public class HubStub implements HubGateway {
     public LoginOutcome consumeLogin(String tx, String code) {
         if (down) throw new HubUnavailableException("대역: hub 가 내려가 있다");
         LoginOutcome outcome = codes.remove(tx + ":" + code);          // 한 번만
-        return outcome != null ? outcome : LoginOutcome.error("access_denied", "E-IDO-199 unknown or used login code");
+        if (outcome == null) throw new UnknownLoginCodeException("대역: 모르는 코드다");      // hub 는 404 로 답한다
+        return outcome;
     }
 
     @Override
-    public AccessCheck checkAccess(String clientId, UserLogin login) {
+    public AccessCheck checkAccess(String clientId, UserLogin login, boolean touch) {
         if (down) throw new HubUnavailableException("대역: hub 가 내려가 있다");
+        checks.add(new Check(clientId, login.userId(), login.sid(), touch));
         if (blocked.contains(login.userId())) return AccessCheck.denied("E-IDO-120");
         return AccessCheck.allowed(Map.of("idem_service", login.serviceCode(), "idem_user_id", login.userId(),
                 "idem_roles", List.of("USER"), "sub", "hub-must-not-override-sub"));

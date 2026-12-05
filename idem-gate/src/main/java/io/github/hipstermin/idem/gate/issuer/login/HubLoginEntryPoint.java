@@ -36,6 +36,12 @@ public class HubLoginEntryPoint implements AuthenticationEntryPoint {
 
     private static final String VALIDATED = OAuth2AuthorizationCodeRequestAuthenticationToken.class.getName();
 
+    /**
+     * hub 에 넘기는 {@code acr_values} 의 수. 선호 순으로 온 값이라 앞의 것만 넘긴다 — hub 가 받는 수(16)를 넘기면 등록이 거절되고,
+     * 그것은 RP 에 "잠시 뒤 다시" 로 보인다(틀린 답이다: 다시 해도 같다).
+     */
+    static final int MAX_ACR_VALUES = 16;
+
     private final HubGateway hub;
     private final LoginTxStore txs;
     private final LoginTxCookies cookies;
@@ -57,21 +63,33 @@ public class HubLoginEntryPoint implements AuthenticationEntryPoint {
             response.sendError(HttpServletResponse.SC_BAD_REQUEST);
             return;
         }
+        if (request.getAttribute(LoginReturnFilter.STORE_UNAVAILABLE) != null) {
+            // 이 요청에서 이미 저장소에 닿지 못했다 — 같은 시간 초과를 한 번 더 기다리지 않고, 쓰이지 않을 로그인 요청을 hub 에 등록하지도 않는다
+            AuthorizeErrorRedirect.send(response, validated, "temporarily_unavailable", null);
+            return;
+        }
         String txId = crypto.randomToken(32);
         String binding = crypto.randomToken(32);
         Map<String, Object> extra = validated.getAdditionalParameters();
         String loginUrl;
         try {
             loginUrl = hub.startLogin(new LoginStart(txId, validated.getClientId(), words(extra.get("prompt")), maxAge(extra.get("max_age")),
-                    List.copyOf(words(extra.get("acr_values")))));
+                    words(extra.get("acr_values")).stream().limit(MAX_ACR_VALUES).toList()));
         } catch (HubUnavailableException e) {
             log.warn("hub 에 닿지 않아 로그인을 시작하지 못했다 (client={}): {}", validated.getClientId(), e.getMessage());
             AuthorizeErrorRedirect.send(response, validated, "temporarily_unavailable", null);
             return;
         }
-        makeRoom(request, response);
-        txs.save(new LoginTx(txId, hash(crypto, binding), validated.getClientId(), AuthorizationQuery.canonical(request.getParameterMap()),
-                clock.instant(), null));
+        try {
+            makeRoom(request, response);
+            txs.save(new LoginTx(txId, hash(crypto, binding), validated.getClientId(), AuthorizationQuery.canonical(request.getParameterMap()),
+                    clock.instant(), null));
+        } catch (LoginStoreUnavailableException e) {
+            // 왕복을 적어 둘 수 없으면 보내지 않는다 — 돌아와도 이을 수 없다
+            log.warn("로그인 왕복의 저장소에 닿지 않아 로그인을 시작하지 못했다 (client={}): {}", validated.getClientId(), e.getMessage());
+            AuthorizeErrorRedirect.send(response, validated, "temporarily_unavailable", null);
+            return;
+        }
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.issue(txId, binding));
         response.sendRedirect(loginUrl);
     }
