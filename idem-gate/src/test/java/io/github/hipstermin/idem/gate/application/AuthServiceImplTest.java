@@ -11,11 +11,6 @@ import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.gate.infrastructure.AuthResultRepository;
 import io.github.hipstermin.idem.gate.infrastructure.LockRepository;
 import io.github.hipstermin.idem.gate.metrics.AuthMetrics;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.time.Instant;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -34,11 +29,10 @@ import org.springframework.kafka.core.KafkaTemplate;
  *
  * <p>검증 범위:
  * <ul>
- *   <li>issueFromOidc(): idToken sub → SHA-256 → AuthResult 발급 + Kafka publish</li>
  *   <li>issueFromIdOAuthInput(): 비OIDC 정규화 입력 → AuthResult 발급 + Kafka publish</li>
  *   <li>findById(): 존재/부재 분기</li>
  *   <li>isLocked(): LockRepository 위임 검증</li>
- *   <li>잠금 상태 / providerVerified=false / idToken 형식 오류 / sub 누락 분기</li>
+ *   <li>잠금 상태 / providerVerified=false 분기</li>
  * </ul>
  *
  * <p>외부 의존 (LockRepository / AuthResultRepository / KafkaTemplate / AuthMetrics) 은
@@ -59,163 +53,10 @@ class AuthServiceImplTest {
     @InjectMocks
     private AuthServiceImpl authService;
 
-    // ── 유틸: 테스트용 JWT (header.payload.signature 형식) ─────────────────────
-
-    /** 테스트용 JWT 생성 — payload 만 의미 있는 JSON, 서명 부분은 더미. */
-    private static String buildTestJwt(String payloadJson) {
-        String header  = base64Url("{\"alg\":\"RS256\",\"typ\":\"JWT\"}");
-        String payload = base64Url(payloadJson);
-        return header + "." + payload + ".dummysignature";
-    }
-
-    private static String base64Url(String s) {
-        return Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(s.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static String sha256Hex(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(input.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // issueFromOidc()
-    // ════════════════════════════════════════════════════════════════════════
-
-    @Nested
-    @DisplayName("issueFromOidc() — OIDC idToken 기반 AuthResult 발급")
-    class IssueFromOidc {
-
-        @Test
-        @DisplayName("정상 흐름: AuthResult 저장 + Kafka publish + 성공 메트릭")
-        void normalFlowSavesAndPublishes() {
-            // given
-            String correlationId = "cid-001";
-            String provider      = "KAKAO_OIDC";
-            String sub           = "kakao-user-12345";
-            String idToken       = buildTestJwt("{\"sub\":\"" + sub + "\",\"iss\":\"keycloak\"}");
-            given(lockRepository.isLocked(provider, provider)).willReturn(false);
-
-            // when
-            AuthResult result = authService.issueFromOidc(correlationId, provider, idToken, "L1");
-
-            // then
-            assertThat(result).isNotNull();
-            assertThat(result.getCorrelationId()).isEqualTo(correlationId);
-            assertThat(result.getProviderCode()).isEqualTo(provider);
-            assertThat(result.getAuthLevel()).isEqualTo(AuthResult.AuthLevel.L1);
-            assertThat(result.getVerificationResult())
-                    .isEqualTo(AuthResult.VerificationResult.SUCCESS);
-            // identifierHash = SHA-256(sub) 정확성 검증 — PII 비보관 원칙 회귀 방어
-            assertThat(result.getIdentifierHash()).isEqualTo(sha256Hex(sub));
-            // authResultId 는 UUIDv7 생성 → 비어있지 않음
-            assertThat(result.getAuthResultId()).isNotBlank();
-            // authenticatedAt 는 현재 시각 근처
-            assertThat(result.getAuthenticatedAt()).isCloseTo(Instant.now(),
-                    within(5, java.time.temporal.ChronoUnit.SECONDS));
-
-            then(authResultRepository).should().save(result);
-            then(kafkaTemplate).should().send(
-                    eq(TOPIC_AUTH_EVENTS), eq(result.getIdentifierHash()), any());
-            then(authMetrics).should().incrementAuthSuccess(provider, "L1");
-            then(authMetrics).should().recordAuthDuration(eq(provider), eq("L1"), anyLong());
-        }
-
-        @Test
-        @DisplayName("잠금 상태이면 QS_AUTH_LOCKED 예외 + lockedMetric 증가 + 저장 미실행")
-        void lockedStateThrowsAndDoesNotSave() {
-            // given
-            String correlationId = "cid-locked";
-            String provider      = "KAKAO_OIDC";
-            // D3: 잠금 키는 (identifierHash, providerCode) — 종전 (providerCode, providerCode) 는 아무도 잠기지 않는 키였다
-            given(lockRepository.isLocked(sha256Hex("x"), provider)).willReturn(true);
-
-            // when + then
-            assertThatThrownBy(() -> authService.issueFromOidc(
-                            correlationId, provider, buildTestJwt("{\"sub\":\"x\"}"), "L1"))
-                    .isInstanceOf(PlatformException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(PlatformErrorCode.QS_AUTH_LOCKED);
-
-            then(authMetrics).should().incrementAuthLocked(provider);
-            then(authResultRepository).shouldHaveNoInteractions();
-            then(kafkaTemplate).shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("idToken 형식 오류(부분 수 부족)이면 IDP_RESPONSE_INVALID 예외")
-        void malformedIdTokenThrows() {
-            given(lockRepository.isLocked(anyString(), anyString())).willReturn(false);
-
-            assertThatThrownBy(() -> authService.issueFromOidc(
-                            "cid-malformed", "KAKAO_OIDC", "only-one-part", "L1"))
-                    .isInstanceOf(PlatformException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(PlatformErrorCode.IDP_RESPONSE_INVALID);
-
-            then(authResultRepository).shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("idToken payload 에 sub 클레임 없으면 IDP_RESPONSE_INVALID 예외")
-        void missingSubClaimThrows() {
-            given(lockRepository.isLocked(anyString(), anyString())).willReturn(false);
-            String idTokenWithoutSub = buildTestJwt("{\"iss\":\"keycloak\",\"aud\":\"client\"}");
-
-            assertThatThrownBy(() -> authService.issueFromOidc(
-                            "cid-no-sub", "KAKAO_OIDC", idTokenWithoutSub, "L1"))
-                    .isInstanceOf(PlatformException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(PlatformErrorCode.IDP_RESPONSE_INVALID);
-
-            then(authResultRepository).shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("idToken payload 에 sub 가 빈 문자열이면 IDP_RESPONSE_INVALID 예외")
-        void blankSubClaimThrows() {
-            given(lockRepository.isLocked(anyString(), anyString())).willReturn(false);
-            String idTokenBlankSub = buildTestJwt("{\"sub\":\"\",\"iss\":\"keycloak\"}");
-
-            assertThatThrownBy(() -> authService.issueFromOidc(
-                            "cid-blank-sub", "KAKAO_OIDC", idTokenBlankSub, "L1"))
-                    .isInstanceOf(PlatformException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(PlatformErrorCode.IDP_RESPONSE_INVALID);
-        }
-
-        @Test
-        @DisplayName("같은 sub → 항상 같은 identifierHash (결정적 출력) — 회귀 방어")
-        void deterministicIdentifierHash() {
-            given(lockRepository.isLocked(anyString(), anyString())).willReturn(false);
-            String sub = "kakao-user-deterministic";
-            String idToken = buildTestJwt("{\"sub\":\"" + sub + "\"}");
-
-            AuthResult r1 = authService.issueFromOidc("cid-A", "KAKAO_OIDC", idToken, "L1");
-            AuthResult r2 = authService.issueFromOidc("cid-B", "KAKAO_OIDC", idToken, "L1");
-
-            assertThat(r1.getIdentifierHash()).isEqualTo(r2.getIdentifierHash());
-            // 단, authResultId / correlationId 는 매번 달라야 함
-            assertThat(r1.getAuthResultId()).isNotEqualTo(r2.getAuthResultId());
-            assertThat(r1.getCorrelationId()).isNotEqualTo(r2.getCorrelationId());
-        }
-
-        @Test
-        @DisplayName("authMethod 분류 규칙 — KAKAO_OIDC → STANDARD_OIDC_KAKAO_OIDC")
-        void authMethodResolvedForOidcProvider() {
-            given(lockRepository.isLocked(anyString(), anyString())).willReturn(false);
-            String idToken = buildTestJwt("{\"sub\":\"u-1\"}");
-
-            AuthResult result = authService.issueFromOidc(
-                    "cid-method", "KAKAO_OIDC", idToken, "L2");
-
-            assertThat(result.getAuthLevel()).isEqualTo(AuthResult.AuthLevel.L2);
-            assertThat(result.getAuthMethod()).isEqualTo("STANDARD_OIDC_KAKAO_OIDC");
-        }
+    @Test
+    @DisplayName("authMethod 분류 규칙 — KAKAO_OIDC → STANDARD_OIDC_KAKAO_OIDC (지운 issueFromOidc 테스트가 보던 규칙)")
+    void authMethodResolvedForOidcProvider() {
+        assertThat(AuthResult.resolveAuthMethod("KAKAO_OIDC")).isEqualTo("STANDARD_OIDC_KAKAO_OIDC");
     }
 
     // ════════════════════════════════════════════════════════════════════════

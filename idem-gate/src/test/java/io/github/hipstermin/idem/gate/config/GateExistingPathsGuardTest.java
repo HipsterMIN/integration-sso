@@ -1,0 +1,163 @@
+package io.github.hipstermin.idem.gate.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.hipstermin.idem.gate.QSignApplication;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+
+/**
+ * 기존 경로 가드 — gate 를 통째로 띄워, Spring Security 를 올린 뒤에도 발급 엔드포인트가 아닌 경로가 종전과 같은지 본다
+ * (2.0 PR-2.0-2b, {@code docs/oidc-issuer-design.md} §7·§8).
+ *
+ * <p><b>왜 전체 컨텍스트인가</b>: Spring Security 는 의존성만 넣어도 모든 경로를 401 로 만든다. gate 의 다른 테스트는 슬라이스·단위라
+ * 그것을 잡지 못한다(설계 시제품에서 142건이 그대로 통과했다).
+ *
+ * <p><b>기대값의 출처</b>: Spring Security 를 넣기 전의 gate 를 같은 테스트로 띄워 잰 상태 코드와 응답 헤더 이름이다(21개 요청).
+ * 넣은 뒤 19개가 같았고, 달라진 2개(경로에 {@code ;} 나 {@code //} 가 든 요청)는 Spring Security 의 방화벽이 400 으로 막는 것이다 —
+ * 그 둘은 {@link #firewallRejectsMalformedPaths()} 가 따로 고정한다.
+ *
+ * <p>DB 는 H2 빈 스키마, Kafka 는 끔, Redis 는 닫힌 포트(쓰지 않는 경로만 본다 — 프런트 레이트리밋은 끈다). CI 의 단위 테스트 잡에서 돈다.
+ * 관리 포트는 앱 포트와 따로 뜬다(Helm 설치본과 같은 모양 — {@code management.server.port} 가 다른 값).
+ */
+@SpringBootTest(classes = QSignApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.datasource.url=jdbc:h2:mem:gateguard;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa", "spring.datasource.password=", "spring.flyway.enabled=false", "spring.jpa.hibernate.ddl-auto=none",
+        "spring.data.redis.host=127.0.0.1", "spring.data.redis.port=1",
+        "idem.kafka.enabled=false", "idem.gate.oidc-front.rate-limit.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
+        "management.health.redis.enabled=false", "management.health.db.enabled=false"})
+@DisplayName("기존 경로 가드 — Spring Security 를 올려도 gate 의 기존 경로는 종전과 같다")
+class GateExistingPathsGuardTest {
+
+    private static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+    /** 요청마다 달라지거나 전송 계층이 붙이는 헤더 — 비교에서 뺀다. */
+    private static final Set<String> TRANSPORT = Set.of("date", "content-length", "transfer-encoding", "connection", "keep-alive", "vary");
+
+    /** gate 의 SecurityHeadersFilter 가 내는 헤더 + 본문 타입. */
+    private static final String FULL = "[cache-control, content-security-policy, content-type, permissions-policy, pragma, referrer-policy, "
+            + "strict-transport-security, x-content-type-options, x-frame-options]";
+    private static final String NO_CACHE_HEADERS = "[content-security-policy, content-type, permissions-policy, referrer-policy, "
+            + "strict-transport-security, x-content-type-options, x-frame-options]";
+
+    @Value("${local.server.port}")
+    int port;
+
+    @Value("${local.management.port}")
+    int managementPort;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.context.ApplicationContext context;
+
+    record Seen(int status, String headers) { }
+
+    private Seen call(int onPort, String method, String path, String body) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://localhost:" + onPort + path))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        if (body != null) b.header("Content-Type", "application/json");
+        HttpResponse<String> r = HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        Set<String> names = new TreeSet<>(r.headers().map().keySet());
+        names.removeAll(TRANSPORT);
+        return new Seen(r.statusCode(), names.toString());
+    }
+
+    /** {요청, 기대 상태, 기대 헤더 이름} — Spring Security 를 넣기 전에 잰 값. */
+    private static final String[][] BEFORE_SPRING_SECURITY = {
+            {"GET /.well-known/openid-configuration", "200", FULL},
+            // 내부 API 는 gate 의 서명 검증이 막는다(Spring Security 가 아니다) — 서명 없는 요청의 응답이 그대로여야 한다
+            {"POST /api/v1/auth/broker-input {}", "400", FULL},
+            {"POST /api/v1/oidc/KAKAO_OIDC/auth-url {}", "403", FULL},
+            {"POST /api/v1/internal/session/logout {}", "401",
+                    "[cache-control, content-security-policy, permissions-policy, pragma, referrer-policy, strict-transport-security, x-content-type-options, x-frame-options]"},
+            {"POST /api/v1/oidc/backchannel-logout", "415",
+                    "[accept, cache-control, content-security-policy, content-type, permissions-policy, pragma, referrer-policy, strict-transport-security, x-content-type-options, x-frame-options]"},
+            // OIDC 프런트(Keycloak 프록시 경로)는 보안 헤더 필터를 건너뛴다
+            {"GET /realms/idem/protocol/openid-connect/auth?client_id=nope&response_type=code", "400", "[cache-control, content-type]"},
+            {"GET /realms/other/.well-known/openid-configuration", "404", "[]"},
+            {"GET /no/such/path", "404", FULL},
+            {"GET /api/v1/auth/a%2Fb", "400", "[content-language, content-type]"},      // 인코딩된 슬래시 — Tomcat 이 막는다
+            // 관리 포트가 따로 뜨면 앱 포트의 actuator 는 없다
+            {"GET /actuator/health", "404", NO_CACHE_HEADERS},
+            {"GET /actuator/prometheus", "404", NO_CACHE_HEADERS},
+            {"GET /actuator/env", "404", NO_CACHE_HEADERS},
+    };
+
+    private static final String[][] MANAGEMENT_BEFORE_SPRING_SECURITY = {
+            {"GET /actuator/health", "200", "[content-type]"},
+            {"GET /actuator/prometheus", "200", "[content-type]"},
+            {"GET /actuator/info", "200", "[content-type]"},
+            {"GET /actuator", "200", "[content-type]"},
+            {"GET /actuator/env", "404", "[content-type]"},          // 노출하지 않는 것은 계속 없다
+            {"GET /actuator/flyway", "404", "[content-type]"},
+    };
+
+    private List<String> differences(int onPort, String[][] expected) throws Exception {
+        List<String> diffs = new ArrayList<>();
+        for (String[] e : expected) {
+            String[] req = e[0].split(" ", 3);
+            Seen seen = call(onPort, req[0], req[1], req.length > 2 ? req[2] : null);
+            if (seen.status() != Integer.parseInt(e[1]) || !seen.headers().equals(e[2])) {
+                diffs.add(e[0] + "\n    기대 " + e[1] + " " + e[2] + "\n    실제 " + seen.status() + " " + seen.headers());
+            }
+        }
+        return diffs;
+    }
+
+    @Test
+    @DisplayName("앱 포트 — 상태 코드와 응답 헤더 이름이 Spring Security 를 넣기 전과 같다(12개 요청)")
+    void applicationPortAnswersAsBefore() throws Exception {
+        List<String> diffs = differences(port, BEFORE_SPRING_SECURITY);
+        assertThat(diffs).as("기존 경로의 응답이 달라졌다:\n" + String.join("\n", diffs)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("관리 포트 — health·prometheus·info 는 인증 없이 열려 있고, 노출하지 않는 것은 404 그대로다")
+    void managementPortAnswersAsBefore() throws Exception {
+        assertThat(managementPort).isNotEqualTo(port);
+        List<String> diffs = differences(managementPort, MANAGEMENT_BEFORE_SPRING_SECURITY);
+        assertThat(diffs).as("관리 포트의 응답이 달라졌다:\n" + String.join("\n", diffs)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Spring Security 의 흔적이 없다 — 어느 응답에도 WWW-Authenticate·Set-Cookie·X-XSS-Protection·Expires 가 붙지 않는다")
+    void noSpringSecurityFingerprints() throws Exception {
+        for (String[][] table : List.of(BEFORE_SPRING_SECURITY, MANAGEMENT_BEFORE_SPRING_SECURITY)) {
+            for (String[] e : table) {
+                String[] req = e[0].split(" ", 3);
+                Seen seen = call(table == BEFORE_SPRING_SECURITY ? port : managementPort, req[0], req[1], req.length > 2 ? req[2] : null);
+                assertThat(seen.headers()).as(e[0]).doesNotContain("www-authenticate").doesNotContain("set-cookie")
+                        .doesNotContain("x-xss-protection").doesNotContain("expires");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("기본 사용자가 없다 — Spring Boot 가 만드는 user 계정과 로그에 찍히는 무작위 비밀번호가 생기지 않는다")
+    void noDefaultUser() {
+        assertThat(context.getBeanNamesForType(org.springframework.security.core.userdetails.UserDetailsService.class)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("달라진 것 둘 — 경로에 ; 나 // 가 든 요청은 Spring Security 의 방화벽이 400 으로 막는다(보안 헤더는 그대로 붙는다)")
+    void firewallRejectsMalformedPaths() throws Exception {
+        // 넣기 전: ";b=c" 는 떼어 내고 컨트롤러까지 갔고(/api/v1/auth/a), "//" 는 404 였다
+        assertThat(call(port, "GET", "/api/v1/auth/a;b=c", null)).isEqualTo(new Seen(400, FULL));
+        assertThat(call(port, "GET", "/api/v1//auth/x", null)).isEqualTo(new Seen(400, FULL));
+    }
+
+    @Test
+    @DisplayName("지운 경로는 없다 — POST /api/v1/auth/oidc (서명 검증 없이 인증 성공 기록을 만들던 경로)")
+    void unauthenticatedOidcEndpointIsGone() throws Exception {
+        Seen seen = call(port, "POST", "/api/v1/auth/oidc", "{\"providerCode\":\"KAKAO_OIDC\",\"idToken\":\"a.eyJzdWIiOiJ4In0.c\",\"requestedLevel\":\"L1\"}");
+        assertThat(seen.status()).isEqualTo(405);      // 같은 자리의 GET /{authResultId} 만 남았다
+    }
+}

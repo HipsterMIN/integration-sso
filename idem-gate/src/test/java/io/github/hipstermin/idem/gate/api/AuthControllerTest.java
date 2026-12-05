@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.gate.api.dto.IdOAuthInputRequest;
-import io.github.hipstermin.idem.gate.api.dto.OidcAuthRequest;
 import io.github.hipstermin.idem.gate.application.AuthService;
 import io.github.hipstermin.idem.gate.config.QSignWebConfig;
 import io.github.hipstermin.idem.gate.config.SecurityHeadersFilter;
@@ -42,9 +41,6 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>커버 케이스:
  * <ul>
- *   <li>POST /api/v1/auth/oidc — 정상 200, providerCode 위임 검증</li>
- *   <li>POST /api/v1/auth/oidc — body @NotBlank 위반 → 400</li>
- *   <li>POST /api/v1/auth/oidc — X-Correlation-Id 헤더 누락 시 자동 생성</li>
  *   <li>POST /api/v1/auth/broker-input — X-Internal-Sig 누락 → 400 (헤더 required)</li>
  *   <li>POST /api/v1/auth/broker-input — X-Internal-Sig 검증 실패 → 서명 검증 실패 + AuthService 호출 없음</li>
  *   <li>POST /api/v1/auth/broker-input — 정상 흐름 200, IdOAuthInput 빌딩 확인</li>
@@ -101,97 +97,6 @@ class AuthControllerTest {
                 .verificationResult(AuthResult.VerificationResult.SUCCESS)
                 .authMethod("STANDARD_OIDC_NAVER")
                 .build();
-    }
-
-    // ------------------------------------------------------------------
-    // POST /api/v1/auth/oidc
-    // ------------------------------------------------------------------
-    @Nested
-    @DisplayName("POST /api/v1/auth/oidc")
-    class OidcEndpoint {
-
-        @Test
-        @DisplayName("정상 요청 → 200 + AuthResult 반환 + AuthService 위임 인자 정확")
-        void validRequest_returns200AndDelegates() throws Exception {
-            given(authService.issueFromOidc(anyString(), eq("NAVER_OIDC"), eq("dummy.id.token"), eq("L2")))
-                    .willReturn(stubAuthResult);
-
-            OidcAuthRequest req = new OidcAuthRequest();
-            setField(req, "providerCode", "NAVER_OIDC");
-            setField(req, "idToken", "dummy.id.token");
-            setField(req, "requestedLevel", "L2");
-
-            mockMvc.perform(post("/api/v1/auth/oidc")
-                            .header("X-Correlation-Id", "corr-test-0001")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(req)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.authResultId").value("ar-test-0001"))
-                    .andExpect(jsonPath("$.providerCode").value("NAVER_OIDC"))
-                    .andExpect(jsonPath("$.authLevel").value("L2"));
-
-            then(authService).should()
-                    .issueFromOidc(eq("corr-test-0001"), eq("NAVER_OIDC"),
-                            eq("dummy.id.token"), eq("L2"));
-        }
-
-        @Test
-        @DisplayName("X-Correlation-Id 헤더 누락 시 컨트롤러가 새 ID 생성")
-        void missingCorrelationIdHeader_generatesNewOne() throws Exception {
-            given(authService.issueFromOidc(anyString(), anyString(), anyString(), anyString()))
-                    .willReturn(stubAuthResult);
-
-            OidcAuthRequest req = new OidcAuthRequest();
-            setField(req, "providerCode", "NAVER_OIDC");
-            setField(req, "idToken", "dummy.id.token");
-            setField(req, "requestedLevel", "L2");
-
-            mockMvc.perform(post("/api/v1/auth/oidc")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(req)))
-                    .andExpect(status().isOk());
-
-            ArgumentCaptor<String> cidCaptor = ArgumentCaptor.forClass(String.class);
-            then(authService).should()
-                    .issueFromOidc(cidCaptor.capture(), anyString(), anyString(), anyString());
-            assertThat(cidCaptor.getValue())
-                    .as("자동 생성된 correlationId 는 비어있지 않아야 한다")
-                    .isNotBlank();
-        }
-
-        @Test
-        @DisplayName("providerCode 가 blank 면 @NotBlank 위반 → 400")
-        void blankProviderCode_returns400() throws Exception {
-            OidcAuthRequest req = new OidcAuthRequest();
-            setField(req, "providerCode", "");
-            setField(req, "idToken", "dummy.id.token");
-            setField(req, "requestedLevel", "L2");
-
-            mockMvc.perform(post("/api/v1/auth/oidc")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(req)))
-                    .andExpect(status().isBadRequest());
-
-            then(authService).should(never())
-                    .issueFromOidc(anyString(), anyString(), anyString(), anyString());
-        }
-
-        @Test
-        @DisplayName("idToken 누락 시 @NotBlank 위반 → 400")
-        void missingIdToken_returns400() throws Exception {
-            OidcAuthRequest req = new OidcAuthRequest();
-            setField(req, "providerCode", "NAVER_OIDC");
-            // idToken 없음
-            setField(req, "requestedLevel", "L2");
-
-            mockMvc.perform(post("/api/v1/auth/oidc")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(req)))
-                    .andExpect(status().isBadRequest());
-
-            then(authService).should(never())
-                    .issueFromOidc(anyString(), anyString(), anyString(), anyString());
-        }
     }
 
     // ------------------------------------------------------------------

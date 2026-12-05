@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.gate;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
 import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -16,7 +17,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  *   - 외부 인증사업자 연동 단일 창구
  *   - 비OIDC/반표준 인증은 IdO 브로커로부터 IdOAuthInput 수신
  */
-@SpringBootApplication
+// 2.0 PR-2.0-2b: Spring Security 를 올리면 Spring Boot 가 기본 사용자(user)를 만들고 무작위 비밀번호를 로그에 찍는다 — gate 에는
+// Spring Security 로 인증하는 사용자가 없다(GateSecurityConfig). 만들지 않게 한다.
+@SpringBootApplication(exclude = UserDetailsServiceAutoConfiguration.class)
 @EnableKafka
 @EnableScheduling
 public class QSignApplication {

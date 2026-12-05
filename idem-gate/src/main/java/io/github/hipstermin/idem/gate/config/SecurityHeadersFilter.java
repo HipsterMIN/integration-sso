@@ -29,7 +29,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * </ul>
  */
 @Component
-@Order(1)
+@Order(-200)   // 2.0 PR-2.0-2b: Spring Security 의 필터 체인(-100)보다 앞 — 방화벽이 거부한 요청(400)에도 보안 헤더가 붙는다
 public class SecurityHeadersFilter extends OncePerRequestFilter {
 
     @Value("${idem.gate.csp.report-uri:}")
