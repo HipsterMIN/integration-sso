@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.crypto.kms;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.hipstermin.idem.common.http.Jackson2Http;
 import jakarta.annotation.PostConstruct;
 import java.util.Base64;
 import lombok.extern.slf4j.Slf4j;
@@ -149,7 +150,7 @@ public class NhnKmsClient implements KmsClient {
                 new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectionTimeoutMs);
         factory.setReadTimeout(requestTimeoutMs);
-        this.restTemplate = new RestTemplate(factory);
+        this.restTemplate = Jackson2Http.pin(new RestTemplate(factory));
 
         if (appkey == null || appkey.isBlank()) {
             log.error("[KMS-NHN] idem.hub.kms.nhn.appkey 설정 없음. " +

@@ -90,7 +90,7 @@ public class QAuthzClient {
         }
         try {
             String url = UriComponentsBuilder
-                    .fromHttpUrl(qAuthzBaseUrl)
+                    .fromUriString(qAuthzBaseUrl)
                     .path("/api/v1/internal/authz/users/{qimUserId}/effective-roles")
                     .queryParam("agencyCode", agencyCode)
                     .buildAndExpand(qimUserId)
@@ -148,7 +148,7 @@ public class QAuthzClient {
             ResponseEntity<Map> response;
             if (attributes == null) {
                 String url = UriComponentsBuilder
-                        .fromHttpUrl(qAuthzBaseUrl)
+                        .fromUriString(qAuthzBaseUrl)
                         .path("/api/v1/internal/authz/users/{qimUserId}/access")
                         .queryParam("agencyCode", agencyCode)
                         .buildAndExpand(qimUserId)
@@ -157,7 +157,7 @@ public class QAuthzClient {
                         url, HttpMethod.GET, new HttpEntity<>(buildHeaders(correlationId)), Map.class);
             } else {
                 String url = UriComponentsBuilder
-                        .fromHttpUrl(qAuthzBaseUrl)
+                        .fromUriString(qAuthzBaseUrl)
                         .path("/api/v1/internal/authz/users/{qimUserId}/access")
                         .buildAndExpand(qimUserId)
                         .toUriString();
@@ -201,7 +201,7 @@ public class QAuthzClient {
         }
         try {
             String url = UriComponentsBuilder
-                    .fromHttpUrl(qAuthzBaseUrl)
+                    .fromUriString(qAuthzBaseUrl)
                     .path("/api/v1/internal/authz/events")
                     .queryParam("afterCreatedAt", afterCreatedAt != null ? afterCreatedAt.toString() : java.time.Instant.EPOCH.toString())
                     .queryParam("afterEventId", afterEventId != null ? afterEventId : "")

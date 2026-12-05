@@ -10,7 +10,7 @@ spring:
   application:
     name: agency-stub-e2e-test
 
-  jackson:
+  jackson2:   # 2.0 1단계: Boot 4 에서 Jackson 2 설정은 spring.jackson2.* 다(spring.jackson.* 는 Jackson 3)
     serialization:
       write-dates-as-timestamps: false
     time-zone: UTC

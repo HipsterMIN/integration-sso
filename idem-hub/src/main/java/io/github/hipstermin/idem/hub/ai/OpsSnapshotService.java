@@ -9,9 +9,9 @@ import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.actuate.health.CompositeHealth;
-import org.springframework.boot.actuate.health.HealthComponent;
-import org.springframework.boot.actuate.health.HealthEndpoint;
+import org.springframework.boot.health.actuate.endpoint.CompositeHealthDescriptor;
+import org.springframework.boot.health.actuate.endpoint.HealthDescriptor;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -60,9 +60,9 @@ public class OpsSnapshotService {
         HealthEndpoint ep = healthEndpoint.getIfAvailable();
         if (ep == null) { out.put("(health)", "unavailable"); return out; }
         try {
-            HealthComponent root = ep.health();
+            HealthDescriptor root = ep.health();
             out.put("overall", root.getStatus().getCode());
-            if (root instanceof CompositeHealth c) {
+            if (root instanceof CompositeHealthDescriptor c) {
                 c.getComponents().forEach((k, v) -> out.put(k, v.getStatus().getCode()));
             }
         } catch (RuntimeException e) {

@@ -102,8 +102,8 @@ AI 몫으로 남은 조건부 항목은 1.2 Keycloak 26.8(결정 D9), Spring Boo
 |---|---|---|---|
 | 1 | PR #296 머지 | — | ✅ 2026-12-05 (main `9aacafc`) |
 | 2 | 결정 기록 — ADR-016·이 절 | 1일 | ✅ 2026-12-05 #297 (main `ca66d57`) |
-| 3 | 1.2.0 체크포인트 — 버전 커밋, 태그는 사용자(§5.5 #4) | 1일 | 버전 커밋 2026-12-05(이 PR) — 태그 `v1.2.0` 은 머지 뒤 사용자 |
-| 4 | Spring Boot 4 + Jackson 3 (§6 #1) | 3~5주 | |
+| 3 | 1.2.0 체크포인트 — 버전 커밋, 태그는 사용자(§5.5 #4) | 1일 | ✅ 2026-12-05 #298 (main `ece26c9`) — 태그 `v1.2.0` 은 사용자 |
+| 4 | Spring Boot 4 + Jackson 3 (§6 #1) | 3~5주 | 1단계 PR-2.0-1a(Boot 4.2.0 + Jackson 2 공존) 2026-12-05 — 2단계 PR-2.0-1b(Jackson 3)가 남았다 |
 | 5 | 자체 발급 엔진 · 이용자용 아이디/비밀번호 인증 수단 · Keycloak 제거 (§6 #2~#4) | 6~10주 | |
 | 6 | API 경로·오류 코드 개명, 호환 계층·업그레이드 스크립트 제거 (§6 #5) | 미산정 | |
 | 7 | 전 항목 재시험·매뉴얼·증적 재작성, 4차 적대적 점검 → `v2.0.0` (§6 #6) | 4주 안팎 | |
@@ -113,7 +113,7 @@ AI 몫으로 남은 조건부 항목은 1.2 Keycloak 26.8(결정 D9), Spring Boo
 
 **이 결정으로 닫히는 미결 사항**(§0.1·§5.5): 3c(D-19 Keycloak 중계 로그인 — 고치지 않는다, 1.2 설치본 미제공) · 보수 창과 공지 기간 · 업그레이드 스크립트 기본값 · Keycloak 태그 digest 고정 · 새 설치의 `sslRequired`. 전부 지금 상태로 두고, 2.0 에서 Keycloak 과 함께 없어진다. **남는 것**: CI `runs-on` 고정 여부, 벤더 키 회전(§1 #9), GS 착수 §4 #1~#3(신청을 다시 열 때).
 
-**월 1회 취약점 회차**(§7): 문서 회차는 D15 로 멈춘다. CI 의 Trivy·서드파티 스캔 잡은 그대로 돌고, main 이 빨개지면 그때 고친다. OWASP 수동 실행(2026-11 에 NVD API 장애로 네 번 실패 — 결과 없음)은 Spring Boot 4 이행에서 억제 17건을 뺄 때 다시 돌린다.
+**월 1회 취약점 회차**(§7): 문서 회차는 D15 로 멈춘다. CI 의 Trivy·서드파티 스캔 잡은 그대로 돌고, main 이 빨개지면 그때 고친다. OWASP 수동 실행(2026-11 에 NVD API 장애로 네 번 실패 — 결과 없음)은 Spring Boot 4 이행에서 억제 17건을 뺄 때 다시 돌린다 — PR-2.0-1a 가 억제 19건(Spring Framework 6.2.x 17 + Spring Data JPA 1 + Reactor Netty 1)과 `.trivyignore` 3건을 지웠고, 그 PR 에서 수동 실행한다(결과는 §9).
 
 **확인하지 못한 것**: 위 기간 전부(추정) · 국가용 SSO 보호프로파일 원문과 KCMVP 요구의 범위(검색 발췌로만 봤다 — ADR-016) · GS 를 다시 열 때의 시험기관 일정.
 
@@ -290,6 +290,16 @@ PR 단위로 나눈다. 순서는 의존 관계 순이며 병행 가능한 것�
 | 5 | **개명 완료·호환 제거** | API 경로·오류 코드 개명(`E-IDO-1xx` → `E-IDEM-…`, `/admin/agencies` → `/admin/services`), `LegacyNames` 호환 계층·`LegacySchemaRename`·`scripts/upgrade/rename-db-1.0.sh` 제거, 설치 매뉴얼의 업그레이드 절·기관 운영 가이드의 1.2 공지 문안 삭제. 에이전트 런타임 이름 정리는 분리된 저장소의 몫 | 미산정 |
 | 6 | **재시험·동결** | 시험 항목표 전 항목 재실행(Keycloak 경로 15행은 다시 쓴다), 매뉴얼·제품 설명서·성능 보고서·형상 관리 대장·취약점 점검 문서를 2.0 기준으로 한 번에 다시 만든다(D15), 4차 적대적 점검, OpenID 적합성 시험 → `v2.0.0` | 4주 안팎 |
 
+**#1 Spring Boot 4 이행의 분할** (2026-12-05 착수 — 대상 판 4.2.0)
+
+| PR | 내용 | 상태 |
+|---|---|---|
+| PR-2.0-1a | 1단계 — Spring Boot 4.2.0 + Jackson 2 공존. 시험 컴파일 3회차는 이 작업에 흡수했다. 억제 19건·`.trivyignore` 3건·`SpringAdvisoryGuardTest` 제거, 이미지의 jar 추출 명령, hub 추적 속성 키, CI 의 K8s 리허설 경로 필터 | 2026-12-05 |
+| PR-2.0-1b | 2단계 — Jackson 3 패키지 이행. 직렬화 골든 테스트(웹훅 봉투·감사 행·기관 API·프로파일 JSON·콘솔 응답)를 먼저 깔고 옮긴다. 범위(1a 뒤 측정): `com.fasterxml.jackson` import 가 main 143·test 74 파일이고 그중 52 는 애너테이션만 써서 그대로다. 공존 장치 제거(`spring-boot-jackson2`·`Jackson2Http`·`Jackson2CoexistenceEnvironmentPostProcessor`·WebClient 코덱 2곳), Kafka·Redis 의 Jackson 2 직렬화기(`JsonSerializer`·`GenericJackson2JsonRedisSerializer` — 4.2 에서 제거 예정 표시), Lombok `jacksonVersion` 3, networknt 3.x, jjwt | 다음 |
+| (미정) | Kafka 를 켠 구성의 기존 결함(§8) — 고칠지 뺄지 결정이 먼저다. 고친다면 브로커를 쓰는 IT·컨텍스트 기동 테스트와 함께, 1b 앞이 좋다(1b 가 Kafka 직렬화기를 바꾼다) | 결정 대기 |
+
+평가 문서 §6 의 검증 목록 가운데 1a 에서 하지 않은 것: 콘솔 캡처 스크립트 2종(응답 형식이 Jackson 2 그대로라 1b 의 골든 테스트와 함께 본다).
+
 - **SAML 은 2.1**(D13) — 방향이 둘이다. **Idem 이 IdP**(기관 시스템이 SP — 클라우드 콘솔·SaaS·상용 패키지처럼 우리가 고칠 수 없는 시스템): Spring 에 구현이 없어 OpenSAML 로 직접 만든다, 3~5주. OpenSAML 5 는 Maven Central 에 없어(4.0.1 까지만) Shibboleth 저장소를 빌드에 추가해야 한다. **Idem 이 SP**(기관의 SAML IdP 를 인증 수단으로): `spring-security-saml2-service-provider`, 1~2주. 종전의 Keycloak SAML client 설계(`saml-sp-design.md`)는 쓰지 않는다. 그 전까지의 답은 지금과 같다 — 기관 쪽 SAML ↔ OIDC 브리지(`requirements-checklist.md` §3).
 - **GS**: 신청은 보류 중이다(D12). 다시 열 때의 시험 대상은 그 시점의 최신 판이다. 2.0 이 끝나기 전에 다시 열리면 `v1.2.0` 으로 넣는 길이 남는다 — 그 경우 Keycloak 판의 설치 기반과 재인증 문제가 되살아난다(ADR-016 "시점을 정한 것").
 - **CC**: `execution-plan.md` P4 — ST·기능명세·지침서, KCMVP 모듈 교체(P2 잔여), 평가기관 계약. GS 인증서·조달 등록이 선행. 자체 발급 엔진으로 토큰 발급·인증 경로가 `CryptoProvider` 아래에 들어온다(ADR-016).
@@ -317,6 +327,7 @@ PR 단위로 나눈다. 순서는 의존 관계 순이며 병행 가능한 것�
 | (2026-12-05) 2.0 의 범위가 크다(Boot 4 + 발급 엔진 + 인증 수단 + 개명) — 공수는 추정이고 재지 않았다 | 일정 초과 | §6 순서대로 PR 을 쪼갠다. 발급 엔진은 설계 PR 의 시제품으로 먼저 재고, Boot 4 가 끝난 시점에 범위를 다시 본다 |
 | (2026-12-05) GS 가 2.0 완료 전에 다시 열림 | 시험 대상이 정해지지 않음 | `v1.2.0` 체크포인트로 신청할 수 있다(Keycloak 을 쓰는 판) |
 | (2026-12-05) SAML 만 받는 시스템이 2.1 전에 필요해짐 | 그 시스템 연동 불가 | 기관 쪽 SAML ↔ OIDC 브리지(지금의 답). 필요하면 2.1 을 당긴다 |
+| (2026-12-05, PR-2.0-1a 의 실스택 확인에서 발견) **Kafka 를 켠 구성이 1.x 에서 동작하지 않는다** — ① registry: `KafkaTransactionManager` 빈 때문에 JPA `transactionManager` 가 만들어지지 않아 사용자 조회 500·아웃박스 릴레이 실패 ② relay: 데이터소스 설정 키 접두 불일치(yml `hub/registry/gate` ↔ 코드 `ido/qim/qsign`)로 기동 불가, 그 뒤에 ShedLock `LockProvider` 빈 중복 ③ gate: 아웃박스 행이 PENDING 에 머문 채 같은 토픽으로 되풀이 발행되는 것으로 보임(원인 미확인). Boot 3.5 로 만든 jar 도 같다 — Boot 4 이행이 만든 것이 아니다 | Kafka 를 쓰는 배포(차트 `relay.enabled`, 개발용 전체 스택)는 쓸 수 없다. 설치본(compose)과 차트 기본값은 Kafka 없이 돌아 영향이 없다. 이 경로에는 컨텍스트를 띄우는 테스트·브로커를 쓰는 테스트가 없다 | **결정 필요**: 고친다(결함 셋 + 브로커 IT·relay 컨텍스트 테스트, Jackson 3 이행 앞) / 2.0 에서 Kafka 경로와 relay 를 뺀다(설치는 DB 만으로 완결된다 — `generalization-plan.md` D1). 결정 전까지 손대지 않는다 |
 
 ---
 
@@ -347,6 +358,7 @@ PR 단위로 나눈다. 순서는 의존 관계 순이며 병행 가능한 것�
 | 2026-10-15 | #272 머지(main bc71f4c). PR-G2-9 = 버전 1.1.3(보안·결함 패치 — §4 규칙: 기능 없음, 설정·API 변경 없음, DB 변경 1건 V32 자동 적용): 버전 21곳·CHANGELOG [1.1.3]·업그레이드 메모(V32, `X-Correlation-Id` 규격, 1.1.0~1.1.2 의 유실 데이터는 복구 불가)·시험 항목표 실행 결과 열 1.1.3(PR #272 run 38670726832 + 로컬 IT 2종)·GS 착수/형상 관리 갱신. 태그 `v1.1.3` 은 사용자 |
 | 2026-10-15 | #273 머지(main 90ac3fc). PR-G2-10(§7 Keycloak 26 결정 준비): `docs/analysis/keycloak-26-assessment.md` — 26.8.1 샌드박스 시험(업그레이드·새 설치·설치본 스모크·k6 12·브로커 로그인), 설치본 계약 변경 목록, 2026-11 권고(1.2 에서 올림). 시험이 드러낸 Keycloak 중계 로그인 경로 결함 5건(hub 캐시 SpEL 항상 500·완료 콜백 화이트리스트, gate 주체 키·jsonb 바인딩·`idp_provider` V6 — 1.0.0 부터 한 번도 끝까지 간 적 없음) 수정 + IT 2종(D-19) |
 | 2026-10-16 | #274 머지(main 4c871c7). PR-G2-11 = 버전 1.1.4(결함 패치 — §4 규칙: 기능 없음, 설정·API 변경 없음, DB 변경 1건 gate V6 자동 적용): 버전 21곳·CHANGELOG [1.1.4]·업그레이드 메모(gate V6, hub·gate 동시 올림, Keycloak 중계 로그인 경로의 과거 미저장 데이터는 복구 불가)·시험 항목표 실행 결과 열 1.1.4(PR #274 run 38706630581 + 로컬 IT 4종)·GS 착수/형상 관리 갱신. 태그 `v1.1.4` 는 사용자 |
+| 2026-12-05 | #298 머지(main ece26c9 — PR run 47476435306 은 gate 이미지 빌드가 Maven Central 429 로 한 번 실패해 실패한 잡만 다시 돌려 잡 18개 성공, main run 47478955940 잡 21개 성공) = **1.2.0 체크포인트**(태그 `v1.2.0` 은 사용자). **PR-2.0-1a**(§6 #1 의 1단계): Spring Boot 3.5.16 → **4.2.0** + Jackson 2 공존 — 스타터·패키지 이동·Framework 7 API, 공존 장치(`spring-boot-jackson2`·`Jackson2Http`·`Jackson2CoexistenceEnvironmentPostProcessor`), hub 추적 속성 키, 이미지의 jar 추출 명령, OWASP 억제 19건·`.trivyignore` 3건·`SpringAdvisoryGuardTest` 제거, CI `k8s` 경로 필터에 루트 빌드 파일·Dockerfile. 로컬 전체 테스트 **1,955건 실패 0**(단위 1,880 + 통합 75), 실스택 리허설(새 설치) 스모크 76 ✅·SLO 13/13·중계 로그인 7/7, Trivy 부트 jar 8종 0건(DB 2026-12-05, 억제 없이). 리허설이 잡은 것: `spring-boot-starter-opentelemetry` 가 끌고 온 OTLP 지표 발신(추적 모듈 하나로 좁혀 없앰), `AuditAnomalyIntegrationTest` 의 기존 경합(수리). **발견한 기존 결함**: Kafka 를 켠 구성이 1.x 에서 동작하지 않는다(registry·relay·gate — Boot 3.5 jar 도 같다, §8 — 결정 대기). 상세 `analysis/spring-boot-4-assessment.md` §8. 다음: PR-2.0-1b Jackson 3 |
 | 2026-12-05 | #297 머지(main ca66d57 — CI run 47473294675 잡 16개 성공). **머지 방식 변경**(사용자: "계속 머지하며 진행" — 머리말). 버전 커밋 **1.2.0**(체크포인트 — Keycloak 을 쓰는 마지막 판): 루트 `build.gradle.kts`·Helm Chart·콘솔 package·SDK README/CHANGELOG·웹훅 `platformVersion` 기본값·현재 버전 문구·제품 설명서·GS 착수의 버전 문구·설치 매뉴얼 번들 이름·가이드 예시, CHANGELOG `[1.2.0]`(요약·업그레이드 메모 확정 — 쓸 설치본이 없다는 표기 포함·검증·하지 않은 것). 시험 항목표·형상 관리 대장·취약점 점검 문서는 건드리지 않았다(D15). 태그 `v1.2.0` 은 머지 뒤 사용자. 다음: §6 #1 Spring Boot 4 — 시험 컴파일 3회차부터 |
 | 2026-12-05 | #296 머지(main 9aacafc) — **main run 47471526933 초록**(잡 21개; Trivy 앱 이미지 10종 0건. 서드파티에는 3주 사이 새 HIGH 가 생겼다 — `redis:7.2-alpine` 0 → 7, `postgres:16-alpine` OS 0 → 14(gosu 26 그대로), `keycloak:26.8.2` OS 0 → 3·jar 1 그대로. 점검 문서에는 적지 않는다 — D15). **방향 전환(§0.2, ADR-016)**: Keycloak 을 2.0 에서 뺀다(D11 — 11-27 검토, 12-01 동의) · GS 신청 보류(D12 — 시험 대상은 신청 시점의 최신 판) · SAML 은 2.1(D13) · 설치한 곳이 없어 2.0 은 새 설치만, 1.2 사용자 환경 리허설 생략(D14) · 2.0 개발 동안 GS 증적 문서 갱신 중지(D15). 결정 기록 PR(문서만): ADR-016 신설·ADR-014 상태, 이 플랜 §0·§0.2·§4·§5.5·§6·§8, 실행 계획 §8 D9~D15, 범용화 계획의 Keycloak 유지 행, SAML 설계 노트·GS 착수 문서의 상태 문구, CHANGELOG, CLAUDE.md "현재 방향". 다음: 1.2.0 체크포인트(버전 커밋) |
 | 2026-11-14 | #295 머지(main 42d818b) — **main run 43602699845 초록**(잡 21개; Trivy 이미지 10종 0건, 서드파티 그대로). OWASP 는 main 수동 실행 run 43604343408 이 NVD API 522 로 실패(네 번째, 결과 없음). PR-1.2-3 남은 몫 = #296(§5.5 #3): 보수 창·연동기관 공지(결정 사항 3 — 30분 창·3영업일 전과 당일) — 설치 매뉴얼 §5 "0. 보수 창 전에", 기관 운영 가이드 §6.2(공지 예문), 운영 메뉴얼 §2.4. **compose 컨테이너 리허설**(평가 §10): 설치본 compose 를 고치지 않고 컨테이너 8개로 1.1.7 설치 → 업그레이드 3회(정지 10~11초·기동 55~60초·스크립트 1~3초, 스모크 76·SLO 13/13) → 되돌리기(복구 3초) → 1.2 새 설치(62초). 연동기관 쪽 측정(세션 유실·`invalid_grant`·Back-Channel 없음·JWKS 동일·`sid` 24자·secret 86자·FE 세션 유지). D-19 는 compose 배치에서 통과하지 못함을 확인(1/5) → 3c 근거. 앱 이미지는 제품 Dockerfile 런타임 단계 + 호스트 빌드 jar(이미지 안 빌드는 이 환경에서 불가) — 제품 이미지 그대로의 1회는 사용자 환경에 남는다. PR CI run 43606689506(커밋 `fcfd134`) 잡 16개 성공 |

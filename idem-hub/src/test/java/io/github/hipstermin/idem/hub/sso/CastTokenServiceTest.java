@@ -100,7 +100,7 @@ class CastTokenServiceTest {
 
         when(feSessionService.findById("fe-session-001")).thenReturn(Optional.of(session));
         when(agencyMetaRepository.findByCode(TARGET_AGENCY)).thenReturn(Optional.of(agency));
-        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(java.time.Duration.class))).thenReturn(true);
 
         // When
         CastToken result = castTokenService.issue("fe-session-001", TARGET_AGENCY, CORRELATION_ID);
@@ -120,7 +120,7 @@ class CastTokenServiceTest {
         verify(valueOps).setIfAbsent(
                 argThat(k -> k != null && k.toString().startsWith(CastToken.REDIS_CONSUMED_PREFIX)),
                 eq("ISSUED"),
-                any()
+                any(java.time.Duration.class)
         );
     }
 
@@ -186,7 +186,7 @@ class CastTokenServiceTest {
         when(agency.isActive()).thenReturn(true);
         when(feSessionService.findById("fe-session-003")).thenReturn(Optional.of(session));
         when(agencyMetaRepository.findByCode(TARGET_AGENCY)).thenReturn(Optional.of(agency));
-        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(java.time.Duration.class))).thenReturn(true);
 
         CastToken issued = castTokenService.issue("fe-session-003", TARGET_AGENCY, "issue-cid");
 
@@ -227,7 +227,7 @@ class CastTokenServiceTest {
         when(agency.isActive()).thenReturn(true);
         when(feSessionService.findById("fe-session-roles")).thenReturn(Optional.of(session));
         when(agencyMetaRepository.findByCode(TARGET_AGENCY)).thenReturn(Optional.of(agency));
-        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(java.time.Duration.class))).thenReturn(true);
         // q-authz가 역할 2개 반환
         when(qAuthzClient.getServiceAccess(eq(QIM_USER_ID), eq(TARGET_AGENCY), any(), eq("issue-cid-roles")))
                 .thenReturn(new ServiceAccess(true, true, "CONSOLE", java.util.List.of("MANAGER", "REVIEWER")));
@@ -258,7 +258,7 @@ class CastTokenServiceTest {
         when(agency.isActive()).thenReturn(true);
         when(feSessionService.findById("fe-session-d3")).thenReturn(Optional.of(session));
         when(agencyMetaRepository.findByCode(TARGET_AGENCY)).thenReturn(Optional.of(agency));
-        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(java.time.Duration.class))).thenReturn(true);
         CastToken issued = castTokenService.issue("fe-session-d3", TARGET_AGENCY, "issue-cid-d3");
 
         when(valueOps.getAndSet(argThat(k -> k != null && k.toString().startsWith(CastToken.REDIS_CONSUMED_PREFIX)), eq("CONSUMED"))).thenReturn(null);
@@ -285,7 +285,7 @@ class CastTokenServiceTest {
         when(agency.isActive()).thenReturn(true);
         when(feSessionService.findById("fe-session-004")).thenReturn(Optional.of(session));
         when(agencyMetaRepository.findByCode(TARGET_AGENCY)).thenReturn(Optional.of(agency));
-        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(java.time.Duration.class))).thenReturn(true);
         CastToken issued = castTokenService.issue("fe-session-004", TARGET_AGENCY, "issue-cid-4");
 
         // Redis에서 CONSUMED 상태 반환 (이미 소비됨)
@@ -319,7 +319,7 @@ class CastTokenServiceTest {
         when(agency.isActive()).thenReturn(true);
         when(feSessionService.findById("fe-session-005")).thenReturn(Optional.of(session));
         when(agencyMetaRepository.findByCode(TARGET_AGENCY)).thenReturn(Optional.of(agency));
-        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        when(valueOps.setIfAbsent(anyString(), anyString(), any(java.time.Duration.class))).thenReturn(true);
         CastToken issued = castTokenService.issue("fe-session-005", TARGET_AGENCY, "issue-cid-5");
 
         // When & Then: WRONG_AGENCY로 검증 시도
@@ -353,6 +353,6 @@ class CastTokenServiceTest {
                 .isInstanceOf(PlatformException.class)
                 .extracting(e -> ((PlatformException) e).getErrorCode())
                 .isEqualTo(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED);
-        verify(valueOps, never()).setIfAbsent(anyString(), anyString(), any());
+        verify(valueOps, never()).setIfAbsent(anyString(), anyString(), any(java.time.Duration.class));
     }
 }

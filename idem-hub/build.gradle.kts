@@ -68,31 +68,36 @@ dependencies {
     runtimeOnly(project(":idem-plugin-mock-auth"))
     // D3: NICE/OACX·AnyID 벤더 플러그인은 코어가 번들하지 않는다 — editions/idem-kr-hub 가 runtimeOnly 로 싣는다
 
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     // Tenant Profile JSON Schema 검증 (범용화 S2) — 1.5.x 는 Jackson 2 계열
     implementation("com.networknt:json-schema-validator:1.5.9")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")   // 1.1.1 G1-4: /actuator/prometheus (종전에는 노출 설정만 있고 레지스트리가 없어 404)
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")   // 2.0: @DataJpaTest·TestEntityManager (Boot 4 테스트 모듈)
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.postgresql:postgresql")
-    implementation("org.flywaydb:flyway-core")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
-    implementation("org.springframework.kafka:spring-kafka")
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
 
     // Resilience4j — Circuit Breaker + Retry (설계서 11.6.5절, S9-T2)
-    implementation("io.github.resilience4j:resilience4j-spring-boot3:2.2.0")
-    implementation("org.springframework.boot:spring-boot-starter-aop")
+    implementation("io.github.resilience4j:resilience4j-spring-boot4:2.4.0")
+    implementation("org.springframework.boot:spring-boot-starter-aspectj")
 
     // Redisson — 분산 락 (S9-T1: NiceTokenStore ensureAccessToken() 다중 Pod 대응)
     // redisson-spring-boot-starter: Spring Boot 자동 설정 + RedissonClient 빈 자동 등록
     // 3.52.0: Spring Data Redis 3.5 어댑터(redisson-spring-data-35) 포함. 3.32.0(-33 어댑터)은 3.5.x 에서
     //         RedisTemplate.expire() 가 StackOverflowError 로 재귀하는 문제가 있어 S5a 에서 올림
-    implementation("org.redisson:redisson-spring-boot-starter:3.52.0")
+    implementation("org.redisson:redisson-spring-boot-starter:4.8.0")
 
     // OpenTelemetry — 분산 추적 (S9-T4: auth 스팬)
     // Spring Boot Actuator + Micrometer Tracing: W3C TraceContext 전파 + OTLP 내보내기
+    // 2.0 (Boot 4): 추적 자동 구성(Tracer 빈·OTel SDK·OTLP span 내보내기)이 기술별 모듈로 갔다 — 그 모듈만 받는다.
+    // spring-boot-starter-opentelemetry 는 쓰지 않는다: micrometer-registry-otlp 를 함께 가져와 지표를 1분마다 OTLP 로 밀어낸다
+    // (종전에 없던 발신 — 로컬 실스택 리허설에서 확인). 지표는 종전대로 Prometheus 스크레이프(/actuator/prometheus)만 쓴다
+    implementation("org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry")
     implementation("io.micrometer:micrometer-tracing-bridge-otel")
     implementation("io.opentelemetry:opentelemetry-exporter-otlp")
     runtimeOnly("io.opentelemetry:opentelemetry-sdk-extension-autoconfigure")
@@ -118,7 +123,7 @@ dependencies {
     implementation("org.bouncycastle:bcpkix-jdk18on:1.86")
 
     // Apache HttpClient 5 — mTLS 클라이언트 인증서 장착 RestTemplate (Sprint 17)
-    // Spring Boot 3.x 기본 SimpleClientHttpRequestFactory는 mTLS 미지원
+    // JDK 기본 SimpleClientHttpRequestFactory 는 mTLS 미지원
     // HttpComponentsClientHttpRequestFactory + PoolingConnectionManager 조합으로 mTLS 구현
     implementation("org.apache.httpcomponents.client5:httpclient5")
 
@@ -129,8 +134,8 @@ dependencies {
     testImplementation("com.h2database:h2")
 
     // ── Testcontainers (S8-T4: 통합 테스트) ──────────────────────────────
-    testImplementation("org.testcontainers:postgresql")
-    testImplementation("org.testcontainers:junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     // Redis Testcontainer (공식 모듈 없음 → GenericContainer 사용)
     testImplementation("org.testcontainers:testcontainers")
@@ -139,10 +144,14 @@ dependencies {
 
     // S8-a: 테스트 픽스처(src/testFixtures) — IntegrationTestBase 가 쓰는 것만. 소비자: 이 모듈의 test·integrationTest, idem-kr-hub
     testFixturesApi("org.springframework.boot:spring-boot-starter-test")
-    testFixturesApi("org.testcontainers:postgresql")
-    testFixturesApi("org.testcontainers:junit-jupiter")
+    testFixturesApi("org.springframework.boot:spring-boot-starter-webmvc-test")   // 2.0: @AutoConfigureMockMvc
+    testFixturesApi("org.springframework.boot:spring-boot-resttestclient")        // 2.0: TestRestTemplate
+    testFixturesImplementation("org.springframework.boot:spring-boot-restclient")
+    testFixturesImplementation("com.fasterxml.jackson.core:jackson-databind")     // 2.0: 웹 스타터가 더는 Jackson 2 를 끌고 오지 않는다
+    testFixturesApi("org.testcontainers:testcontainers-postgresql")
+    testFixturesApi("org.testcontainers:testcontainers-junit-jupiter")
     testFixturesApi("org.wiremock:wiremock-standalone:3.10.0")
-    testFixturesImplementation("org.springframework.kafka:spring-kafka")
+    testFixturesImplementation("org.springframework.boot:spring-boot-starter-kafka")
     // S7: AdminTestSupport — 관리자 로그인(TestRestTemplate + Jackson)으로 IT 가 admin API 를 호출한다
-    testFixturesImplementation("org.springframework.boot:spring-boot-starter-web")
+    testFixturesImplementation("org.springframework.boot:spring-boot-starter-webmvc")
 }

@@ -41,6 +41,7 @@ class AiAdminControllerTest {
         mvc = MockMvcBuilders.standaloneSetup(new AiAdminController(service))
                 .setCustomArgumentResolvers(new AdminPrincipalArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler())
+                .setMessageConverters(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter())   // 2.0 1단계: 운영 구성처럼 Jackson 2 로(standalone 기본은 Jackson 3)
                 .build();
     }
 

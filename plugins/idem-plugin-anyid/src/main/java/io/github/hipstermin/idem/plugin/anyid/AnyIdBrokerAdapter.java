@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.http.Jackson2Http;
 import io.github.hipstermin.idem.common.spi.broker.DirectBrokerAdapter;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -102,7 +103,7 @@ public class AnyIdBrokerAdapter implements DirectBrokerAdapter {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(http.getConnectTimeoutMs());
         factory.setReadTimeout(http.getReadTimeoutMs());
-        return new RestTemplate(factory);
+        return Jackson2Http.pin(new RestTemplate(factory));
     }
 
     // ══════════════════════════════════════════════════════════════════════

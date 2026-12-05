@@ -27,13 +27,13 @@ dependencies {
     api(project(":idem-common"))
     implementation("org.springframework.boot:spring-boot-autoconfigure")
     compileOnly("org.springframework.boot:spring-boot-starter")
-    compileOnly("org.springframework.boot:spring-boot-starter-web")
+    compileOnly("org.springframework.boot:spring-boot-starter-webmvc")
     // 코어(idem-hub)가 런타임에 제공하는 빈·라이브러리 — 플러그인은 컴파일 시에만 참조한다 (S5a)
     compileOnly("org.springframework:spring-webflux")                    // NiceApiClient(WebClient)
     compileOnly("io.projectreactor.netty:reactor-netty-http")
     compileOnly("org.springframework.boot:spring-boot-starter-data-redis")   // 토큰·세션 저장소
-    compileOnly("org.redisson:redisson-spring-boot-starter:3.52.0")          // 토큰 갱신 분산 락
-    compileOnly("io.github.resilience4j:resilience4j-spring-boot3:2.2.0")    // @CircuitBreaker/@Retry
+    compileOnly("org.redisson:redisson-spring-boot-starter:4.8.0")          // 토큰 갱신 분산 락
+    compileOnly("io.github.resilience4j:resilience4j-spring-boot4:2.4.0")    // @CircuitBreaker/@Retry
     compileOnly("com.fasterxml.jackson.core:jackson-databind")
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
@@ -42,14 +42,14 @@ dependencies {
         runtimeOnly(oacxSdk)
     }
     testImplementation("org.springframework.boot:spring-boot-starter")
-    testImplementation("org.springframework.boot:spring-boot-starter-web")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework:spring-webflux")
     testImplementation("io.projectreactor.netty:reactor-netty-http")
     testImplementation("com.fasterxml.jackson.core:jackson-databind")
     testImplementation("org.springframework.boot:spring-boot-starter-data-redis")
-    testImplementation("org.redisson:redisson-spring-boot-starter:3.52.0")
-    testImplementation("io.github.resilience4j:resilience4j-spring-boot3:2.2.0")
+    testImplementation("org.redisson:redisson-spring-boot-starter:4.8.0")
+    testImplementation("io.github.resilience4j:resilience4j-spring-boot4:2.4.0")
 }
 
 sourceSets {

@@ -196,7 +196,7 @@ class HandoffControllerTest {
             assertThat(response.getHeaders().getFirst("X-Idempotency-Replayed")).isNull();
 
             // Redis에 ticketId 저장 확인
-            verify(valueOps).set(eq(redisKey), eq("ticket-new-001"), any());
+            verify(valueOps).set(eq(redisKey), eq("ticket-new-001"), any(java.time.Duration.class));
         }
 
         @Test
@@ -251,7 +251,7 @@ class HandoffControllerTest {
             assertThat(response.getHeaders().getFirst("X-Idempotency-Replayed")).isNull();
 
             // 재발급 후 Redis 갱신 확인
-            verify(valueOps).set(eq(redisKey), eq("ticket-reissued-001"), any());
+            verify(valueOps).set(eq(redisKey), eq("ticket-reissued-001"), any(java.time.Duration.class));
         }
 
         @Test
@@ -271,7 +271,7 @@ class HandoffControllerTest {
 
             // Redis 조회/저장 미호출 확인
             verify(valueOps, never()).get(anyString());
-            verify(valueOps, never()).set(anyString(), any(), any());
+            verify(valueOps, never()).set(anyString(), any(), any(java.time.Duration.class));
         }
 
         @Test
@@ -288,7 +288,7 @@ class HandoffControllerTest {
             // then
             assertThat(response.getStatusCode().value()).isEqualTo(200);
             verify(valueOps, never()).get(anyString());
-            verify(valueOps, never()).set(anyString(), any(), any());
+            verify(valueOps, never()).set(anyString(), any(), any(java.time.Duration.class));
         }
 
         @Test

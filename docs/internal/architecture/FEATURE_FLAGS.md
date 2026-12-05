@@ -359,7 +359,7 @@ KeyVersionRegistry.lookupKey()             → 스팬: crypto.key.lookup
 - 각 메서드 진입/종료 시 자동으로 OTel 스팬 생성 및 종료
 - `auth.result=success/error` 태그로 Jaeger/Tempo에서 실패 추적 가능
 - 예외 발생 시 스팬에 오류 기록 후 예외 재던짐 (원본 동작 보존)
-- OTLP Exporter(`management.otlp.tracing.endpoint`)로 전송
+- OTLP Exporter(`management.opentelemetry.tracing.export.otlp.endpoint` — Spring Boot 4 부터, 그 전에는 `management.otlp.tracing.endpoint`)로 전송
 
 #### OFF 효과
 
@@ -1205,8 +1205,9 @@ curl http://localhost:8083/actuator/env | jq '.propertySources[] | select(.name 
 **Q4. OTel exporter 연결 오류가 나는데 무시해도 되나요?**
 
 > `IDO_AUTH_TRACING_ENABLED=false`로 AOP Aspect OFF.  
-> Spring Boot 자체 OTel 자동 설정(`management.otlp.tracing`)도 별도 비활성화 필요:  
-> `management.tracing.enabled=false` 또는 `management.otlp.tracing.endpoint=` (빈 값)
+> Spring Boot 자체 OTel 자동 설정도 별도 비활성화 필요(Spring Boot 4 기준):  
+> `management.tracing.export.otlp.enabled=false` (내보내기만 끔) 또는 `management.tracing.export.enabled=false`.  
+> 종전의 `management.tracing.enabled=false`·`management.otlp.tracing.endpoint=`(빈 값)은 Spring Boot 4 에서 더는 묶이지 않는다.
 
 **Q5. 개인정보 파기 스케줄러가 실수로 실행될까봐 걱정됩니다.**
 

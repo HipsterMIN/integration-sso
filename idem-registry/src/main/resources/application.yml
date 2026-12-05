@@ -16,7 +16,7 @@ spring:
   # [배경] 운영 MariaDB system_time_zone=KST / JDBC serverTimezone=UTC 환경에서
   # LocalDateTime.now() 사용 시 JVM(UTC) 값이 저장되어 고객이 9시간 차이 경험.
   # Java 타입 전면 Instant 교체 + 이 설정으로 API 응답도 UTC ISO-8601 통일.
-  jackson:
+  jackson2:   # 2.0 1단계: Boot 4 에서 Jackson 2 설정은 spring.jackson2.* 다(spring.jackson.* 는 Jackson 3)
     serialization:
       write-dates-as-timestamps: false   # Instant → "2025-06-01T06:30:00Z" (epoch 숫자 아님)
     time-zone: UTC                        # 직렬화 기준 TZ 명시 (LocalDateTime 잔존분 방어)

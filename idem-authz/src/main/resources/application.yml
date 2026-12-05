@@ -8,7 +8,7 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
-  jackson:
+  jackson2:   # 2.0 1단계: Boot 4 에서 Jackson 2 설정은 spring.jackson2.* 다(spring.jackson.* 는 Jackson 3)
     serialization:
       write-dates-as-timestamps: false
     time-zone: UTC

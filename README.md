@@ -755,14 +755,14 @@ export const Logout = (): void => {
 | 기술 | 버전 | 적용 범위 |
 |------|------|----------|
 | Java | **21 LTS** | 전 모듈 |
-| Spring Boot | **3.5.9** | q-sign, q-im, ido, agency-stub |
+| Spring Boot | **4.2.0** | 전 서비스 모듈 (SDK 제외 — Java 8) |
 | Gradle | **9.5.0** | 멀티모듈 빌드 |
 | Spring Data JPA | BOM 관리 | q-sign, q-im, ido |
 | Spring Kafka | BOM 관리 | 전 서비스 |
 | Spring Data Redis | BOM 관리 | ido, q-im |
 | Spring WebFlux | BOM 관리 | ido (WebClient 전용, Tomcat 유지) |
-| Flyway | **11.8.0** | DB 마이그레이션 |
-| Resilience4j | **2.2.0** | Circuit Breaker, Retry |
+| Flyway | BOM 관리 (12.11) | DB 마이그레이션 |
+| Resilience4j | **2.4.0** | Circuit Breaker, Retry (`resilience4j-spring-boot4`) |
 | JJWT | **0.12.6** | JWT 서명 검증 (Keycloak id_token) |
 | Micrometer | BOM 관리 | Prometheus 메트릭 |
 | BouncyCastle | **1.78.1** | NICE 암호화 (AES-256-GCM, PBKDF2) |

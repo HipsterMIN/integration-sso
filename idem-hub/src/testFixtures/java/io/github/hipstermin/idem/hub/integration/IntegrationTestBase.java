@@ -10,8 +10,8 @@ import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -41,6 +41,7 @@ import org.testcontainers.utility.DockerImageName;
  * <p>하위 테스트 클래스는 이 클래스를 상속하여 공유 인프라를 자동으로 활용한다.
  */
 @Tag("integration")
+@org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate   // 2.0 (Boot 4): @SpringBootTest 가 더는 TestRestTemplate 을 주지 않는다
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("integration-test")
@@ -97,7 +98,7 @@ public abstract class IntegrationTestBase {
     private final java.util.Map<String, org.springframework.http.HttpHeaders> adminHeaderCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 부트스트랩 관리자 세션 쿠키 + CSRF 헤더. 컨텍스트(포트)마다 한 번 로그인한다 */
-    protected org.springframework.http.HttpHeaders adminHeaders(org.springframework.boot.test.web.client.TestRestTemplate rest, String baseUrl) {
+    protected org.springframework.http.HttpHeaders adminHeaders(org.springframework.boot.resttestclient.TestRestTemplate rest, String baseUrl) {
         return adminHeaders(rest.getRestTemplate(), baseUrl);
     }
 
@@ -114,7 +115,7 @@ public abstract class IntegrationTestBase {
 
     /** 기존 헤더에 관리자 세션을 얹는다 */
     protected org.springframework.http.HttpHeaders withAdmin(org.springframework.http.HttpHeaders h,
-                                                             org.springframework.boot.test.web.client.TestRestTemplate rest, String baseUrl) {
+                                                             org.springframework.boot.resttestclient.TestRestTemplate rest, String baseUrl) {
         h.addAll(adminHeaders(rest, baseUrl));
         return h;
     }

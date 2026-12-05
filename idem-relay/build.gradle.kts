@@ -32,9 +32,10 @@ dependencies {
     implementation(project(":idem-common"))
 
     // ── Spring Boot Starters ────────────────────────────────────────────────
-    implementation("org.springframework.boot:spring-boot-starter-web")           // Actuator HTTP
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")           // Actuator HTTP
     implementation("org.springframework.boot:spring-boot-starter-actuator")      // /actuator/health,metrics
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")      // JPA (idem-gate 엔티티)
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")   // 2.0: @DataJpaTest·TestEntityManager (Boot 4 테스트 모듈)
     implementation("org.springframework.boot:spring-boot-starter-data-redis")    // ShedLock Redis Provider
 
     // ── JDBC (idem-hub/idem-registry 직접 JDBC 접근 — JSONB 컨트롤) ─────────────────────────
@@ -46,7 +47,7 @@ dependencies {
     runtimeOnly("org.mariadb.jdbc:mariadb-java-client")
 
     // ── Kafka Producer ──────────────────────────────────────────────────────
-    implementation("org.springframework.kafka:spring-kafka")
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
 
     // ── ShedLock Core + Providers ────────────────────────────────────────────
     // net.javacrumbs.shedlock:shedlock-spring: @SchedulerLock AOP 어노테이션
@@ -61,7 +62,7 @@ dependencies {
     // 현재는 shedlock-provider-redis-spring(Lettuce) 사용
 
     // ── Flyway (shedlock 테이블 마이그레이션 — idem-hub PostgreSQL) ─────────────────
-    implementation("org.flywaydb:flyway-core")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
 
     // ── Apache HttpClient 5 — PoolingConnectionManager 기반 RestTemplate ──────
@@ -76,8 +77,8 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.kafka:spring-kafka-test")
     testImplementation("com.h2database:h2")
-    testImplementation("org.testcontainers:postgresql")
-    testImplementation("org.testcontainers:kafka")
-    testImplementation("org.testcontainers:junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-kafka")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
 }

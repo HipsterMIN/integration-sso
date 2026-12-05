@@ -211,7 +211,7 @@ class QimClientSocialApiTest {
 
             // Then: X-Internal-Api-Key 헤더 없음
             HttpEntity<Map<String, Object>> captured = captor.getValue();
-            assertThat(captured.getHeaders().containsKey("X-Internal-Api-Key")).isFalse();
+            assertThat(captured.getHeaders().containsHeader("X-Internal-Api-Key")).isFalse();
         }
 
         @Test

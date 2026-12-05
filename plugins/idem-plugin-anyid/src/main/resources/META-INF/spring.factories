@@ -1,1 +1,1 @@
-org.springframework.boot.env.EnvironmentPostProcessor=io.github.hipstermin.idem.plugin.anyid.AnyIdDefaultsEnvironmentPostProcessor
+org.springframework.boot.EnvironmentPostProcessor=io.github.hipstermin.idem.plugin.anyid.AnyIdDefaultsEnvironmentPostProcessor

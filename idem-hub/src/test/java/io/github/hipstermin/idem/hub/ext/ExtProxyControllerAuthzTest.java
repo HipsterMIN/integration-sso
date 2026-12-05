@@ -109,8 +109,8 @@ class ExtProxyControllerAuthzTest {
 
         HttpHeaders headers = invokeBuildForwardHeaders(req);
 
-        assertThat(headers.containsKey("X-Authz-User")).isFalse();
-        assertThat(headers.containsKey("X-Authz-Roles")).isFalse();
+        assertThat(headers.containsHeader("X-Authz-User")).isFalse();
+        assertThat(headers.containsHeader("X-Authz-Roles")).isFalse();
         // ext-api-key는 정상 주입 (기존 동작 유지)
         assertThat(headers.getFirst("X-Ext-Api-Key")).isEqualTo("ext-key");
     }

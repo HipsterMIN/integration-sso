@@ -260,7 +260,10 @@ jobs:
           # dependencyCheckAggregate: 서브프로젝트 12개의 의존성을 한 리포트로 스캔.
           # dependencyCheckAnalyze 는 호출한 프로젝트(루트, 의존성 0개)만 봐서
           # "Found 0 vulnerabilities" 가 무검사였다(run 34049253507). 리포트 경로는 동일.
+          # 2.0 PR-2.0-1a(run 47490458000): NVD 캐시가 없는 첫 전체 동기화에서 Gradle JVM 의 기본 힙(512 MiB)이 바닥나
+          # "JVM garbage collector is thrashing" 으로 5분 만에 멈췄다(캐시는 7일 안 쓰면 지워진다) — 이 단계만 힙을 3g 로 준다.
           ./gradlew dependencyCheckAggregate --no-daemon \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=512m" \
             -Pdependency.check.failBuildOnCVSS=7 \
             -Pdependency.check.formats=HTML,JSON,SARIF
           # SECURITY: CVSS 7.0 이상 취약점 발견 시 빌드 실패 (보안 게이트 활성화)
@@ -706,6 +709,8 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
   # ═══════════════════════════════════════════════════════════════════════════
   # 1.1 PR-6: 변경 경로 — PR 에서 K8s 리허설(k8s-rehearsal)을 돌릴지, docker-build-check 가 리허설용 이미지 아카이브를 남길지 정한다
+  # 2.0 PR-2.0-1a: 이미지 내용이 통째로 달라지는 변경(루트 build.gradle.kts 의 플랫폼·BOM, Dockerfile)도 k8s 로 본다 —
+  #   Spring Boot 올림 같은 변경이 main 에 들어간 뒤에야 처음 K8s 에 뜨는 일이 없게 한다. 모듈별 build.gradle.kts 는 넣지 않았다(잦고 범위가 좁다).
   # ═══════════════════════════════════════════════════════════════════════════
   changes:
     name: 변경 경로
@@ -726,6 +731,8 @@ jobs:
               - 'scripts/ci/install-smoke.sh'
               - 'scripts/lib/**'
               - '.github/workflows/ci.yml'
+              - 'build.gradle.kts'
+              - '**/Dockerfile*'
             release:
               - 'scripts/release/**'
               - 'infra/docker/compose.install.yml'

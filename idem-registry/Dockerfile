@@ -70,9 +70,9 @@ RUN --mount=type=cache,target=/root/.gradle \
         --parallel \
         --build-cache && \
     mkdir -p /workspace/layers && \
-    java -Djarmode=layertools \
+    java -Djarmode=tools \
          -jar /workspace/$MODULE_DIR/build/libs/$MODULE-*.jar \
-         extract --destination /workspace/layers
+         extract --layers --launcher --destination /workspace/layers
 
 # ── Stage 3: Runtime ─────────────────────────────────────────────────────────
 FROM eclipse-temurin:${JAVA_VERSION}-jre-alpine AS runtime

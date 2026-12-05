@@ -1,5 +1,7 @@
 # Spring Boot 4 이행 영향 평가 (2026-10-13, 1.1.2 기준)
 
+> **2026-12-05**: 1단계를 실행했다 — 대상 판은 평가 때의 4.1.1 이 아니라 착수 시점의 최신 **4.2.0** 이다. 평가와 달라진 것·평가가 보지 못한 것·검증은 **§8**. 아래 §0~§7 은 평가 당시의 기록으로 둔다.
+
 취약점 점검 1회차(`docs/certification/vulnerability-review-2026-10.md` §4·§6)가 남긴 숙제다. Spring Framework 6.2 줄기가 OSS 에서 닫혀 1.1.2 는 **억제 17건(만료 2027-01-31)** 을 안고 있고, OSS 수정판은 전부 Spring Boot 4 줄기(Framework 7.0.9·Reactor Netty 1.3.7·Spring Data JPA 4.x)에만 있다. 이 문서는 "언제·어떻게 Spring Boot 4 로 가는가" 를 2026-11 점검 회차에서 결정할 수 있게, 1.1.2 코드를 Spring Boot 4.1.1 에 실제로 올려 본 결과와 영향 범위·단계 계획·권고를 적는다.
 
 ## 0. 요약
@@ -121,3 +123,52 @@
 2. 2.0 에서 이행할 경우: 억제 만료를 2027-06-30 으로 늘리고, 매 회차 가드 테스트 토큰과 전제 조건을 재확인하며, Spring 6.2 의 새 CVE 는 같은 절차로 분류한다. 수정판 없는 CRITICAL(전제 조건이 있는 것)이 나오면 그때는 즉시 1단계를 당긴다.
 3. 어느 쪽이든 **1단계의 첫 작업은 시험 컴파일 3회차**(aspectj·테스트 패키지)로 hub 본체 결과를 얻는 것이다 — 반나절.
 4. 사용자 결정: (a) 1.2 vs 2.0, (b) Jackson 3 이행을 1.2 안에 넣을지(공존으로 1.2 를 내고 2.0 에서 패키지 이행도 가능), (c) SDK 의 JUnit/테스트 스택 분리 방식.
+
+## 8. 1단계 실행 기록 (2026-12-05, Spring Boot 4.2.0 — PR-2.0-1a)
+
+2.0 의 첫 일로 1단계(Boot 4 + Jackson 2 공존)를 했다(플랜 §6 #1, D10). §7-3 의 "시험 컴파일 3회차"는 따로 하지 않고 이 작업의 첫 걸음으로 흡수했다. §6 의 3단계("1.1.x 에서 업그레이드" 리허설)는 하지 않는다 — 설치한 곳이 없다(D14).
+
+### 8.1 평가(4.1.1)와 달라진 것
+
+| 항목 | 평가(4.1.1) | 실행(4.2.0) |
+|---|---|---|
+| BOM | Framework 7.0.9 · Security 7.1.1 · Kafka 4.1.1 · Jackson 3.1.5 · Flyway 12.4 | Framework 7.1.0 · Security 7.2.0 · spring-kafka 4.2.0(kafka-clients 4.4.0) · Jackson 3.1.8 + Jackson 2 2.21.8 · Flyway 12.11.0 · Hibernate 7.4.15 · Tomcat 11.0.27 · Netty 4.2.20 · Reactor Netty 1.4.0 · Micrometer 1.18.0 · OpenTelemetry 1.68.0 · JUnit 6.1.3 · Testcontainers 2.0.5 |
+| BOM 속성 덮어쓰기 | 7종 제거 | 8종 제거(1.1.2 뒤에 commons-lang3 가 늘었다) — 부트 jar 안의 실제 판이 전부 덮어쓴 값 이상임을 확인. `lz4-java`·`snappy-java` 고정은 유지(kafka-clients 4.4.0 의 전이 값이 수정판 아래) |
+| `EnvironmentPostProcessor` | 옛 인터페이스는 deprecated — 2단계에서 이동 | 4.2 에서 **삭제**됐다 — 1단계에서 옮겼다(클래스 4 + `spring.factories` 3) |
+| 추적 | `management.tracing.enabled` → `management.tracing.export.enabled` | 더해서 `management.otlp.tracing.*` → `management.opentelemetry.tracing.export.otlp.*`(옛 키는 묶이지 않는다). 자동 구성이 `spring-boot-micrometer-tracing-opentelemetry` 로 갔다 — 이 모듈이 없으면 `Tracer` 빈이 없어 hub 컨텍스트가 뜨지 않는다 |
+| 이미지 | (다루지 않음) | `layertools` jar 모드 삭제(4.1) → `-Djarmode=tools … extract --layers --launcher`. 층 구조와 진입점은 같다 |
+| springdoc | 3.1.1 | 3.2.1 |
+| SDK | "이행 때 JUnit 을 따로 올린다" | 올리지 않았다 — SDK 는 Java 8 대상이고 JUnit 6 은 Java 17 부터다. 이 모듈에서만 `junit-jupiter.version` 을 5.11.4 로 되돌린다 |
+
+### 8.2 평가가 보지 못한 것 — 실행에서 나온 것
+
+1. **`RestTemplate` 이 Jackson 3 을 고른다** — Framework 7 의 `new RestTemplate()` 은 클래스패스에 두 Jackson 이 다 있으면 Jackson 3 변환기를 넣는다. 평가는 MVC 응답만 짚었다. `Jackson2Http.pin(...)` 으로 20곳을 고정했고 WebClient 두 곳은 Jackson 2 코덱을 등록했다.
+2. **MVC 변환기의 기본값을 yml 로 줄 수 없다** — `spring.http.converters.preferred-json-mapper=jackson2` 를 main `application.yml` 에 적어도 hub·KR hub 의 통합 테스트에는 닿지 않는다(테스트의 `application.yml` 이 같은 이름으로 가린다). idem-common 의 `Jackson2CoexistenceEnvironmentPostProcessor` 가 가장 낮은 우선순위 기본값으로 넣는다.
+3. **Framework 7 에서 없어진 API**: `UriComponentsBuilder.fromHttpUrl`(hub 4곳), `HttpHeaders.containsKey`(테스트), `NoResourceFoundException` 생성자(평가에 있음).
+4. **Boot 4 패키지 이동이 더 있다**: 헬스 API(`boot.actuate.health` → `boot.health.contributor`·`boot.health.actuate.endpoint`, hub 3 클래스), `RestTemplateBuilder`(`boot.restclient`), `TestRestTemplate`(`boot.resttestclient` + `@AutoConfigureTestRestTemplate`).
+5. **kafka-clients 4.4**: `org.apache.kafka.common.record.*` 일부가 `record.internal` 로(압축 코덱 테스트만 닿는다).
+6. **Spring Data Redis 4**: `ValueOperations.set/setIfAbsent` 의 오버로드가 늘어 Mockito `any()` 가 모호해진다(테스트 2).
+7. **`spring-boot-starter-opentelemetry` 는 쓰면 안 된다** — `micrometer-registry-otlp` 를 함께 가져와 hub 가 지표를 1분마다 OTLP 로 밀어낸다(종전에 없던 발신). 단위·통합 테스트는 잡지 못했고 실스택 리허설의 hub 로그(`Publishing metrics for OtlpMeterRegistry`)에서 보였다. 추적 모듈 하나로 좁혔다.
+8. **`RestTemplate`·`TestRestTemplate` 이 제거 예정으로 표시됐다**(Framework 7.1·Boot 4.2) — 컴파일 경고가 main·test 에 수백 건이다. `RestClient`·`RestTestClient` 로의 이행은 이 이행의 범위 밖에 두고 따로 잡는다. spring-kafka 의 `JsonSerializer`/`JsonDeserializer`, Spring Data Redis 의 Jackson 2 직렬화기도 같은 표시다 — 2단계에서 바꾼다.
+
+### 8.3 검증
+
+| 무엇 | 결과 |
+|---|---|
+| 로컬 전체 테스트(`test` + `integrationTest`, Docker) | **1,955건 실패 0** — 단위 1,880 + 통합 75(hub 65·KR hub 7·gate 3), 건너뜀 10(tenant-sample E2E). 1.2.0 은 1,954 였다(+3 공존 장치 테스트, −2 지운 가드) |
+| 실스택 리허설 — 호스트 프로세스(Keycloak 26.8.2 배포본 + 부트 jar 넷, prod 프로파일, 빈 DB 새 설치) | 기동 30~33초 · 설치본 스모크 76 ✅(1.2 와 같다) · SLO 프로브 13/13 · Keycloak 중계 로그인 프로브 7/7 · 앱 로그 ERROR 0 · 기동 경고는 1.2.0 과 같다(Flyway 의 "already exists" 14건·Hibernate dialect·springdoc) |
+| 추적 내보내기 | OTLP 수신 대역(4318)에 `/v1/traces` 16건, `/v1/metrics`·`/v1/logs` 0건 — 새 속성 키가 묶이고 지표는 나가지 않는다 |
+| 이미지 구조 | 새 추출 명령으로 푼 gate(층 4개) 를 `org.springframework.boot.loader.launch.JarLauncher` 로 띄워 Tomcat 초기화·Flyway 의 DB 접속 시도까지 확인. 이미지 빌드 자체는 CI |
+| Trivy 0.76.1(DB 2026-12-05, 억제 파일 없이, 전 등급) | 부트 jar 8종·패키지 1,195개(서로 다른 것 221) — **0건** |
+| Kafka(브로커 `cp-kafka:7.6.1` = Kafka 3.6, 설치본 기본값은 끔) | kafka-clients 4.4.0 으로 gate 의 발행이 닿고 hub 가 소비·오프셋 커밋(1건). 그 이상은 아래 기존 결함에 막힌다 |
+
+Kafka 를 켠 구성에서 나온 것은 Boot 4 와 무관한 **기존 결함**이다(Boot 3.5 로 만든 1.1.7 jar 를 같은 DB·브로커에 띄워 대조 — 플랜 §8): registry 의 트랜잭션 매니저, relay 의 데이터소스 접두 불일치와 ShedLock `LockProvider` 중복, gate 의 되풀이 발행. Kafka 를 켠 스모크는 두 jar 가 같은 자리(Handoff 로그인의 registry 조회)에서 36 ✅ 1 ❌ 로 멈춘다.
+
+하지 않은 것: 콘솔 캡처 스크립트 2종(2단계의 골든 테스트와 함께) · MariaDB 에서의 Flyway 12·Hibernate 7(테스트가 PostgreSQL 뿐이다) · tenant-sample 의 실기동(E2E 는 건너뛰는 설정 그대로다).
+
+### 8.4 2단계(PR-2.0-1b)로 넘기는 것
+
+- `com.fasterxml.jackson` import: main 143·test 74 파일(1a 뒤 측정). 그중 52 는 애너테이션(`com.fasterxml.jackson.annotation` — Jackson 3 도 같은 패키지)만 써서 손대지 않는다.
+- 걷어낼 공존 장치: `spring-boot-jackson2`, `spring.jackson2.*`(authz·registry), `Jackson2Http`(20곳), `Jackson2CoexistenceEnvironmentPostProcessor`, WebClient 코덱 2곳, 테스트의 `MappingJackson2HttpMessageConverter` 2곳, `lombok.config` 의 `jacksonVersion`.
+- 직렬화기: spring-kafka `JsonSerializer`/`JsonDeserializer` → `JacksonJson*`, Redis `GenericJackson2JsonRedisSerializer`(5 클래스) → Jackson 3 판. **저장된 데이터와 맞는지**(Redis 의 세션·티켓, 아웃박스 payload)가 골든 테스트의 대상이다 — 설치한 곳은 없지만 운영 중 교체를 가정한 왕복은 지킨다.
+- networknt json-schema-validator 3.x, jjwt 의 직렬화 모듈.
