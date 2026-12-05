@@ -31,6 +31,7 @@ dependencies {
 
     // ── 테스트 ───────────────────────────────────────────────────────────────
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation(testFixtures(project(":idem-common")))   // 2.0 PR-2.0-1b: 직렬화 계약 탐침(JsonContractProbe)
     testImplementation("org.springframework.kafka:spring-kafka-test")
     // H2 는 PostgreSQL 호환 모드(MODE=PostgreSQL) — Testcontainers 없는 슬라이스 테스트용
     testImplementation("com.h2database:h2")

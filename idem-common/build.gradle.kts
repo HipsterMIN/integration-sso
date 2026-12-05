@@ -1,5 +1,6 @@
 plugins {
     `java-library`
+    `java-test-fixtures`   // 2.0 PR-2.0-1b: 직렬화 계약 탐침(JsonContractProbe) — 모든 모듈의 테스트가 같은 기대값을 쓴다
 }
 
 dependencies {
@@ -23,4 +24,8 @@ dependencies {
 
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
+
+    // 테스트 픽스처(src/testFixtures) — 표본 타입이 Lombok(@Data·@Jacksonized)을 쓴다. Jackson 은 main 의 api 로 온다
+    testFixturesCompileOnly("org.projectlombok:lombok")
+    testFixturesAnnotationProcessor("org.projectlombok:lombok")
 }

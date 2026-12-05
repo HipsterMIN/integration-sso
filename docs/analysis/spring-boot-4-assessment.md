@@ -172,3 +172,50 @@ Kafka 를 켠 구성에서 나온 것은 Boot 4 와 무관한 **기존 결함**�
 - 걷어낼 공존 장치: `spring-boot-jackson2`, `spring.jackson2.*`(authz·registry), `Jackson2Http`(20곳), `Jackson2CoexistenceEnvironmentPostProcessor`, WebClient 코덱 2곳, 테스트의 `MappingJackson2HttpMessageConverter` 2곳, `lombok.config` 의 `jacksonVersion`.
 - 직렬화기: spring-kafka `JsonSerializer`/`JsonDeserializer` → `JacksonJson*`, Redis `GenericJackson2JsonRedisSerializer`(5 클래스) → Jackson 3 판. **저장된 데이터와 맞는지**(Redis 의 세션·티켓, 아웃박스 payload)가 골든 테스트의 대상이다 — 설치한 곳은 없지만 운영 중 교체를 가정한 왕복은 지킨다.
 - networknt json-schema-validator 3.x, jjwt 의 직렬화 모듈.
+
+## 9. 2단계 준비 — Jackson 2.21.8 ↔ 3.1.8 실측 차이와 골든 테스트 (2026-12-05, PR-2.0-1b-1)
+
+> 2단계는 PR 셋으로 나눈다: **1b-1 골든 테스트**(이 절) → **1b-2 준비 리팩터링**(Jackson 2 위에서 매퍼 생성과 트리 읽기를 한곳으로, 동작 보존) → **1b-3 전환**.
+
+### 9.1 실측 차이
+
+두 판의 jar 를 같은 입력으로 돌려 쟀다(기본 매퍼끼리 — `new ObjectMapper()` ↔ `JsonMapper.builder().build()`). 오른쪽 칸은 지금의 제품 코드 기준이다.
+
+| 무엇 | Jackson 2.21.8 | Jackson 3.1.8 | 제품에 닿는가 |
+|---|---|---|---|
+| 객체(클래스·record) 속성 순서 | 선언 순서 | **알파벳 순** | 닿는다 — 응답·웹훅·저장 JSON 전부. 전환 때 끈다 |
+| Map 항목 순서 | 넣은 순서 | 넣은 순서 | 같다(웹훅 봉투·감사 metadata 는 `LinkedHashMap` 이다) |
+| 시각 쓰기 기본값 | 숫자 | ISO-8601 문자열 | 우리 매퍼는 전부 ISO 로 쓰게 해 두었다 — 같다 |
+| `Duration` | 초 단위 숫자 `90.000000000`(시각을 문자열로 쓰게 해도 그렇다) | `"PT1M30S"` | 직렬화되는 타입에 `Duration` 필드가 없다(main 전수 확인). Spring Boot 자동 구성(registry·authz)은 2 에서도 ISO 다 |
+| `java.util.Date` 의 UTC 표기 | `+00:00` | `Z` | 직렬화되는 타입에 `Date` 가 없다 |
+| enum | 이름 | `toString()` | main 에 `toString()` 을 재정의한 enum 이 없다 — 같다 |
+| 모르는 속성 | **실패** | 버린다 | 닿는다 — 웹 매퍼·Kafka 소비자는 지금도 버리게 해 두었지만, Redis 직렬화기로 타입을 줘서 읽는 쪽은 지금 실패한다(`READ_STRICT`). 전환 때 구성마다 종전대로 맞춘다 |
+| 원시 타입(`int`·`boolean`)에 null | 0·false | **실패** | 닿는다 — 전환 때 종전대로 맞춘다 |
+| 문서 뒤의 토큰(`{..} 쓰레기`) | 앞의 것만 읽는다 | **실패** | 닿는다 — 전환 때 종전대로 맞춘다 |
+| 트리: null 노드의 `asText()` | `"null"` | `""` | 닿는다 — `.asText(` 가 96곳이다. 1b-2 의 도우미가 뜻을 고정한다 |
+| 트리: 객체·배열 노드의 `asText()` | `""` | **예외** | 위와 같다 |
+| 트리: 바꿀 수 없는 값의 `asInt()`·`asLong()`·`asBoolean()` | 0·false | **예외** | 위와 같다 |
+| 트리: 문자열이 아닌 노드의 `textValue()` | null | **예외** | 위와 같다 |
+| 트리: `fieldNames()` | 있다 | 없다(`propertyNames()`) | 컴파일에서 잡힌다 |
+| `readTree("")` | 빈(missing) 노드 | 빈 노드 | 같다 |
+| 애너테이션 패키지 | `com.fasterxml.jackson.annotation` | 같은 패키지 | 52 파일은 손대지 않는다 |
+
+Spring Boot 4.2 에는 `spring.jackson.use-jackson2-defaults`(기본 false)가 있다 — Boot 가 자동 구성하는 매퍼(registry·authz)에만 듣는다. 손으로 만드는 매퍼는 공장에서 하나씩 맞춘다.
+
+### 9.2 골든 테스트가 고정한 것
+
+- **탐침** `JsonContractProbe`(idem-common 테스트 픽스처): 매퍼 타입을 모르는 함수 둘("값 → JSON", "JSON → 타입")로 쓰기 17·읽기 62 표본을 돌린다. 기대값 `JsonContractExpectations` 는 제품의 매퍼 구성으로 돌린 출력이다.
+- **매퍼 구성별 기대값**
+
+| 구성 | 어디 | 쓰기 | 읽기 |
+|---|---|---|---|
+| 웹 매퍼 | hub `IdoWebConfig` · gate `QSignWebConfig` · tenant-sample `AgencyWebConfig` · hub `HandoffLoginRequestStore` | `WRITE_ISO` | `READ_LENIENT` |
+| Spring Boot 자동 구성 | registry · authz(각 앱의 `application.yml`) | `WRITE_BOOT` | `READ_LENIENT` |
+| Redis 직렬화기 | hub `redisTemplate`·캐시 4종 · registry `qimRedisTemplate` | `WRITE_ISO_UTF8_BYTES` | `READ_STRICT_REDIS` |
+| Kafka 생산자 | hub · gate · registry | `WRITE_ISO_UTF8_BYTES` | — |
+| Kafka 소비자 | hub · gate · tenant-sample | — | 느슨하다(깨진 값은 null) |
+| 상태 저장용 매퍼 | `KeycloakStateEntry` · `IdoOidcStateEntry` · `AdminSessionStore` · `AccessDecisionCache` | 값의 정확한 JSON | 왕복 |
+
+- **값의 정확한 JSON**: 도메인 이벤트 7종 표본 9개 · `HandoffTicket` 2개(idem-common), 서비스 프로파일 정규 JSON(hub), 이벤트 피드 응답(registry·authz), 탈퇴 요청(registry).
+- **HTTP 결선**: hub 통합 테스트가 전체 컨텍스트의 MVC JSON 변환기를 같은 탐침에 건다. 나머지 앱은 전체 컨텍스트 테스트가 없다 — 전환 PR 에서 실스택 응답을 앞뒤로 대조한다(8.3 에서 미룬 콘솔 캡처 스크립트 2종도 그때).
+- **고정만 하고 고치지 않은 기존 결함**: hub `IdoOidcStateEntry.fromJson` 은 항상 실패한다(`@Builder` 에 `@Jacksonized` 없음). hub 가 Keycloak 을 직접 부르는 방식에서만 쓰이고 2.0 에서 Keycloak 과 함께 지워진다.
