@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -72,6 +73,7 @@ class IssuerKeyConfigurationIntegrationTest {
     @Autowired KmsClient kms;
     @Autowired IssuerProperties props;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ApplicationContext context;
 
     @Test
     @DisplayName("기동하면 서명 키 한 줄이 있고(로컬 마스터 키로 봉인), 속성의 기본값이 설계대로다")
@@ -90,6 +92,8 @@ class IssuerKeyConfigurationIntegrationTest {
     @DisplayName("JwtEncoder 는 우리 것이고, 서명은 JWKS 가 내는 공개키로 검증된다. JWKS 에 개인키 성분은 없다")
     void encoderSignsWithRegistryKeyAndJwksVerifies() throws Exception {
         assertThat(encoder).isInstanceOf(IdemJwtEncoder.class);
+        assertThat(context.getBeanNamesForType(JWKSource.class)).containsExactly("issuerJwkSource");   // 키의 출처는 레지스트리 하나다
+        assertThat(context.getBeanDefinitionNames()).noneMatch(name -> name.contains("oauth2.server.authorization.autoconfigure"));
         Instant now = Instant.now();
         Jwt jwt = encoder.encode(JwtEncoderParameters.from(JwtClaimsSet.builder().issuer(props.issuer()).subject("pw-x")
                 .audience(List.of("svc")).issuedAt(now).expiresAt(now.plusSeconds(60)).build()));

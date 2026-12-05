@@ -155,6 +155,22 @@ class GateExistingPathsGuardTest {
     }
 
     @Test
+    @DisplayName("발급 엔진의 구성은 우리 것뿐이다 — Spring Boot 의 authorization server 자동 구성이 없다(임의 RSA 키·JwtDecoder·issuer 가 빈 설정이 생기지 않는다)")
+    void noBootAuthorizationServerAutoConfiguration() {
+        // 자동 구성을 빼지 않으면 발급 엔진을 꺼도 아래 셋이 생긴다. 키는 기동할 때마다 새로 만들어지고, 설정의 issuer 는 비어 요청의 Host 머리에서 짐작된다
+        assertThat(context.getBeanNamesForType(com.nimbusds.jose.jwk.source.JWKSource.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(org.springframework.security.oauth2.jwt.JwtDecoder.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(
+                org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(
+                org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository.class)).isEmpty();
+        // 보안 체인은 "나머지는 통과" 하나다
+        assertThat(context.getBeanNamesForType(org.springframework.security.web.SecurityFilterChain.class)).containsExactly("everythingElse");
+        // 원인을 직접 고정한다 — 그 자동 구성 패키지에서 온 빈 정의가 하나도 없다(Spring Boot 가 같은 패키지에 자동 구성을 더해도 여기서 걸린다)
+        assertThat(context.getBeanDefinitionNames()).noneMatch(name -> name.contains("oauth2.server.authorization.autoconfigure"));
+    }
+
+    @Test
     @DisplayName("달라진 것 둘 — 경로에 ; 나 // 가 든 요청은 Spring Security 의 방화벽이 400 으로 막는다(보안 헤더는 그대로 붙는다)")
     void firewallRejectsMalformedPaths() throws Exception {
         // 넣기 전: ";b=c" 는 떼어 내고 컨트롤러까지 갔고(/api/v1/auth/a), "//" 는 404 였다

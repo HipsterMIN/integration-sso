@@ -14,6 +14,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     // 2.0 PR-2.0-2c-2: 발급 엔진(Spring Security authorization server) — 지금 쓰는 것은 JwtEncoder 계약과 JWKS(Nimbus)뿐이고
     // 엔드포인트의 체인은 2c-4 에서 올린다. idem.gate.issuer.enabled(기본 false) 뒤에 있다.
+    // starter 의 자동 구성은 쓰지 않는다(QSignApplication 이 뺀다 — 발급 엔진의 구성은 전부 gate.issuer 의 구성 클래스에 있다).
+    // 그렇다고 starter 대신 라이브러리(org.springframework.security:spring-security-oauth2-authorization-server)를 직접 넣지 말 것:
+    // 그 POM 이 spring-core 의 commons-logging 을 제외하고, 첫 단계 의존성이 되면 dependency-management 플러그인이 그 제외를 gate 전체에 적용한다.
+    // 테스트는 전부 통과하고(테스트 클래스패스에는 다른 길로 들어온다) bootJar 만 뜨지 않는다 — NoClassDefFoundError: org/apache/commons/logging/LogFactory.
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-authorization-server")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")   // 1.1.1 G1-4: /actuator/prometheus (종전에는 노출 설정만 있고 레지스트리가 없어 404)
