@@ -102,7 +102,7 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 
 | 방향 | API | 내용 |
 |---|---|---|
-| gate → hub | `GET /api/internal/v1/oidc/clients/{clientId}` **신규** | 프로파일에서 온 client: 서비스 코드·활성 여부·`redirectUris`·`postLogoutRedirectUris`·`backchannelLogoutUri`·`clientAuthMethod`·secret 해시(§6.5)·세션 정책. gate 가 짧게(30초) 캐시한다 |
+| gate → hub | `GET /api/internal/v1/oidc/clients/{clientId}` **신규** | 프로파일에서 온 client: 서비스 코드·활성 여부·`redirectUris`·`postLogoutRedirectUris`·`backchannelLogoutUri`·`clientAuthMethod`·secret 해시(§6.5)·세션 정책. gate 가 짧게(30초) 캐시한다. **2d-1 에서 했다** — 404 는 없는 client 뿐이고, 서명이 틀리면 client 가 있는지도 답하지 않는다(다른 내부 API 와 같은 422) |
 | gate → hub | `POST /api/internal/v1/oidc/login-requests` **신규** | `{tx, clientId, prompt, maxAge, acrValues}` → `{loginUrl}`. hub 는 Handoff 의 로그인 요청과 같은 저장소(Redis 10분)에 넣는다 |
 | 브라우저 | hub 로그인 프런트 → `{gate}/oidc/login/callback?tx&code` | 결과도 오류도 주소에 싣지 않는다 — 거절한 로그인도 코드를 주고, gate 가 그 코드를 바꿔 오류를 받는다(2c-4 에서 좁혔다) |
 | gate → hub | `POST /api/internal/v1/oidc/login-results` **신규** | `{tx, code}` → 로그인 결과(한 번만): 플랫폼 ID·`sub`·서비스·인증 수준·인증 수단·`auth_time`·`sid`·역할·상태 |
@@ -171,6 +171,11 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 - secret 은 hub 가 만들고(무작위 32바이트), **해시만** 보관한다(`idem_hub.oidc_client_secret`). 발급·회전 응답에서 한 번만 보인다(지금과 같다). 무작위 고엔트로피 값이라 느린 해시가 필요 없다 — SHA-256, 상수 시간 비교.
 - 회전할 때 옛 secret 을 잠깐 함께 받는다(겹침 기간 — 기본 24시간, 0 이면 즉시 폐기).
 - gate 는 해시만 받는다. 인증 방식은 프로파일의 `clientAuthMethod` 하나(`client_secret_basic` 또는 `client_secret_post`).
+- **구현(2d-1)**: `hub.oidc.client` — 표 `idem_hub.oidc_client_secret`(Flyway V33. `expires_at` 이 NULL 인 행이 지금의 secret 이고 부분 유일 인덱스가 서비스마다 하나로 묶는다), 내부 API `GET /api/internal/v1/oidc/clients/{clientId}`. 정한 것:
+  - **겹치는 옛 secret 은 하나뿐이다.** 겹침 중에 또 회전하면 더 오래된 것은 그 자리에서 끝난다 — 한 client 가 받는 secret 은 많아야 둘이다. 겹침은 0 ~ 7일.
+  - **겹침의 기본값은 지금 0 이다**(위의 24시간이 아니다). 전환기에는 secret 을 Keycloak 이 만들고 Keycloak 에는 겹침이 없다 — 두 길의 기본 동작을 같게 뒀다. 24시간으로 올리는 것과 콘솔의 선택지는 전환(2g) 때 한다.
+  - **전환기에는 Keycloak 이 만든 secret 의 해시를 둔다.** secret 하나가 두 길에서 통하고, Keycloak 호출은 그대로다. hub 가 secret 을 만드는 것은 Keycloak 을 걷어낼 때(2h)다.
+  - 같은 서비스의 회전은 서비스 행을 잠가 한 줄로 세운다. 표준 OIDC 를 그만 쓰는 서비스의 secret 은 지운다.
 
 ### 6.6 이용자용 아이디·비밀번호 인증 수단
 
@@ -262,7 +267,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 |---|---|---|
 | 2b 기반 | gate 의 무인증 `POST /api/v1/auth/oidc` 제거 · gate 에 Spring Security + "나머지는 통과" 체인 + 기존 경로 가드 테스트 · 기본 사용자 제외 | 중 |
 | 2c 발급 엔진 | **2c-1** `KmsClient` 를 idem-common 으로(설정 키 `idem.kms.*`, 환경변수는 그대로 — 2b 에서 넘어왔다) · **2c-2** 서명 키 레지스트리와 `JwtEncoder` · **2c-3** 인가 상태 저장소 · **2c-4** 발급 체인(기본은 끔) · 프로파일 client · 키 레지스트리(KMS 봉인·JWKS·회전) · `JwtEncoder` · 저장소(PostgreSQL·해시, Flyway) · Discovery 계약 테스트 · 흐름 테스트(hub 대역) | 대 |
-| 2d 로그인 위임 | hub: OIDC 로그인 요청·결과 API, 로그인 프런트의 결과 전달 전략, `sid`, client API 와 secret 보관·회전(관리 API·콘솔). gate: 내부 API 호출, `tx` 를 Redis 로 | 대 |
+| 2d 로그인 위임 | **2d-1** hub: client API 와 secret 보관·회전(관리 API. 콘솔은 2g) · **2d-2** hub: OIDC 로그인 요청·결과 API, 로그인 프런트의 결과 전달 전략, `sid` · **2d-3** gate: 내부 API 호출, `tx` 를 Redis 로, 실제 스택에서 끝-끝 | 대 |
 | 2e 로그아웃 | 세션 종료 세 경로, Back-Channel Logout 송신·재시도, refresh 재사용 탐지, gate 사건의 감사 전달, 레이트리밋 이전 | 중 |
 | 2f 아이디·비밀번호 | 공통 모듈 추출, `LOCAL_PASSWORD` 인증 수단과 화면, 계정 관리 API·콘솔 화면 | 대 |
 | 2g 전환 | 설치본(compose·Helm)·스모크·k6·tenant-sample RP·프로브·캡처 스크립트를 새 issuer 로. 발급 체인 기본 켬 | 대 |
@@ -294,6 +299,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - 로그인 프런트의 주소 이름(`/api/v1/handoff/login` 이 OIDC 에도 쓰인다) — 5단계 개명 때 함께.
 - **introspect 가 답하는 범위**(2c-4 에서 했다): 프레임워크는 호출한 client 의 토큰인지 보지 않는다 — 다른 서비스의 토큰을 넣어도 그 claim 을 준다. 호출한 client 의 것만 답한다.
 - **인가 요청의 `nonce` 검증**(2c-4 에서 했다): 프레임워크는 `nonce` 가 여러 번 온 요청을 막지 않고, 토큰을 만들 때 그 값을 글자로 캐스팅하다 500 을 낸다. 요청 검증에서 `invalid_request` 로 거절한다(여러 번 · 제어 글자 · 512자 초과).
+- **내부 서명이 묶는 것**(4차 점검 — 플랜 §6 #6): 지금의 내부 서명은 `HMAC(상관관계 ID:시각)` 이다. 경로도 본문도 묶지 않는다 — 서명 하나를 본 쪽은 ±60초 동안 다른 내부 API 를 다른 본문으로 부를 수 있다. 내부망을 전제한 종전 방식이고 2d 에서 바꾸지 않았다. 새 내부 API(client · 로그인 결과)가 여기에 실리므로 점검에서 다룬다. 그때까지 새 API 는 이 약점을 전제로 짠다 — 받은 본문의 주소로 브라우저를 보내지 않는다.
 - **hub 연결에서 정할 것**(2d): client 조회의 캐시(30초 — 지금은 요청마다 묻는다) · 로그인 왕복의 Redis 저장소(지금은 메모리 — 인스턴스 하나에서만 맞다) · 거절한 로그인도 1회용 코드로 돌려주기(gate 는 주소로 오는 오류를 받지 않는다).
 - **로그아웃의 `id_token_hint`**(2e): 프레임워크는 저장된 마지막 ID 토큰과 글자가 같아야 받는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 것을 내는 RP 는 거절된다. 서명과 `sid` 로 받는 길을 둔다.
 - **Discovery 의 주소**(2g): `/.well-known/openid-configuration` 은 지금 Keycloak 프런트(`OidcFrontController`)가 답한다. 발급 엔진을 켜면 같은 주소를 새 엔진이 가져간다(2c-4 에서 확인했다 — Keycloak 프런트의 문서는 `/realms/{realm}/…` 에 남는다).

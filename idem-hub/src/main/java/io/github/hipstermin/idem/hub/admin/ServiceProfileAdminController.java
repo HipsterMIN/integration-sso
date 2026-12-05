@@ -3,9 +3,11 @@ package io.github.hipstermin.idem.hub.admin;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.UserStatus;
 import io.github.hipstermin.idem.common.error.ErrorResponse;
+import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.hub.infrastructure.ServiceAccess;
+import io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore;
 import io.github.hipstermin.idem.hub.policy.PolicyEngine;
 import io.github.hipstermin.idem.hub.policy.rule.PolicyContext;
 import io.github.hipstermin.idem.hub.policy.rule.PolicyDecision;
@@ -16,6 +18,7 @@ import io.github.hipstermin.idem.hub.protocol.oidcrp.OidcRpClientProvisioner;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfileService;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfileValidator;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -31,6 +34,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
@@ -96,17 +100,28 @@ public class ServiceProfileAdminController {
                 correlationId != null ? correlationId : UUID.randomUUID().toString()));
     }
 
-    /** S6: client secret 회전 — 새 secret 은 이 응답에서만 한 번 보인다. */
+    /**
+     * S6: client secret 회전 — 새 secret 은 이 응답에서만 한 번 보인다.
+     *
+     * <p>2.0 (PR-2.0-2d-1): {@code overlapHours} — 자체 발급 엔진(gate)이 바로 앞의 secret 을 더 받을 시간(0~168). 기본은 0(바로 끝낸다)이다.
+     * Keycloak 길에는 겹침이 없어 옛 secret 이 그 자리에서 끝나므로, 전환기에는 두 길의 기본 동작을 같게 둔다.
+     */
     @PostMapping("/{serviceCode}/oidc-client/secret")
     public ResponseEntity<OidcClientSecret> rotateOidcSecret(
             @PathVariable String serviceCode,
+            @RequestParam(value = "overlapHours", required = false) Integer overlapHours,
             io.github.hipstermin.idem.hub.admin.auth.AdminPrincipal admin,
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
         tenantScope.checkService(admin, serviceCode);
         serviceProfileService.get(serviceCode);
         String cid = correlationId != null ? correlationId : UUID.randomUUID().toString();
-        log.info("[ServiceProfileCtrl] OIDC secret 회전: serviceCode={} adminId={} cid={}", serviceCode, admin.username(), cid);
-        return ResponseEntity.ok(oidcRpProvisioner.rotateSecret(serviceCode, admin.username(), cid));
+        int hours = overlapHours == null ? 0 : overlapHours;
+        if (hours < 0 || hours > OidcClientSecretStore.MAX_OVERLAP.toHours()) {
+            throw new PlatformException(PlatformErrorCode.IDO_INVALID_TENANT_PROFILE, cid,
+                    "overlapHours 는 0 이상 " + OidcClientSecretStore.MAX_OVERLAP.toHours() + " 이하여야 합니다");
+        }
+        log.info("[ServiceProfileCtrl] OIDC secret 회전: serviceCode={} overlapHours={} adminId={} cid={}", serviceCode, hours, admin.username(), cid);
+        return ResponseEntity.ok(oidcRpProvisioner.rotateSecret(serviceCode, Duration.ofHours(hours), admin.username(), cid));
     }
 
     /** 정책 시뮬레이션 요청 — 값이 없는 항목은 해당 규칙이 SKIP 된다. {@code at} 은 점검 시간대 판정 시각(생략 시 지금). */

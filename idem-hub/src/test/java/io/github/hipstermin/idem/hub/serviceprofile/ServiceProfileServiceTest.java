@@ -38,6 +38,7 @@ class ServiceProfileServiceTest {
     @Mock JdbcTemplate            jdbcTemplate;
     @Mock AuditLogPublisher       auditLogPublisher;
     @Mock io.github.hipstermin.idem.hub.protocol.oidcrp.OidcRpClientProvisioner oidcRpProvisioner;
+    @Mock io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore oidcClientSecrets;
 
     private final ObjectMapper om = new ObjectMapper();
     private ServiceProfileService service;
@@ -46,7 +47,7 @@ class ServiceProfileServiceTest {
     void setUp() {
         lenient().when(tenantRepository.existsById("DEFAULT")).thenReturn(true);
         service = new ServiceProfileService(jpaRepository, tenantRepository, new ServiceProfileMapper(om), new ServiceProfileValidator(),
-                jdbcTemplate, auditLogPublisher, oidcRpProvisioner);
+                jdbcTemplate, auditLogPublisher, oidcRpProvisioner, oidcClientSecrets);
         lenient().when(jpaRepository.save(any(AgencyMetaJpaEntity.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -76,6 +77,32 @@ class ServiceProfileServiceTest {
                 {"schemaVersion":1,"service":{"code":"AG_DIRECT","name":"기관"},"protocol":{"type":"DIRECT"},"policy":{"minAuthLevel":"L1"}}
                 """), "admin", null, "cid");
         org.mockito.Mockito.verify(oidcRpProvisioner, org.mockito.Mockito.times(1)).sync(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("2.0: 표준 OIDC 를 그만 쓰는 서비스의 client secret 은 지운다 — 유형이 그대로면 건드리지 않는다")
+    void put_leavingOidcRp_deletesClientSecrets() throws Exception {
+        AgencyMetaJpaEntity oidcService = AgencyMetaJpaEntity.builder()
+                .agencyCode("AG_WAS_OIDC").officialName("옛 OIDC 기관").minAuthLevel("L1").policyVersion("1.0")
+                .integrationType(IntegrationType.OIDC_RP).active(true).build();
+        given(jpaRepository.findById("AG_WAS_OIDC")).willReturn(Optional.of(oidcService));
+
+        service.put("AG_WAS_OIDC", om.readTree("""
+                {"schemaVersion":1,"service":{"code":"AG_WAS_OIDC","name":"기관"},
+                 "protocol":{"type":"OIDC_RP","oidc":{"redirectUris":["https://rp.example.org/cb2"]}},"policy":{"minAuthLevel":"L1"}}
+                """), "admin", null, "cid");
+        org.mockito.Mockito.verify(oidcClientSecrets, org.mockito.Mockito.never()).deleteAll(anyString());
+
+        service.put("AG_WAS_OIDC", om.readTree("""
+                {"schemaVersion":1,"service":{"code":"AG_WAS_OIDC","name":"기관"},"protocol":{"type":"DIRECT"},"policy":{"minAuthLevel":"L1"}}
+                """), "admin", null, "cid");
+        org.mockito.Mockito.verify(oidcClientSecrets).deleteAll("AG_WAS_OIDC");
+
+        // 처음부터 표준 OIDC 가 아니던 서비스는 건드리지 않는다
+        service.put("AG_WAS_OIDC", om.readTree("""
+                {"schemaVersion":1,"service":{"code":"AG_WAS_OIDC","name":"기관"},"protocol":{"type":"DIRECT"},"policy":{"minAuthLevel":"L2"}}
+                """), "admin", null, "cid");
+        org.mockito.Mockito.verify(oidcClientSecrets, org.mockito.Mockito.times(1)).deleteAll(anyString());
     }
 
     @Test

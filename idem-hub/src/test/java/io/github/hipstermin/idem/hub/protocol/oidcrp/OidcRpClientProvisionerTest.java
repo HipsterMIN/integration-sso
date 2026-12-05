@@ -33,13 +33,14 @@ class OidcRpClientProvisionerTest {
 
     @Mock KeycloakAdminClient keycloak;
     @Mock AuditLogPublisher audit;
+    @Mock io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore secrets;
     OidcRpProperties props = new OidcRpProperties();
     OidcRpClientProvisioner sut;
 
     @BeforeEach
     void setUp() {
         props.setIssuer("https://sso.example.org/realms/idem");
-        sut = new OidcRpClientProvisioner(keycloak, props, audit);
+        sut = new OidcRpClientProvisioner(keycloak, props, audit, secrets);
     }
 
     private static ServiceProfile oidcProfile(String code) {
@@ -166,15 +167,22 @@ class OidcRpClientProvisionerTest {
     void rotateSecret() {
         given(keycloak.findClientByClientId("idem-svc-AG7")).willReturn(Optional.of(Map.of("id", "uuid-7")));
         given(keycloak.regenerateClientSecret("uuid-7")).willReturn("s3cr3t-new");
-        OidcClientSecret secret = sut.rotateSecret("AG7", "admin", "cid");
+        OidcClientSecret secret = sut.rotateSecret("AG7", java.time.Duration.ofHours(24), "admin", "cid");
         assertThat(secret.clientId()).isEqualTo("idem-svc-AG7");
         assertThat(secret.clientSecret()).isEqualTo("s3cr3t-new");
+        // 2.0: 같은 secret 의 해시가 hub 에도 남는다 — 자체 발급 엔진(gate)이 그 해시로 client 를 인증한다. 원문은 넘기지 않는다
+        verify(secrets).replace(org.mockito.ArgumentMatchers.eq("AG7"),
+                org.mockito.ArgumentMatchers.eq(io.github.hipstermin.idem.common.crypto.CryptoProviders.current().sha256Hex("s3cr3t-new")),
+                org.mockito.ArgumentMatchers.eq(java.time.Duration.ofHours(24)), org.mockito.ArgumentMatchers.eq("admin"),
+                org.mockito.ArgumentMatchers.any(java.time.Instant.class));
 
         given(keycloak.findClientByClientId("idem-svc-NOPE")).willReturn(Optional.empty());
-        assertThatThrownBy(() -> sut.rotateSecret("NOPE", "admin", "cid"))
+        assertThatThrownBy(() -> sut.rotateSecret("NOPE", java.time.Duration.ZERO, "admin", "cid"))
                 .isInstanceOf(PlatformException.class)
                 .extracting(e -> ((PlatformException) e).getErrorCode())
                 .isEqualTo(PlatformErrorCode.IDO_OIDC_CLIENT_UNKNOWN);
+        verify(secrets, never()).replace(org.mockito.ArgumentMatchers.eq("NOPE"), anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

@@ -7,7 +7,10 @@ import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.broker.keycloak.admin.KeycloakAdminClient;
 import io.github.hipstermin.idem.hub.broker.keycloak.admin.KeycloakAdminException;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
+import io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,6 +52,8 @@ public class OidcRpClientProvisioner {
     private final KeycloakAdminClient keycloak;
     private final OidcRpProperties props;
     private final AuditLogPublisher auditLogPublisher;
+    /** 2.0 (PR-2.0-2d-1): 자체 발급 엔진(gate)이 client 를 인증할 때 쓰는 secret 해시 */
+    private final OidcClientSecretStore secrets;
 
     /** 저장 직후 호출 — OIDC_RP 면 upsert, 아니면(예전에 OIDC_RP 였던 경우) 비활성. */
     public OidcClientStatus sync(ServiceProfile profile, String adminId, String correlationId) {
@@ -104,14 +109,23 @@ public class OidcRpClientProvisioner {
         }
     }
 
-    /** secret 회전 — 새 값은 이 응답에서만 한 번 보인다. client 가 없으면 404 성격의 E-IDO-123. */
-    public OidcClientSecret rotateSecret(String serviceCode, String adminId, String correlationId) {
+    /**
+     * secret 회전 — 새 값은 이 응답에서만 한 번 보인다. client 가 없으면 404 성격의 E-IDO-123.
+     *
+     * <p>2.0 (PR-2.0-2d-1): 같은 secret 의 <b>해시</b>를 hub 에도 둔다({@link OidcClientSecretStore}) — 자체 발급 엔진(gate)은 그 해시로
+     * client 를 인증한다. 전환기에는 secret 하나가 두 길(Keycloak · 자체 발급 엔진)에서 통한다. Keycloak 을 걷어내면(2h) secret 을
+     * 만드는 일도 hub 로 온다.
+     *
+     * @param overlap 자체 발급 엔진이 바로 앞의 secret 을 더 받을 기간(0 이면 바로 끝). Keycloak 은 겹침이 없다 — 옛 secret 은 그 자리에서 끝난다
+     */
+    public OidcClientSecret rotateSecret(String serviceCode, Duration overlap, String adminId, String correlationId) {
         String clientId = props.clientIdFor(serviceCode);
         try {
             Map<String, Object> client = keycloak.findClientByClientId(clientId)
                     .orElseThrow(() -> new PlatformException(PlatformErrorCode.IDO_OIDC_CLIENT_UNKNOWN, correlationId,
                             "프로비저닝된 client 가 없습니다: " + clientId + " — 프로파일을 OIDC_RP 로 먼저 저장하세요"));
             String secret = keycloak.regenerateClientSecret(uuid(client));
+            secrets.replace(serviceCode, OidcClientSecretStore.hash(secret), overlap, adminId, Instant.now());
             audit(AUDIT_SECRET_ROTATED, serviceCode, adminId);
             log.info("[OidcRp] secret 회전: service={} clientId={} adminId={} cid={}", serviceCode, clientId, adminId, correlationId);
             return new OidcClientSecret(serviceCode, clientId, secret, props.getIssuer(), props.discoveryUrl());
