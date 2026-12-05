@@ -38,6 +38,13 @@ CI 는 PR 게이트(Build & Unit Test, k6)만 담당하고 Testcontainers 통합
 - **명명 규칙**: Java 패키지는 `io.github.hipstermin.idem.{common,gate,registry,hub,authz,relay,sdk,tenant,plugin}` (4a 완료), KR 에디션은 `hub.kr.*`·`registry.kr.*` (코어 앱 스캔 범위 안). 런타임 식별자는 **4b 완료(S9 PR-1, 2026-09-25)**: 설정 키 `idem.hub.*`/`idem.gate.*`/`idem.registry.*`/`idem.authz.*`/`idem.relay.*`/`idem.sample.*`, 환경변수 `IDEM_HUB_*`/`IDEM_GATE_*`/`IDEM_REGISTRY_*`/`IDEM_AUTHZ_*`/`IDEM_RELAY_*`, 앱 이름·호출자 `idem-hub`/`idem-gate`/…, Redis 접두 `idem:*`. 구 이름(`ido.*`·`IDO_*`·`q-sign` …)은 `LegacyNames` 호환 계층(1 릴리스)에만 있고 코드·설정·설치본에는 쓰지 않는다(`NamingGuardTest`). DB·스키마·Keycloak 도 **5단계 완료(S9 PR-2)**: DB `idem`, 스키마 `idem_hub`/`idem_gate`/`idem_registry`/`idem_authz`(+`keycloak`·`agency_stub`), realm `idem`, client `idem-gate`/`idem-hub`. 구 설치본은 `scripts/upgrade/rename-db-1.0.sh` + `LegacySchemaRename`(첫 기동 자동 rename·Flyway repair)
 - **설치본·에디션 (S9 PR-3)**: compose 단일 설치본 `infra/docker/compose.install.yml` 과 Helm 차트 `infra/helm/idem` 은 같은 계약(환경변수·비밀 키 이름 `docs/install-inputs.md`). 에디션은 `IDEM_EDITION` / `global.edition` = core|kr, 이미지 태그 `<tag>-<edition>`(hub·registry). 새 문서는 `docs/onboarding-guide.md`·`docs/requirements-checklist.md`, KR 회원 이관은 `scripts/kr-member-import`
 
+## 현재 방향 (2026-12-05 결정 — `docs/post-1.0-plan.md` §0.2, `wiki/adr/ADR-016-own-oidc-provider.md`)
+
+- **Keycloak 은 2.0 에서 뺀다.** gate 가 발급 엔진이 된다(Spring Security authorization server), 로그인은 hub 로그인 프런트 하나. 1.2.0 이 Keycloak 을 쓰는 마지막 판이다 — Keycloak 쪽에 새 투자(확장·테마·중계 로그인 수리)를 하지 않는다.
+- **GS 신청은 보류.** 순서: 1.2.0 체크포인트 → 2.0(Spring Boot 4 → 자체 발급 엔진·이용자용 아이디/비밀번호 인증 수단·Keycloak 제거 → 개명·호환 제거 → 재시험) → GS. SAML 은 2.1.
+- **설치한 곳이 없다.** 2.0 은 새 설치만 지원한다 — 이관·호환·1.x 업그레이드 경로를 만들지 않는다.
+- **2.0 개발 동안 GS 증적 문서를 갱신하지 않는다**: 시험 항목표의 실행 결과 열, `docs/certification/configuration-management.md`, 월간 취약점 점검 문서. 2.0 동결 때 한 번에 다시 만든다. CI 초록·테스트·`CHANGELOG.md`·ADR·플랜 §9 진행 기록은 그대로 지킨다.
+
 ## 문서 구조
 
 ```
