@@ -248,6 +248,21 @@ jobs:
             owasp-nvd-${{ hashFiles('build.gradle.kts') }}-
             owasp-nvd-
 
+      # 2.0 PR-2.0-1b(run 47491977280): 캐시에서 되살린 데이터 디렉터리에 잠금 파일이 남아 있으면 dependency-check 가
+      # "다른 갱신이 진행 중" 으로 보고 15초 × 160회(40분)를 기다린 뒤 "Unable to obtain the update lock" 으로 실패한다
+      # (WriteLock — 30분이 지난 잠금만 스스로 지운다. 그 run 은 NVD 동기화 뒤 RetireJS 저장소 잠금에서 정확히 40분을 썼다).
+      # 호스트 러너는 매번 새 머신이라 되살린 잠금의 주인이 있을 수 없다 — 있으면 목록을 남기고 지운다.
+      - name: OWASP 캐시의 남은 잠금 파일 제거
+        if: runner.environment == 'github-hosted'
+        run: |
+          d="$HOME/.gradle/dependency-check-data"
+          if [ -d "$d" ]; then
+            find "$d" -maxdepth 2 -name '*.lock' -printf '남은 잠금 파일: %p (%TY-%Tm-%Td %TH:%TM:%.2TS UTC, %s B)\n' -delete
+            ls -la --time-style=long-iso "$d"
+          else
+            echo "NVD 캐시 없음 — 첫 전체 동기화"
+          fi
+
       - name: OWASP Dependency-Check 실행
         env:
           # NVD API 키 (secrets.NVD_API_KEY) — 미설정 시에도 동작하나 NVD rate limit로 20~40분 소요.
@@ -288,6 +303,8 @@ jobs:
             pkill -9 -f 'org.gradle|dependency-check' 2>/dev/null || true
             sleep 3
           fi
+          # 프로세스가 사라진 뒤에 남은 잠금 파일은 주인이 없다 — 캐시에 담지 않는다(다음 실행이 40분을 기다리지 않게)
+          find "$HOME/.gradle/dependency-check-data" -maxdepth 2 -name '*.lock' -print -delete 2>/dev/null || true
 
       - name: OWASP NVD 캐시 저장 (실패/타임아웃 시에도 진행분 보존)
         uses: actions/cache/save@v6

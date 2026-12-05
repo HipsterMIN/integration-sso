@@ -130,6 +130,7 @@ dependencies {
     // 벤더 SDK jar 는 저장소에 없다 — 각 플러그인이 vendor-libs(-PvendorLibsDir / IDEM_VENDOR_LIBS / ~/.idem/vendor-libs)에서 읽는다 (S5a·S5b)
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation(testFixtures(project(":idem-common")))   // 2.0 PR-2.0-1b: 직렬화 계약 탐침(JsonContractProbe)
     testImplementation("org.springframework.kafka:spring-kafka-test")
     testImplementation("com.h2database:h2")
 
