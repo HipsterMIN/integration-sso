@@ -29,7 +29,8 @@ class JsonUsageGuardTest {
     private static final Path ROOT = findRoot();
 
     /** 매퍼를 직접 만든다. */
-    private static final Pattern NEW_MAPPER = Pattern.compile("new\\s+(ObjectMapper|JsonMapper)\\s*\\(|JsonMapper\\s*\\.\\s*builder\\s*\\(");
+    private static final Pattern NEW_MAPPER = Pattern.compile(
+            "new\\s+(?:[\\w.]+\\.)?(ObjectMapper|JsonMapper)\\s*\\(|JsonMapper\\s*\\.\\s*builder\\w*\\s*\\(|Jackson2?ObjectMapperBuilder");
 
     /** 트리 노드의 값 접근자를 직접 부른다({@code JsonNodes.asText(...)} 는 아니다). */
     private static final Pattern DIRECT_ACCESSOR = Pattern.compile(
@@ -62,6 +63,8 @@ class JsonUsageGuardTest {
         assertThat(DIRECT_ACCESSOR.matcher("String s = node.path(\"a\")\n        .asText(null);").find()).isTrue();
         assertThat(DIRECT_ACCESSOR.matcher("String s = JsonNodes.asText(node.path(\"a\"));").find()).isFalse();
         assertThat(NEW_MAPPER.matcher("ObjectMapper om = new ObjectMapper();").find()).isTrue();
+        assertThat(NEW_MAPPER.matcher("x = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(v);").find()).isTrue();   // 패키지 이름을 풀어 쓴 것도
+        assertThat(NEW_MAPPER.matcher("JsonMapper m = JsonMapper.builderWithJackson2Defaults().build();").find()).isTrue();
         assertThat(NEW_MAPPER.matcher("ObjectMapper om = JsonMappers.lenient();").find()).isFalse();
     }
 

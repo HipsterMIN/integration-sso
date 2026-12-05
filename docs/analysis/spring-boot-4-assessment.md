@@ -226,7 +226,7 @@ Spring Boot 4.2 에는 `spring.jackson.use-jackson2-defaults`(기본 false)가 �
 
 전환 PR 이 바꿀 곳을 줄이려고, 판에 따라 달라지는 두 지점을 Jackson 2 위에서 먼저 한곳으로 모았다(동작 보존 — 9.2 의 골든 테스트가 그대로 통과한다).
 
-- **`JsonMappers`**(idem-common): 매퍼를 만드는 16곳이 받는 구성 셋 — `lenient()` 7곳 · `strict()` 6곳 · `plain()` 3곳. 전환 때 이 클래스의 안쪽만 Jackson 3 빌더로 바꾸고 9.1 의 "전환 때 종전대로 맞춘다" 항목을 여기서 맞춘다.
+- **`JsonMappers`**(idem-common): 매퍼를 만드는 18곳이 받는 구성 셋 — `lenient()` 8곳 · `strict()` 6곳 · `plain()` 4곳. 전환 때 이 클래스의 안쪽만 Jackson 3 빌더로 바꾸고 9.1 의 "전환 때 종전대로 맞춘다" 항목을 여기서 맞춘다.
 - **`JsonNodes`**(idem-common): 트리에서 값을 꺼내는 110곳(hub · gate · tenant-sample · AnyID 플러그인)이 거친다. 아래가 `JsonNodesContractTest` 가 고정한 뜻이고, 괄호 안이 Jackson 3 의 같은 이름 메서드가 내는 답이다(실측).
 
 | 노드 | `asText()` | `asText("d")` | `asInt(-1)` | `asBoolean()` |

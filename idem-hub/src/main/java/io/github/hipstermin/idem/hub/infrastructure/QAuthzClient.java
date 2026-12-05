@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.infrastructure;
 
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -223,10 +224,8 @@ public class QAuthzClient {
         }
     }
 
-    private static final com.fasterxml.jackson.databind.ObjectMapper eventFeedMapper =
-            new com.fasterxml.jackson.databind.ObjectMapper()
-                    .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
-                    .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    /** 이벤트 피드 응답을 읽는다(읽기 전용) — 시각은 ISO, authz 가 필드를 더해도 버린다. */
+    private static final com.fasterxml.jackson.databind.ObjectMapper eventFeedMapper = JsonMappers.lenient();
 
     /** 1.1 SCIM: 사용자의 유효 할당 Service 코드 목록 — {@code GET /users/{id}/assignments}. authz 비활성이면 빈 목록, 장애는 예외. */
     @SuppressWarnings("unchecked")
