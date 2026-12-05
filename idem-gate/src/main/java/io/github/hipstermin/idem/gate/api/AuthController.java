@@ -6,7 +6,6 @@ import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.gate.api.dto.IdOAuthInputRequest;
-import io.github.hipstermin.idem.gate.api.dto.OidcAuthRequest;
 import io.github.hipstermin.idem.gate.application.AuthService;
 import jakarta.validation.Valid;
 import java.time.Instant;
@@ -18,6 +17,9 @@ import org.springframework.web.bind.annotation.*;
 /**
  * Q-Sign 인증 API
  * 설계서 17.1 / 9.7절 참조
+ *
+ * <p>2.0 PR-2.0-2b: {@code POST /api/v1/auth/oidc} 를 지웠다. 내부 서명도 ID 토큰 서명 검증도 없이 "인증 성공" 기록을 만들던,
+ * 부르는 곳이 없는 경로였다({@code GateExistingPathsGuardTest} 가 되살아나지 않게 지킨다).
  */
 @Slf4j
 @RestController
@@ -27,24 +29,6 @@ public class AuthController {
 
     private final AuthService          authService;
     private final InternalSigVerifier  internalSigVerifier;
-
-    /**
-     * 표준 OIDC 인증 결과 발급
-     * POST /api/v1/auth/oidc
-     */
-    @PostMapping("/oidc")
-    public ResponseEntity<AuthResult> authenticateOidc(
-            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId,
-            @Valid @RequestBody OidcAuthRequest request) {
-
-        String cid = correlationId != null ? correlationId : CorrelationIdHolder.generate();
-        CorrelationIdHolder.set(cid);
-
-        AuthResult result = authService.issueFromOidc(
-                cid, request.getProviderCode(), request.getIdToken(), request.getRequestedLevel());
-
-        return ResponseEntity.ok(result);
-    }
 
     /**
      * GAP-QS-04: IdO → Q-Sign 비OIDC/반표준 인증 정규화 입력

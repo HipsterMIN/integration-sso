@@ -255,8 +255,8 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 
 | PR | 내용 | 크기 |
 |---|---|---|
-| 2b 기반 | gate 의 무인증 `POST /api/v1/auth/oidc` 제거 · `KmsClient` 를 idem-common 으로(동작 보존) · gate 에 Spring Security + "나머지는 통과" 체인 + 기존 경로 가드 테스트 | 중 |
-| 2c 발급 엔진 | 발급 체인(기본은 끔) · 프로파일 client · 키 레지스트리(KMS 봉인·JWKS·회전) · `JwtEncoder` · 저장소(PostgreSQL·해시, Flyway) · Discovery 계약 테스트 · 흐름 테스트(hub 대역) | 대 |
+| 2b 기반 | gate 의 무인증 `POST /api/v1/auth/oidc` 제거 · gate 에 Spring Security + "나머지는 통과" 체인 + 기존 경로 가드 테스트 · 기본 사용자 제외 | 중 |
+| 2c 발급 엔진 | `KmsClient` 를 idem-common 으로(설정 접두를 매개변수로 — 2b 에서 넘어왔다) · 발급 체인(기본은 끔) · 프로파일 client · 키 레지스트리(KMS 봉인·JWKS·회전) · `JwtEncoder` · 저장소(PostgreSQL·해시, Flyway) · Discovery 계약 테스트 · 흐름 테스트(hub 대역) | 대 |
 | 2d 로그인 위임 | hub: OIDC 로그인 요청·결과 API, 로그인 프런트의 결과 전달 전략, `sid`, client API 와 secret 보관·회전(관리 API·콘솔). gate: 내부 API 호출, `tx` 를 Redis 로 | 대 |
 | 2e 로그아웃 | 세션 종료 세 경로, Back-Channel Logout 송신·재시도, refresh 재사용 탐지, gate 사건의 감사 전달, 레이트리밋 이전 | 중 |
 | 2f 아이디·비밀번호 | 공통 모듈 추출, `LOCAL_PASSWORD` 인증 수단과 화면, 계정 관리 API·콘솔 화면 | 대 |

@@ -86,6 +86,7 @@ private String internalSigSecret;
 - 주석에 "Keycloak 흐름이 아닌 흐름 B의 NonOidc broker-input"이라고 명시되어 있지만, **실제로는 누구나 호출 가능한 외부 엔드포인트로 노출**됨 (Spring Security가 `/api/v1/auth/**`를 어떻게 보호하는지는 후속 확인 필요).
 - **만약 인증 미들웨어가 없다면**: 공격자가 임의의 idToken을 만들어서 호출 → identifierHash가 SHA-256(공격자가 만든 sub)으로 계산되어 AuthResult 발급 → IdO 핸드오프 입력으로 사용 가능.
 - **즉시 검증 필요**: q-sign에 외부 진입점에 대한 인증 미들웨어가 있는가?
+- **해소(2026-12-05, 2.0 PR-2.0-2b)**: 인증 미들웨어는 없었고 부르는 곳도 없었다. 경로와 `issueFromOidc()` 를 지웠다(`GateExistingPathsGuardTest` 가 되살아나지 않게 지킨다).
 
 #### **F2.4 [Medium] state Redis 의존도 — Redis 장애 시 인증 자체 불가**
 `KeycloakStateStore`(별도 클래스 — 본 Phase에서 코드 미열람)가 Redis에 state를 저장.

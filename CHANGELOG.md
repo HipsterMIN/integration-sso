@@ -6,6 +6,19 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2b — 발급 엔진의 기반: gate 의 무인증 경로 제거 · Spring Security 와 "나머지는 통과" 체인 (2026-12-05, 플랜 §6 #2)
+
+- **보안 — gate `POST /api/v1/auth/oidc` 제거**: 내부 서명(`X-Internal-Sig`)도 ID 토큰 서명 검증도 없이, 요청 본문의 `sub` 만 읽어 "인증 성공" 기록(`auth_result`)과 인증 완료 이벤트를 만들던 경로다. 부르는 곳이 없었다(제품·스크립트·k6 모두). 2026-05 의 준비 분석(`docs/analysis/sso-im-readiness/02_authentication_flow.md` F2.3)이 지적한 뒤 남아 있던 것이다. 컨트롤러 메서드·요청 DTO·서비스 메서드와 그 테스트 11건을 지웠다. 같은 자리의 `broker-input`(내부 서명 필수)과 조회는 그대로다.
+- **Spring Security 를 gate 에 올린다**(`spring-boot-starter-security`) — 자체 발급 엔진(ADR-016)의 토대다. 이 PR 에서 새로 지키는 것은 **없다**: 보안 체인은 "전부 통과" 하나(`GateSecurityConfig`)뿐이고, 발급 엔드포인트만 잡는 체인은 2c 에서 올린다.
+- **왜 체인부터인가**: Spring Security 는 의존성만 넣어도 gate 의 모든 경로를 401 로 만든다(설계 시제품에서 확인). gate 의 기존 경로는 제 필터와 내부 서명 검증이 지킨다 — 그 경로는 Spring Security 를 넣기 전과 같아야 한다.
+- **가드 — `GateExistingPathsGuardTest`**: gate 를 통째로 띄운다(H2 빈 스키마 · Kafka 끔 · Redis 닫힌 포트 · 관리 포트는 Helm 처럼 따로). 요청 18개의 **상태 코드와 응답 헤더 이름**을 Spring Security 를 넣기 전에 같은 테스트로 잰 값과 맞춘다. 어느 응답에도 `WWW-Authenticate`·`Set-Cookie`·`X-XSS-Protection`·`Expires` 가 붙지 않는다. gate 의 첫 전체 컨텍스트 테스트다 — 종전의 슬라이스·단위 테스트 142건은 "전 경로 401"을 잡지 못했다. `GateSecurityConfig` 를 빼고 돌리면 전부 실패하는 것을 확인했다.
+- **기본 사용자를 만들지 않는다**: Spring Security 가 오르면 Spring Boot 가 `user` 계정을 만들고 **무작위 비밀번호를 로그에 찍는다**(실스택 리허설의 gate 로그에서 발견). gate 에는 Spring Security 로 인증하는 사용자가 없다 — `UserDetailsServiceAutoConfiguration` 을 제외했고 가드가 지킨다.
+- **달라지는 것 — 비정상 경로**: 경로에 `;` 나 `//` 가 든 요청은 Spring Security 의 방화벽이 400 으로 막는다. 전에는 `;` 뒤를 떼어 내고 컨트롤러까지 갔고, `//` 는 404 였다. 그 400 에도 보안 헤더가 붙도록 `SecurityHeadersFilter` 의 순서를 Spring Security 앞으로 옮겼다(1 → −200).
+- **실스택 리허설**(샌드박스, 새 설치 — Keycloak 26.8.2 · PostgreSQL 16 · Redis): 설치본 스모크 **76 ✅**, 단일 로그아웃 프로브 13/13, 중계 로그인 프로브 7/7 — gate 가 Keycloak 으로 프록시하는 경로(로그인 화면·리다이렉트·쿠키)가 Spring Security 를 지나도 그대로다. 방화벽이 거부한 요청은 0건이었다. 기본 사용자 제외는 리허설 뒤에 넣었고, 그 뒤로는 gate 단독 기동(헬스·Discovery·prometheus 200, 지운 경로 405, 경고 없음)과 가드로 확인했다.
+- **검증**: 로컬 전체 **1,994건 실패 0** — 단위 1,917 + 통합 77, 건너뜀 10. 2a 까지의 1,998 에서 −11(지운 경로의 테스트) +1(인증 방식 분류 규칙을 직접 보는 테스트) +6(가드).
+- **미룬 것**: `KmsClient` 를 idem-common 으로 옮기는 일은 2c 로 넘겼다. 구현 여섯(1,464줄)이 `idem.hub.kms.*` 설정 키와 `@ConditionalOnExpression` 에 직접 묶여 있어, 접두를 매개변수로 바꾸는 리팩터링이 된다 — 그것을 쓰는 키 레지스트리와 함께 검증한다.
+- **확인하지 못한 것**: OWASP — 새로 들어온 `spring-security-*` 로는 아직 돌리지 않았다(수동 실행 잡, 결과는 다음 PR 의 플랜 §9).
+
 ### 2.0 · PR-2.0-2a — 자체 발급 엔진 설계 (2026-12-05, 플랜 §6 #2 — 문서만)
 
 - **무엇**: gate 를 OIDC Provider 로 만드는 설계(`docs/oidc-issuer-design.md`). 제품 코드는 바뀌지 않는다.

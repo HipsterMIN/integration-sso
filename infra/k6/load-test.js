@@ -5,7 +5,7 @@
  *
  * 측정 대상 엔드포인트:
  *   - IdO  (port 8083): /api/v1/fe-session/check, /api/v1/slo/initiate
- *   - Q-Sign (port 8081): /api/v1/auth/oidc (Smoke 전용)
+ *   - Q-Sign (port 8081): /actuator/health
  *   - Actuator (port 8083): /actuator/health (Canary)
  *
  * 시나리오 구성:
