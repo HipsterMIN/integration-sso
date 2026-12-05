@@ -216,7 +216,34 @@ Spring Boot 4.2 에는 `spring.jackson.use-jackson2-defaults`(기본 false)가 �
 | Kafka 생산자 | hub · gate · registry | `WRITE_ISO_UTF8_BYTES` | — |
 | Kafka 소비자 | hub · gate · tenant-sample | — | 느슨하다(깨진 값은 null) |
 | 상태 저장용 매퍼 | `KeycloakStateEntry` · `IdoOidcStateEntry` · `AdminSessionStore` · `AccessDecisionCache` | 값의 정확한 JSON | 왕복 |
+| 외부 호출의 변환기(1b-2 에서 추가) | `HttpClientJson` — RestTemplate 19곳 · WebClient 2곳 | `WRITE_HTTP_CLIENT` — **시각은 숫자(초.나노), 날짜·일시는 배열** | `READ_LENIENT` |
 
 - **값의 정확한 JSON**: 도메인 이벤트 7종 표본 9개 · `HandoffTicket` 2개(idem-common), 서비스 프로파일 정규 JSON(hub), 이벤트 피드 응답(registry·authz), 탈퇴 요청(registry).
 - **HTTP 결선**: hub 통합 테스트가 전체 컨텍스트의 MVC JSON 변환기를 같은 탐침에 건다. 나머지 앱은 전체 컨텍스트 테스트가 없다 — 전환 PR 에서 실스택 응답을 앞뒤로 대조한다(8.3 에서 미룬 콘솔 캡처 스크립트 2종도 그때).
 - **고정만 하고 고치지 않은 기존 결함**: hub `IdoOidcStateEntry.fromJson` 은 항상 실패한다(`@Builder` 에 `@Jacksonized` 없음). hub 가 Keycloak 을 직접 부르는 방식에서만 쓰이고 2.0 에서 Keycloak 과 함께 지워진다.
+
+### 9.3 준비 리팩터링이 모은 것 (PR-2.0-1b-2)
+
+전환 PR 이 바꿀 곳을 줄이려고, 판에 따라 달라지는 두 지점을 Jackson 2 위에서 먼저 한곳으로 모았다(동작 보존 — 9.2 의 골든 테스트가 그대로 통과한다).
+
+- **`JsonMappers`**(idem-common): 매퍼를 만드는 18곳이 받는 구성 셋 — `lenient()` 8곳 · `strict()` 6곳 · `plain()` 4곳. 전환 때 이 클래스의 안쪽만 Jackson 3 빌더로 바꾸고 9.1 의 "전환 때 종전대로 맞춘다" 항목을 여기서 맞춘다.
+- **`JsonNodes`**(idem-common): 트리에서 값을 꺼내는 110곳(hub · gate · tenant-sample · AnyID 플러그인)이 거친다. 아래가 `JsonNodesContractTest` 가 고정한 뜻이고, 괄호 안이 Jackson 3 의 같은 이름 메서드가 내는 답이다(실측).
+
+| 노드 | `asText()` | `asText("d")` | `asInt(-1)` | `asBoolean()` |
+|---|---|---|---|---|
+| 문자열 `"str"` | `str` | `str` | -1 | false (**예외**) |
+| 숫자 문자열 `"17"` · `" 17 "` · `"1.5"` | 그대로 | 그대로 | 17 · 17 (**-1**) · 1 (**-1**) | false (**예외**) |
+| `"true"` | `true` | `true` | -1 | true |
+| 정수 `42` | `42` | `42` | 42 | true |
+| long `9000000000` | 그대로 | 그대로 | 410065408 — 잘린다 (**-1**) | true |
+| 실수 `1.5` | `1.5` | `1.5` | 1 | false (**예외**) |
+| 불리언 `true` | `true` | `true` | 1 (**-1**) | true |
+| JSON null | `null` (**빈 문자열**) | `d` | -1 | false |
+| 객체 · 배열 | 빈 문자열 (**예외**) | 빈 문자열 (**`d`**) | -1 | false (**예외**) |
+| 없는 값 | 빈 문자열 | `d` | -1 | false |
+
+노드 종류 32가지 가운데 26가지에서 답이 갈린다. 전환 때 `JsonNodes` 의 안쪽을 Jackson 3 API 로 다시 쓰고 같은 테스트를 통과시킨다.
+
+- **`HttpClientJson`**(idem-common — 1a 의 `Jackson2Http` 와 WebClient 코덱 2곳을 모아 이름을 판과 무관하게 바꿨다): 외부 호출의 JSON 변환기. 1b-1 의 골든 테스트가 보지 않던 곳이다. 재 보니 1.x 의 외부 호출은 Spring 기본 변환기라 **요청 본문의 시각을 ISO 문자열이 아니라 숫자로 쓴다**(`Instant` → `1796450400.123456789`, `LocalDateTime` → `[2026,12,5,15,0]`) — 앱의 매퍼(ISO)와 다르다. 속성 순서(선언 순서)·null·읽기(느슨)는 같다. Jackson 3 의 기본 변환기로 넘어가면 시각 표기와 속성 순서가 함께 바뀐다. 전환 때 이 클래스의 안쪽만 바꾸고 `HttpClientJsonContractTest` 를 그대로 통과시킨다.
+- **가드** `JsonUsageGuardTest`: 제품 코드(모든 `src/main/java`)가 매퍼를 직접 만들거나 트리 접근자를 직접 부르면 실패한다.
+- **남긴 것**: JSON null 이 `"null"` 문자열이 되는 Jackson 2 의 동작도 그대로 옮겼다 — 호출부가 바라는 바가 아닐 수 있다. 전환과 섞지 않고 따로 본다.

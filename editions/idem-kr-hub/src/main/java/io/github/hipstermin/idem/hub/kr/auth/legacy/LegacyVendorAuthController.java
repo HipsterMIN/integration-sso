@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.hub.kr.auth.legacy;
 
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.common.spi.identity.IdentityProviderRegistry;
 import io.github.hipstermin.idem.common.spi.identity.IdentityVerificationException;
 import io.github.hipstermin.idem.common.spi.identity.IdentityVerificationProvider;
@@ -149,7 +150,7 @@ public class LegacyVendorAuthController {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("fn", request.getFn());
         params.put("status", request.getStatus());
-        params.put("res", request.getRes() == null ? null : new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(request.getRes()).toString());
+        params.put("res", request.getRes() == null ? null : JsonMappers.plain().valueToTree(request.getRes()).toString());
         VerifiedIdentity identity;
         try {
             identity = provider.get().complete(new VerificationCallback(OACX_EASYSIGN, request.getFn(), cid, params));

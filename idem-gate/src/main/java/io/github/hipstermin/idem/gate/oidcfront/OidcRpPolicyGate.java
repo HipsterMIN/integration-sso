@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.gate.oidcfront;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.gate.keycloak.KeycloakJwksVerifier;
 import io.github.hipstermin.idem.gate.keycloak.KeycloakProperties;
 import io.github.hipstermin.idem.gate.keycloak.dto.KeycloakIdTokenClaims;
@@ -75,7 +76,7 @@ public class OidcRpPolicyGate {
         AccessDecision decision = hubAccessClient.evaluate(clientId, claims.getSubject(), claims.getIdentityProvider(),
                 claims.getAcr(), claims.getSessionId(), correlationId);
         if (decision.allowed()) {
-            long ttl = Math.min(props.getDecisionCacheTtlSeconds(), token.path("expires_in").asLong(props.getDecisionCacheTtlSeconds()));
+            long ttl = Math.min(props.getDecisionCacheTtlSeconds(), JsonNodes.asLong(token.path("expires_in"), props.getDecisionCacheTtlSeconds()));
             cache.put(clientId, claims.getSubject(), decision, ttl);
         } else {
             cache.evict(clientId, claims.getSubject());
@@ -87,7 +88,7 @@ public class OidcRpPolicyGate {
     public void revokeIssuedTokens(String tokenJson, String clientId, String clientAuthHeader, String clientSecret) {
         try {
             JsonNode token = objectMapper.readTree(tokenJson);
-            String refresh = token.path("refresh_token").asText(null);
+            String refresh = JsonNodes.asText(token.path("refresh_token"), null);
             if (refresh == null) return;
             MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
             form.add("refresh_token", refresh);
@@ -109,15 +110,15 @@ public class OidcRpPolicyGate {
      */
     public Optional<String> enrichUserInfo(String bearerJwt, String userInfoJson, String correlationId) {
         JsonNode payload = unverifiedPayload(bearerJwt);
-        String clientId = payload != null ? payload.path("azp").asText(null) : null;
-        String sub = payload != null ? payload.path("sub").asText(null) : null;
+        String clientId = payload != null ? JsonNodes.asText(payload.path("azp"), null) : null;
+        String sub = payload != null ? JsonNodes.asText(payload.path("sub"), null) : null;
         if (clientId == null || sub == null) {
             log.warn("[OIDC-FRONT] userinfo: access_token 에 azp/sub 없음 — 보강 없이 거부 cid={}", correlationId);
             return Optional.empty();
         }
         AccessDecision decision = cache.get(clientId, sub).orElseGet(() -> {
-            AccessDecision fresh = hubAccessClient.evaluate(clientId, sub, payload.path("identity_provider").asText(null),
-                    payload.path("acr").asText(null), payload.path("sid").asText(null), correlationId);
+            AccessDecision fresh = hubAccessClient.evaluate(clientId, sub, JsonNodes.asText(payload.path("identity_provider"), null),
+                    JsonNodes.asText(payload.path("acr"), null), JsonNodes.asText(payload.path("sid"), null), correlationId);
             if (fresh.allowed()) cache.put(clientId, sub, fresh, props.getDecisionCacheTtlSeconds());
             return fresh;
         });
@@ -158,7 +159,7 @@ public class OidcRpPolicyGate {
 
     private static String firstText(JsonNode n, String... fields) {
         for (String f : fields) {
-            String v = n.path(f).asText(null);
+            String v = JsonNodes.asText(n.path(f), null);
             if (v != null && !v.isBlank()) return v;
         }
         return null;

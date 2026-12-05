@@ -12,8 +12,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.mock.http.MockHttpInputMessage;
+import org.springframework.mock.http.MockHttpOutputMessage;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.RestTemplate;
 
 /**
  * 기관 샘플 앱의 직렬화 계약 — 제품 코드가 만드는 그대로의 매퍼·역직렬화기로 탐침을 돌린다.
@@ -30,6 +35,30 @@ class TenantSampleJsonContractTest {
     void webMapper() {
         assertThat(JsonContractProbe.writes(web::writeValueAsString)).containsExactlyEntriesOf(JsonContractExpectations.WRITE_ISO);
         assertThat(JsonContractProbe.reads((json, type) -> web.readValue(json, type))).containsExactlyEntriesOf(JsonContractExpectations.READ_LENIENT);
+    }
+
+    @Test
+    @DisplayName("hub 검증 호출용 RestTemplate — JSON 변환기는 하나뿐이고 앱의 매퍼를 쓴다(쓰기 ISO · 읽기 느슨)")
+    @SuppressWarnings("unchecked")
+    void idoRestTemplate() {
+        // 이 RestTemplate 만 외부 호출 공통 변환기(HttpClientJson — 시각을 숫자로)가 아니라 앱의 매퍼를 쓴다: 시각이 ISO 문자열로 나간다
+        AgencyWebConfig config = new AgencyWebConfig(null);
+        ReflectionTestUtils.setField(config, "connectTimeoutMs", 3000);   // @Value 기본값과 같다
+        ReflectionTestUtils.setField(config, "readTimeoutMs", 5000);
+        RestTemplate rt = config.idoRestTemplate(web);
+        var jsonConverters = rt.getMessageConverters().stream()
+                .filter(c -> c.canWrite(JsonContractProbe.Wide.class, MediaType.APPLICATION_JSON)).toList();
+        assertThat(jsonConverters).hasSize(1);
+        HttpMessageConverter<Object> json = (HttpMessageConverter<Object>) jsonConverters.get(0);
+
+        assertThat(JsonContractProbe.writes(value -> {
+            MockHttpOutputMessage out = new MockHttpOutputMessage();
+            json.write(value, MediaType.APPLICATION_JSON, out);
+            return out.getBodyAsString(StandardCharsets.UTF_8);
+        })).containsExactlyEntriesOf(JsonContractExpectations.WRITE_ISO_UTF8_BYTES);
+        assertThat(JsonContractProbe.reads((body, type) ->
+                json.read(type, new MockHttpInputMessage(body.getBytes(StandardCharsets.UTF_8)))))
+                .containsExactlyEntriesOf(JsonContractExpectations.READ_LENIENT);
     }
 
     @Test

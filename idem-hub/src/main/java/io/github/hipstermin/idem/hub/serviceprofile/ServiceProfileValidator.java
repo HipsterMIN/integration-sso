@@ -9,6 +9,7 @@ import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.identity.AttributeCatalog;
 import io.github.hipstermin.idem.common.identity.SubjectScheme;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -72,7 +73,7 @@ public class ServiceProfileValidator {
         JsonNode attrs = identity.get("attributes");
         if (attrs != null && attrs.isArray()) {
             for (JsonNode item : attrs) {
-                String name = item.isTextual() ? item.asText() : item.path("name").asText(null);
+                String name = JsonNodes.isTextual(item) ? JsonNodes.asText(item) : JsonNodes.asText(item.path("name"), null);
                 if (name == null) continue;
                 declared.add(name);
                 Optional<String> canonical = AttributeCatalog.canonicalName(name);
@@ -87,7 +88,7 @@ public class ServiceProfileValidator {
         if (mapping != null && mapping.isObject()) {
             Set<String> declaredCanonical = new HashSet<>();
             for (String d : declared) AttributeCatalog.canonicalName(d).ifPresent(declaredCanonical::add);
-            mapping.fieldNames().forEachRemaining(key -> {
+            JsonNodes.fieldNames(mapping).forEachRemaining(key -> {
                 Optional<String> canonical = AttributeCatalog.canonicalName(key);
                 if (canonical.isEmpty() || !declaredCanonical.contains(canonical.get())) {
                     out.add("identity.attributeMapping: '" + key + "' 은(는) identity.attributes 에 선언되지 않은 속성입니다");
@@ -95,10 +96,10 @@ public class ServiceProfileValidator {
             });
         }
         JsonNode scheme = identity.get("subjectScheme");
-        if (scheme != null && scheme.isTextual()) {
-            Optional<SubjectScheme> parsed = SubjectScheme.parse(scheme.asText());
+        if (scheme != null && JsonNodes.isTextual(scheme)) {
+            Optional<SubjectScheme> parsed = SubjectScheme.parse(JsonNodes.asText(scheme));
             if (parsed.isEmpty() || !parsed.get().isTenantSelectable()) {
-                out.add("identity.subjectScheme: '" + scheme.asText() + "' 은(는) 기관향 식별자로 선택할 수 없습니다");
+                out.add("identity.subjectScheme: '" + JsonNodes.asText(scheme) + "' 은(는) 기관향 식별자로 선택할 수 없습니다");
             }
         }
         return out;
@@ -118,8 +119,8 @@ public class ServiceProfileValidator {
     static List<String> scimViolations(JsonNode protocol) {
         List<String> out = new ArrayList<>();
         JsonNode scim = protocol != null ? protocol.get("scim") : null;
-        if (scim == null || scim.isNull() || !scim.path("enabled").asBoolean(false)) return out;
-        String base = scim.path("baseUrl").asText(null);
+        if (scim == null || scim.isNull() || !JsonNodes.asBoolean(scim.path("enabled"), false)) return out;
+        String base = JsonNodes.asText(scim.path("baseUrl"), null);
         if (base == null || base.isBlank()) return out;   // 스키마(then.required)가 잡는다
         java.net.URI uri;
         try {
@@ -150,17 +151,17 @@ public class ServiceProfileValidator {
         List<String> out = new ArrayList<>();
         if (protocol == null || protocol.isNull()) return out;
         JsonNode oidc = protocol.get("oidc");
-        boolean isOidcRp = "OIDC_RP".equals(protocol.path("type").asText(null));
+        boolean isOidcRp = "OIDC_RP".equals(JsonNodes.asText(protocol.path("type"), null));
         if (oidc == null || oidc.isNull()) return out;
         if (!isOidcRp) {
-            out.add("protocol.oidc: 연동 유형이 OIDC_RP 일 때만 지정할 수 있습니다 (현재 " + protocol.path("type").asText("") + ")");
+            out.add("protocol.oidc: 연동 유형이 OIDC_RP 일 때만 지정할 수 있습니다 (현재 " + JsonNodes.asText(protocol.path("type"), "") + ")");
             return out;
         }
         for (String field : List.of("redirectUris", "postLogoutRedirectUris")) {
             JsonNode uris = oidc.get(field);
             if (uris == null || !uris.isArray()) continue;
             for (JsonNode u : uris) {
-                String v = u.asText("");
+                String v = JsonNodes.asText(u, "");
                 if (v.contains("*") || v.contains("#") || !(v.startsWith("https://") || v.startsWith("http://"))) {
                     out.add("protocol.oidc." + field + ": '" + v + "' — 절대 http(s) URL 이어야 하며 와일드카드·fragment 는 허용하지 않습니다");
                 }
@@ -170,7 +171,7 @@ public class ServiceProfileValidator {
         // 같은 URL 규칙 + 내부·루프백·사설 호스트 거부. 스킴은 http(s) 를 허용하되 운영 문서는 https 를 권한다(Keycloak 이 검증한다).
         JsonNode bc = oidc.get("backchannelLogoutUri");
         if (bc != null && !bc.isNull()) {
-            String v = bc.asText("");
+            String v = JsonNodes.asText(bc, "");
             if (v.contains("*") || v.contains("#") || !(v.startsWith("https://") || v.startsWith("http://"))) {
                 out.add("protocol.oidc.backchannelLogoutUri: '" + v + "' — 절대 http(s) URL 이어야 하며 와일드카드·fragment 는 허용하지 않습니다");
             } else {

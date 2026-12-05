@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.gate.infrastructure.AuthResultRepository;
 import io.github.hipstermin.idem.gate.infrastructure.LockRepository;
 import io.github.hipstermin.idem.gate.keycloak.dto.KeycloakIdTokenClaims;
@@ -53,7 +54,7 @@ class KeycloakCallbackServicePkceIssuerTest {
     @Mock RestTemplate rest;
     @Mock AuthMetrics metrics;
 
-    final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    final ObjectMapper mapper = JsonMappers.lenient();
     KeycloakProperties props = new KeycloakProperties();
     KeycloakCallbackService sut;
     static final String VERIFIER = "x".repeat(64);

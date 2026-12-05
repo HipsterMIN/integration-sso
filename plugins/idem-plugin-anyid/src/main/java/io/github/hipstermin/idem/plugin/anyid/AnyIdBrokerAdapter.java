@@ -4,7 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.common.spi.broker.DirectBrokerAdapter;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -103,7 +104,7 @@ public class AnyIdBrokerAdapter implements DirectBrokerAdapter {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(http.getConnectTimeoutMs());
         factory.setReadTimeout(http.getReadTimeoutMs());
-        return Jackson2Http.pin(new RestTemplate(factory));
+        return HttpClientJson.pin(new RestTemplate(factory));
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -172,8 +173,8 @@ public class AnyIdBrokerAdapter implements DirectBrokerAdapter {
             JsonNode root = objectMapper.readTree(resp.getBody());
             assertAnyIdSuccess(root, "init", correlationId);
 
-            String txId       = root.path("txId").asText();
-            String redirectUrl = root.path("redirectUrl").asText();
+            String txId       = JsonNodes.asText(root.path("txId"));
+            String redirectUrl = JsonNodes.asText(root.path("redirectUrl"));
 
             if (txId.isBlank() || redirectUrl.isBlank()) {
                 // D2 fail-secure: 서버 측 트랜잭션 없이 "인증 화면" 을 보여 주던 로컬 팝업 폴백 제거 — 거부(502)
@@ -430,12 +431,12 @@ public class AnyIdBrokerAdapter implements DirectBrokerAdapter {
 
     /** Any-ID verify 응답에서 AuthResult 추출 */
     private AnyIdAuthResult extractAuthResult(JsonNode root, String provider, String correlationId) {
-        String resultCode  = root.path("result_code").asText("0000");
-        String identifier  = root.path("identifier").asText();   // CI 값
-        String dn          = root.path("dn").asText();            // DN (이름)
-        String authLevel   = root.path("auth_level").asText("L1");
-        String txId        = root.path("txId").asText();
-        String providerId  = root.path("provider_id").asText();   // 소셜 사용자 ID (민간ID)
+        String resultCode  = JsonNodes.asText(root.path("result_code"), "0000");
+        String identifier  = JsonNodes.asText(root.path("identifier"));   // CI 값
+        String dn          = JsonNodes.asText(root.path("dn"));            // DN (이름)
+        String authLevel   = JsonNodes.asText(root.path("auth_level"), "L1");
+        String txId        = JsonNodes.asText(root.path("txId"));
+        String providerId  = JsonNodes.asText(root.path("provider_id"));   // 소셜 사용자 ID (민간ID)
 
         log.info("[AnyId-Broker] 인증 결과 추출: provider={} authLevel={} correlationId={}",
                 provider, authLevel, correlationId);
@@ -455,9 +456,9 @@ public class AnyIdBrokerAdapter implements DirectBrokerAdapter {
 
     /** Any-ID API 응답 성공 검증 (result_code=0000) */
     private void assertAnyIdSuccess(JsonNode root, String operation, String correlationId) {
-        String resultCode = root.path("result_code").asText("9999");
+        String resultCode = JsonNodes.asText(root.path("result_code"), "9999");
         if (!"0000".equals(resultCode)) {
-            String resultMsg = root.path("result_msg").asText("unknown");
+            String resultMsg = JsonNodes.asText(root.path("result_msg"), "unknown");
             log.error("[AnyId-Broker] {} API 오류: result_code={} result_msg={} correlationId={}",
                     operation, resultCode, resultMsg, correlationId);
             throw new PlatformException(PlatformErrorCode.IDP_RESPONSE_INVALID, correlationId,

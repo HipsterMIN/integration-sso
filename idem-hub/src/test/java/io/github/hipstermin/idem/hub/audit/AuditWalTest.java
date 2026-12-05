@@ -3,7 +3,7 @@ package io.github.hipstermin.idem.hub.audit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,7 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** 1.1: 감사 WAL — append·회전·읽기·부분 재기록. */
 class AuditWalTest {
 
-    private static final ObjectMapper OM = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final ObjectMapper OM = JsonMappers.lenient();
 
     private static AuditLogPublisher.AuditEntry entry(String action) {
         return AuditLogPublisher.AuditEntry.builder()

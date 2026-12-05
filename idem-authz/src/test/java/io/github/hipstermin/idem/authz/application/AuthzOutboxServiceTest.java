@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.authz.infrastructure.AuthzOutboxEntity;
 import io.github.hipstermin.idem.authz.infrastructure.AuthzOutboxRepository;
 import io.github.hipstermin.idem.common.event.AuthorizationEvent;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,8 +20,7 @@ class AuthzOutboxServiceTest {
 
     @Mock AuthzOutboxRepository outboxRepository;
 
-    private final ObjectMapper objectMapper = new ObjectMapper()
-            .findAndRegisterModules(); // JavaTimeModule (Instant 직렬화)
+    private final ObjectMapper objectMapper = JsonMappers.lenient(); // JavaTimeModule (Instant 직렬화)
 
     @Test
     void publishInTx_mapsEventToOutboxRow_withJsonPayload() {

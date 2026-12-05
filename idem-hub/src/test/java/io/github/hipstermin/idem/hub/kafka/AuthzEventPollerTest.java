@@ -8,6 +8,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.AuthorizationEvent;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.hub.infrastructure.AuthzEventRecord;
 import io.github.hipstermin.idem.hub.infrastructure.QAuthzClient;
 import java.time.Instant;
@@ -35,7 +36,7 @@ class AuthzEventPollerTest {
     @Mock IdempotentEventStore idempotent;
     @Mock StringRedisTemplate redis;
     @Mock ValueOperations<String, String> values;
-    final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    final ObjectMapper mapper = JsonMappers.lenient();
     AuthzEventPoller sut;
     final Instant t1 = Instant.parse("2026-09-28T00:00:01Z");
     final Instant t2 = Instant.parse("2026-09-28T00:00:02Z");

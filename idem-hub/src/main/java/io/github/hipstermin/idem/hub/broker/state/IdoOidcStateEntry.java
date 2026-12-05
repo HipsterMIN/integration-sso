@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.broker.state;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -19,7 +20,7 @@ import lombok.Getter;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class IdoOidcStateEntry {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMappers.plain();
 
     /** CSRF 방어용 opaque 랜덤 값 (Keycloak redirect state param) */
     private final String state;

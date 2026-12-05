@@ -5,6 +5,7 @@ import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.UserStatus;
 import io.github.hipstermin.idem.common.error.ErrorResponse;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.hub.infrastructure.ServiceAccess;
 import io.github.hipstermin.idem.hub.policy.PolicyEngine;
 import io.github.hipstermin.idem.hub.policy.rule.PolicyContext;
@@ -78,7 +79,7 @@ public class ServiceProfileAdminController {
         String cid = correlationId != null ? correlationId : UUID.randomUUID().toString();
         // S7 테넌트 범위: 기존 Service 는 그 Tenant 여야 하고, 본문의 service.tenant 도 범위 안이어야 한다
         tenantScope.checkService(admin, serviceCode);
-        tenantScope.checkTenant(admin, body != null ? body.path("service").path("tenant").asText(null) : null);
+        tenantScope.checkTenant(admin, body != null ? JsonNodes.asText(body.path("service").path("tenant"), null) : null);
         log.info("[ServiceProfileCtrl] PUT profile: serviceCode={} adminId={} cid={}", serviceCode, admin.username(), cid);
         return ResponseEntity.ok(serviceProfileService.put(serviceCode, body, admin.username(), ChangeReason.decode(changeReason), cid));
     }

@@ -16,6 +16,9 @@ dependencies {
     api("org.springframework.boot:spring-boot-jackson2")
     api("com.fasterxml.jackson.core:jackson-databind")
     api("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
+    // 2.0 PR-2.0-1b: HttpClientJson 이 WebClient 의 JSON 코덱을 고정한다 — 코덱 클래스가 reactor 타입을 쓴다. WebClient 를 쓰는 모듈(KR hub·NICE 플러그인)만 런타임에 갖는다
+    compileOnly("io.projectreactor:reactor-core")
+    testImplementation("io.projectreactor:reactor-core")   // HttpClientJsonContractTest 가 코덱을 직접 돌린다
     api("org.apache.commons:commons-lang3")
 
     // UUID v7 — 시간 정렬 가능 ID (RFC 9562). Java 21 환경에서는 JDK 미지원이므로 라이브러리 사용

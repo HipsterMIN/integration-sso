@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.relay.config;
 
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import java.io.ByteArrayInputStream;
 import java.security.KeyStore;
 import java.util.Base64;
@@ -286,6 +286,6 @@ public class BatchRestTemplateConfig {
         log.debug("[BatchRestTemplate] {} HttpClient 초기화 완료 " +
                   "(maxTotal={} maxPerRoute={})", name, maxConnectionsTotal, maxConnectionsPerRoute);
 
-        return Jackson2Http.pin(new RestTemplate(new HttpComponentsClientHttpRequestFactory(httpClient)));
+        return HttpClientJson.pin(new RestTemplate(new HttpComponentsClientHttpRequestFactory(httpClient)));
     }
 }

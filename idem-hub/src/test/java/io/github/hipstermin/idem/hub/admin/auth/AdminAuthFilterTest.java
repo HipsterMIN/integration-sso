@@ -42,7 +42,7 @@ class AdminAuthFilterTest {
 
     @BeforeEach
     void setUp() {
-        sut = new AdminAuthFilter(authService, new AdminAuthorization(), props, auditor, com.fasterxml.jackson.databind.json.JsonMapper.builder().findAndAddModules().build());
+        sut = new AdminAuthFilter(authService, new AdminAuthorization(), props, auditor, io.github.hipstermin.idem.common.json.JsonMappers.lenient());
         given(authService.resolve("sid-1")).willReturn(Optional.of(session));
         given(authService.resolve("sid-2")).willReturn(Optional.of(auditorSession));
         given(authService.resolve("sid-3")).willReturn(Optional.of(mustChange));

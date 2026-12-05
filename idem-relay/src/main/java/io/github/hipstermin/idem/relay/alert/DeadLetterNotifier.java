@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.relay.alert;
 
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -115,7 +115,7 @@ public class DeadLetterNotifier {
             Map<String, Object> payload = buildSlackPayload(
                     agencyCode, recordId, errorReason, retryCount, timestamp);
 
-            RestTemplate rt = Jackson2Http.pin(new RestTemplate());
+            RestTemplate rt = HttpClientJson.pin(new RestTemplate());
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
 
@@ -197,7 +197,7 @@ public class DeadLetterNotifier {
             Map<String, Object> payload = buildPagerDutyPayload(
                     agencyCode, recordId, errorReason, retryCount, timestamp);
 
-            RestTemplate rt = Jackson2Http.pin(new RestTemplate());
+            RestTemplate rt = HttpClientJson.pin(new RestTemplate());
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
 

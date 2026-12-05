@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.identity.MaskingRule;
 import io.github.hipstermin.idem.common.identity.SubjectScheme;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import java.io.IOException;
 import java.util.List;
@@ -201,12 +202,12 @@ public record ServiceProfile(
             @Override
             public AttributeSelection deserialize(JsonParser p, DeserializationContext ctx) throws IOException {
                 JsonNode n = p.getCodec().readTree(p);
-                if (n.isTextual()) return of(n.asText());
+                if (JsonNodes.isTextual(n)) return of(JsonNodes.asText(n));
                 if (n.isObject()) {
-                    String name = n.hasNonNull("name") ? n.get("name").asText() : null;
-                    Boolean required = n.hasNonNull("required") ? n.get("required").asBoolean() : null;
+                    String name = n.hasNonNull("name") ? JsonNodes.asText(n.get("name")) : null;
+                    Boolean required = n.hasNonNull("required") ? JsonNodes.asBoolean(n.get("required")) : null;
                     MaskingRule masking = n.hasNonNull("masking")
-                            ? MaskingRule.valueOf(n.get("masking").asText().trim().toUpperCase(java.util.Locale.ROOT))
+                            ? MaskingRule.valueOf(JsonNodes.asText(n.get("masking")).trim().toUpperCase(java.util.Locale.ROOT))
                             : null;
                     return new AttributeSelection(name, required, masking);
                 }

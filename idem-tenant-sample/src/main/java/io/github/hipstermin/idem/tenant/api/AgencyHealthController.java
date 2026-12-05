@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.tenant.api;
 
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -147,7 +147,7 @@ public class AgencyHealthController {
         long startMs = System.currentTimeMillis();
 
         try {
-            RestTemplate rt = Jackson2Http.pin(new RestTemplate());
+            RestTemplate rt = HttpClientJson.pin(new RestTemplate());
             var resp = rt.getForEntity(healthUrl, Map.class);
             long elapsed = System.currentTimeMillis() - startMs;
 
@@ -279,7 +279,7 @@ public class AgencyHealthController {
 
     private boolean checkIdoQuick() {
         try {
-            RestTemplate rt = Jackson2Http.pin(new RestTemplate());
+            RestTemplate rt = HttpClientJson.pin(new RestTemplate());
             var resp = rt.getForEntity(idoBaseUrl + "/actuator/health", String.class);
             return resp.getStatusCode().is2xxSuccessful();
         } catch (Exception e) {

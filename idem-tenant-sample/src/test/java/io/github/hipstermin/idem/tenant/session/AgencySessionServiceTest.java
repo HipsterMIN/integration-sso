@@ -5,7 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,8 +36,7 @@ class AgencySessionServiceTest {
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper = JsonMappers.lenient();
         sessionService = new AgencySessionService(jdbcTemplate, objectMapper);
         ReflectionTestUtils.setField(sessionService, "agencyCode", "AGENCY_TEST_001");
         ReflectionTestUtils.setField(sessionService, "idleTimeoutMinutes", 30);

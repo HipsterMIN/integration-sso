@@ -10,7 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -27,7 +27,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 /** 1.1: DB 저장 실패 → WAL 폴백, DB 복구 → 재생기가 재삽입(멱등). */
 class AuditLogPublisherWalTest {
 
-    private static final ObjectMapper OM = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final ObjectMapper OM = JsonMappers.lenient();
 
     @SuppressWarnings("unchecked")
     private AuditLogPublisher publisher(JdbcTemplate jdbc, AuditWal wal, SimpleMeterRegistry reg) {

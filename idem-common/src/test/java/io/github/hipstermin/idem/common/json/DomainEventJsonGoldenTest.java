@@ -2,10 +2,7 @@ package io.github.hipstermin.idem.common.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.HandoffTicket;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
@@ -31,14 +28,9 @@ import org.junit.jupiter.api.Test;
 @DisplayName("도메인 이벤트·Handoff 티켓 JSON — 글자 단위 기대값")
 class DomainEventJsonGoldenTest {
 
-    private final ObjectMapper web = new ObjectMapper()
-            .registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    private final ObjectMapper web = JsonMappers.lenient();
 
-    private final ObjectMapper strict = new ObjectMapper()
-            .registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final ObjectMapper strict = JsonMappers.strict();
 
     static final Instant T = Instant.parse("2026-12-05T06:00:00.120Z");
     static Map<String, Object> samples() {

@@ -8,6 +8,8 @@ import io.github.hipstermin.idem.common.domain.IdOAuthInput;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.event.AuthEvent;
+import io.github.hipstermin.idem.common.json.JsonMappers;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.gate.infrastructure.AuthResultRepository;
 import io.github.hipstermin.idem.gate.infrastructure.LockRepository;
@@ -174,15 +176,15 @@ public class AuthServiceImpl implements AuthService {
             byte[] payloadBytes = Base64.getUrlDecoder().decode(
                     parts[1].replace("-", "+").replace("_", "/")
                             + "=".repeat((4 - parts[1].length() % 4) % 4));
-            ObjectMapper mapper = new ObjectMapper();
+            ObjectMapper mapper = JsonMappers.plain();
             JsonNode claims = mapper.readTree(payloadBytes);
             JsonNode subNode = claims.get("sub");
-            if (subNode == null || subNode.isNull() || subNode.asText().isBlank()) {
+            if (subNode == null || subNode.isNull() || JsonNodes.asText(subNode).isBlank()) {
                 throw new PlatformException(
                         PlatformErrorCode.IDP_RESPONSE_INVALID, correlationId,
                         "idToken sub claim is missing");
             }
-            return subNode.asText();
+            return JsonNodes.asText(subNode);
         } catch (PlatformException e) {
             throw e;
         } catch (Exception e) {

@@ -1,7 +1,7 @@
 package io.github.hipstermin.idem.hub.login;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,9 +24,7 @@ public class HandoffLoginRequestStore {
     static final String KEY_PREFIX = "idem:handoff:login:";
     static final Duration TTL = Duration.ofMinutes(10);
 
-    private static final ObjectMapper OM = new ObjectMapper().registerModule(new JavaTimeModule())
-            .configure(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false)
-            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper OM = JsonMappers.lenient();
 
     private final StringRedisTemplate redis;
 

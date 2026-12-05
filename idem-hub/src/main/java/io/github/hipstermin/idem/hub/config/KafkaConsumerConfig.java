@@ -1,12 +1,10 @@
 package io.github.hipstermin.idem.hub.config;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.hipstermin.idem.common.event.AuthEvent;
 import io.github.hipstermin.idem.common.event.SessionAdvisoryEvent;
 import io.github.hipstermin.idem.common.event.UserEvent;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -281,9 +279,7 @@ public class KafkaConsumerConfig {
         props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
         props.put(JsonSerializer.ADD_TYPE_INFO_HEADERS, false);
 
-        ObjectMapper om = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        ObjectMapper om = JsonMappers.strict();
 
         DefaultKafkaProducerFactory<String, Object> factory =
                 new DefaultKafkaProducerFactory<>(props,
@@ -411,9 +407,7 @@ public class KafkaConsumerConfig {
     }
 
     private <T> ErrorHandlingDeserializer<T> errorHandlingDeserializer(Class<T> targetType) {
-        ObjectMapper om = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        ObjectMapper om = JsonMappers.lenient();
         JsonDeserializer<T> delegate = new JsonDeserializer<>(targetType, om);
         delegate.addTrustedPackages("io.github.hipstermin.idem.*");
         delegate.setUseTypeMapperForKey(false);

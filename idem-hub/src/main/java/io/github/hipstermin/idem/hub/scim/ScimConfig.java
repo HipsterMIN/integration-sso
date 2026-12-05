@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.hub.scim;
 
-import io.github.hipstermin.idem.common.http.Jackson2Http;
+import io.github.hipstermin.idem.common.http.HttpClientJson;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +25,6 @@ public class ScimConfig {
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
         factory.setReadTimeout(Duration.ofMillis(readMs));
-        return Jackson2Http.pin(new RestTemplate(factory));
+        return HttpClientJson.pin(new RestTemplate(factory));
     }
 }

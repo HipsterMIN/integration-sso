@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.hub.admin.audit.AuditQueryService;
 import io.github.hipstermin.idem.hub.admin.auth.AdminPrincipal;
 import io.github.hipstermin.idem.hub.admin.auth.AdminTenantScope;
@@ -116,9 +117,9 @@ public class AiAssistantService {
         if (req.serviceCode() != null && !req.serviceCode().isBlank()) service.put("code", req.serviceCode());
         if (!admin.isGlobal()) service.put("tenant", admin.tenantCode());
         List<String> violations = validator.violations(d);
-        audit(ACTION_DRAFT, admin, cid, service.path("code").asText(null), Map.of(
+        audit(ACTION_DRAFT, admin, cid, JsonNodes.asText(service.path("code"), null), Map.of(
                 "model", props.getModel(), "promptChars", req.prompt().length(), "draftChars", json.length(), "violations", violations.size()));
-        log.info("[AI] 프로파일 초안: admin={} service={} violations={} cid={}", admin.username(), service.path("code").asText(null), violations.size(), cid);
+        log.info("[AI] 프로파일 초안: admin={} service={} violations={} cid={}", admin.username(), JsonNodes.asText(service.path("code"), null), violations.size(), cid);
         return new Draft(d, violations, props.getModel(),
                 violations.isEmpty() ? "스키마 검증 통과 — 저장은 관리자가 검토한 뒤 PUT 한다" : "스키마 위반 " + violations.size() + "건 — 고치기 전에는 저장되지 않는다");
     }

@@ -7,8 +7,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.HandoffEvent;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,8 +29,7 @@ class HandoffEventPublisherTest {
             "ticket-1", "AGENCY001", "ar-1", "ISSUED", null);
 
     private HandoffEventPublisher sut(boolean kafkaEnabled) {
-        HandoffEventPublisher p = new HandoffEventPublisher(kafkaTemplate, jdbcTemplate, new ObjectMapper()
-                .findAndRegisterModules());
+        HandoffEventPublisher p = new HandoffEventPublisher(kafkaTemplate, jdbcTemplate, JsonMappers.lenient());
         ReflectionTestUtils.setField(p, "kafkaEnabled", kafkaEnabled);
         ReflectionTestUtils.setField(p, "handoffTopic", "idem.hub.handoff.events");
         return p;

@@ -7,7 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -42,7 +42,7 @@ class AdminSessionStoreTest {
                 .when(values).set(anyString(), anyString(), any(Duration.class));
         given(values.getAndDelete(anyString())).willAnswer(inv -> kv.remove(inv.getArgument(0, String.class)));
         given(redis.delete(anyString())).willAnswer(inv -> kv.remove(inv.getArgument(0, String.class)) != null);
-        sut = new AdminSessionStore(redis, new ObjectMapper().findAndRegisterModules(), props);
+        sut = new AdminSessionStore(redis, JsonMappers.lenient(), props);
     }
 
     private AdminUserEntity user() {

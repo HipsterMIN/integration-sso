@@ -6,9 +6,9 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.hub.gateway.dto.InboundGatewayEvent;
 import io.github.hipstermin.idem.hub.gateway.dto.OutboundNotifyRequest;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyEndpointRecord;
@@ -55,7 +55,7 @@ class AgencyGatewayServiceTest {
 
     private AgencyGatewayServiceImpl sut;
     private final ObjectMapper objectMapper =
-            new ObjectMapper().registerModule(new JavaTimeModule());
+            JsonMappers.lenient();
 
     private static final String AGENCY_CODE      = "AGENCY_TEST_001";
     private static final String IDEMPOTENCY_KEY  = UUID.randomUUID().toString();
