@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties(prefix = "idem.gate.issuer")
 public record IssuerProperties(@DefaultValue("false") boolean enabled, String issuer, @DefaultValue Keys keys,
-                               @DefaultValue Authorizations authorizations) {
+                               @DefaultValue Authorizations authorizations, @DefaultValue Hub hub) {
 
     /**
      * 서명 키의 회전.
@@ -32,5 +32,14 @@ public record IssuerProperties(@DefaultValue("false") boolean enabled, String is
      * @param cleanupInterval 만료된 인가 상태를 지우는 주기
      */
     public record Authorizations(@DefaultValue("5m") Duration cleanupInterval) {
+    }
+
+    /**
+     * hub 연결.
+     *
+     * @param clientCacheTtl client(서비스 프로파일)를 기억해 두는 시간. 0 이면 요청마다 묻는다. 길게 두지 않는다 —
+     *                       secret 을 회전한 뒤 이 시간만큼은 옛 해시로 대조한다
+     */
+    public record Hub(@DefaultValue("5s") Duration clientCacheTtl) {
     }
 }

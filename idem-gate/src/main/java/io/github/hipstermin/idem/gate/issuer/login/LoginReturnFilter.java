@@ -9,6 +9,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -27,6 +29,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public class LoginReturnFilter extends OncePerRequestFilter {
 
+    private static final Logger log = LoggerFactory.getLogger(LoginReturnFilter.class);
+
+    /** 저장소에 닿지 않아 로그인 결과를 읽지 못한 요청에 붙인다 — {@link HubLoginEntryPoint} 가 hub 에 묻지 않고 바로 돌려보낸다. */
+    static final String STORE_UNAVAILABLE = LoginReturnFilter.class.getName() + ".storeUnavailable";
+
     private final RequestMatcher authorizationEndpoint;
     private final LoginTxStore txs;
     private final LoginTxCookies cookies;
@@ -44,7 +51,7 @@ public class LoginReturnFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (authorizationEndpoint.matches(request)) {
-            completedLogin(request, response).ifPresent(outcome -> {
+            finished(request, response).ifPresent(outcome -> {
                 if (outcome.succeeded()) {
                     SecurityContext context = contexts.createEmptyContext();
                     context.setAuthentication(new IdemUserAuthentication(outcome.login()));
@@ -55,6 +62,20 @@ public class LoginReturnFilter extends OncePerRequestFilter {
             });
         }
         chain.doFilter(request, response);
+    }
+
+    /**
+     * 저장소에 닿지 않으면 로그인 결과가 없는 것으로 지난다 — 인증되지 않은 요청이 되고, 요청이 맞는지 프레임워크가 본 다음
+     * {@link HubLoginEntryPoint} 가 {@code temporarily_unavailable} 로 RP 에 돌려보낸다. 결과는 저장소에 남아 있다.
+     */
+    private Optional<LoginOutcome> finished(HttpServletRequest request, HttpServletResponse response) {
+        try {
+            return completedLogin(request, response);
+        } catch (LoginStoreUnavailableException e) {
+            log.warn("로그인 왕복의 저장소에 닿지 않아 로그인 결과를 읽지 못했다: {}", e.getMessage());
+            request.setAttribute(STORE_UNAVAILABLE, Boolean.TRUE);
+            return Optional.empty();
+        }
     }
 
     private Optional<LoginOutcome> completedLogin(HttpServletRequest request, HttpServletResponse response) {

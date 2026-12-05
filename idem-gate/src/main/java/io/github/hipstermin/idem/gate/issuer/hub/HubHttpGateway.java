@@ -1,0 +1,238 @@
+package io.github.hipstermin.idem.gate.issuer.hub;
+
+import io.github.hipstermin.idem.common.crypto.CryptoProvider;
+import io.github.hipstermin.idem.common.json.JsonNodes;
+import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestOperations;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 발급 엔진이 hub 에 묻는 것의 실제 구현 — 내부 서명을 단 내부 API 호출({@code docs/oidc-issuer-design.md} §4, 2.0 PR-2.0-2d-3).
+ *
+ * <p><b>닫힌 쪽으로 실패한다.</b> hub 에 닿지 않거나, 서명이 거절되거나, 알 수 없는 답이 오면 {@link HubUnavailableException} 이다 —
+ * "그런 client 는 없다" · "로그인이 끝났다" 로 읽지 않는다. hub 가 그렇게 말한 것만 그렇게 읽는다(client 없음 = 404, 코드 모름 = 404,
+ * 재판정 거부 = {@code allowed=false} 이고 {@code temporary} 가 아님).
+ *
+ * <p>client 는 짧게 기억한다({@code idem.gate.issuer.hub.client-cache-ttl}, 기본 5초). 인가 요청과 토큰 요청은 client 를 여러 번 묻는다.
+ * 길게 두지 않는 이유: secret 을 회전한 직후 RP 가 새 secret 을 쓰면, 옛 해시를 기억하는 동안은 거절된다.
+ */
+public class HubHttpGateway implements HubGateway {
+
+    private static final Logger log = LoggerFactory.getLogger(HubHttpGateway.class);
+    /** 서비스 코드의 꼴(프로파일 스키마) — 밖의 값은 hub 에 묻지 않는다. 주소의 경로에 들어가는 값이다 */
+    private static final Pattern CLIENT_ID = Pattern.compile("^[A-Za-z0-9_\\-]{2,50}$");
+    private static final int CACHE_MAX = 1_000;
+
+    private final RestOperations http;
+    private final ObjectMapper json;
+    private final CryptoProvider crypto;
+    private final Clock clock;
+    private final String baseUrl;
+    private final byte[] secret;
+    private final Duration clientCacheTtl;
+    private final Map<String, CachedClient> clients = new ConcurrentHashMap<>();
+
+    private record CachedClient(Optional<OidcClient> client, Instant until) {
+    }
+
+    public HubHttpGateway(RestOperations http, ObjectMapper json, CryptoProvider crypto, Clock clock, String baseUrl, String internalSigSecret,
+                          Duration clientCacheTtl) {
+        if (internalSigSecret == null || internalSigSecret.isBlank()) {
+            throw new IllegalStateException("발급 엔진을 켰는데 hub 와 나누는 내부 서명 비밀(idem.gate.hub.internal-sig-secret — "
+                    + "환경변수 IDEM_HUB_INTERNAL_SIG_SECRET)이 비어 있다. hub 가 모든 요청을 거절한다");
+        }
+        this.http = http;
+        this.json = json;
+        this.crypto = crypto;
+        this.clock = clock;
+        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        this.secret = internalSigSecret.getBytes(StandardCharsets.UTF_8);
+        this.clientCacheTtl = clientCacheTtl == null || clientCacheTtl.isNegative() ? Duration.ZERO : clientCacheTtl;
+    }
+
+    // ── client ──────────────────────────────────────────────────────────────────
+
+    @Override
+    public Optional<OidcClient> findClient(String clientId) {
+        if (clientId == null || !CLIENT_ID.matcher(clientId).matches()) return Optional.empty();
+        Instant now = clock.instant();
+        CachedClient cached = clients.get(clientId);
+        if (cached != null && now.isBefore(cached.until())) return cached.client();
+
+        Optional<OidcClient> found = fetchClient(clientId);
+        if (!clientCacheTtl.isZero()) {
+            if (clients.size() >= CACHE_MAX) {
+                clients.values().removeIf(c -> !now.isBefore(c.until()));
+                if (clients.size() >= CACHE_MAX) clients.clear();       // 없는 client_id 를 쏟아 붓는 요청이 기억을 채우지 못한다
+            }
+            clients.put(clientId, new CachedClient(found, now.plus(clientCacheTtl)));
+        }
+        return found;
+    }
+
+    private Optional<OidcClient> fetchClient(String clientId) {
+        Answer answer = call(HttpMethod.GET, "/api/internal/v1/oidc/clients/" + clientId, null);
+        if (answer.status() == 404) return Optional.empty();
+        JsonNode body = answer.okBody("client 조회");
+        if (!clientId.equals(text(body, "clientId"))) {
+            throw new HubUnavailableException("client 조회: 물은 것과 다른 client 가 왔다");
+        }
+        JsonNode active = body.path("active");
+        return Optional.of(new OidcClient(clientId, active.isBoolean() && active.booleanValue(), texts(body.path("secretHashes")),
+                new LinkedHashSet<>(texts(body.path("redirectUris"))), text(body, "clientAuthMethod")));
+    }
+
+    // ── 로그인 ──────────────────────────────────────────────────────────────────
+
+    @Override
+    public String startLogin(LoginStart start) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("tx", start.tx());
+        request.put("clientId", start.clientId());
+        request.put("prompt", new ArrayList<>(start.prompt()));
+        if (start.maxAge() != null) request.put("maxAge", start.maxAge());
+        request.put("acrValues", start.acrValues());
+        JsonNode body = call(HttpMethod.POST, "/api/internal/v1/oidc/login-requests", request).okBody("로그인 요청 등록");
+        String loginUrl = text(body, "loginUrl");
+        if (loginUrl == null || !(loginUrl.startsWith("https://") || loginUrl.startsWith("http://"))) {
+            throw new HubUnavailableException("로그인 요청 등록: 로그인 프런트의 주소가 오지 않았다");
+        }
+        return loginUrl;
+    }
+
+    @Override
+    public LoginOutcome consumeLogin(String tx, String code) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("tx", tx);
+        request.put("code", code);
+        Answer answer = call(HttpMethod.POST, "/api/internal/v1/oidc/login-results", request);
+        if (answer.status() == 404) throw new UnknownLoginCodeException("hub 가 모르는 코드다(없거나 이미 썼거나 다른 왕복의 것)");
+        JsonNode body = answer.okBody("로그인 결과 수령");
+        JsonNode login = body.path("login");
+        String error = text(body, "error");
+        if (login.isObject() == (error != null)) {
+            throw new HubUnavailableException("로그인 결과 수령: 로그인 사실과 오류 가운데 하나만 와야 한다");
+        }
+        if (error != null) return LoginOutcome.error(error, text(body, "errorDescription"));
+        try {
+            return LoginOutcome.success(new UserLogin(text(login, "userId"), text(login, "subject"),
+                    text(login, "serviceCode"), text(login, "authLevel"), text(login, "providerCode"),
+                    Instant.parse(String.valueOf(text(login, "authTime"))), text(login, "sid")));
+        } catch (RuntimeException e) {       // 빠진 항목 · 읽을 수 없는 시각 — 반쪽짜리 로그인 사실로 토큰을 만들지 않는다
+            throw new HubUnavailableException("로그인 결과 수령: 로그인 사실이 온전하지 않다 (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    // ── 재판정 ──────────────────────────────────────────────────────────────────
+
+    @Override
+    public AccessCheck checkAccess(String clientId, UserLogin login, boolean touch) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("clientId", clientId);
+        request.put("userId", login.userId());
+        request.put("sid", login.sid());
+        request.put("touch", touch);
+        JsonNode body = call(HttpMethod.POST, "/api/internal/v1/oidc/access", request).okBody("재판정");
+        if (!body.path("allowed").isBoolean()) throw new HubUnavailableException("재판정: 답을 읽을 수 없다");
+        if (body.path("allowed").booleanValue()) {
+            Map<String, Object> claims = new LinkedHashMap<>();
+            JsonNode node = body.path("claims");
+            if (node.isObject()) {
+                for (String name : node.propertyNames()) claims.put(name, json.convertValue(node.get(name), Object.class));
+            }
+            return AccessCheck.allowed(claims);
+        }
+        String denyCode = text(body, "denyCode");
+        if (JsonNodes.asBoolean(body.path("temporary"), false)) {
+            // 의존 시스템 장애 같은 "다시 해 보면 될 수 있는" 거부 — 로그인이 끝났다고 답하면 RP 가 세션을 버린다
+            throw new HubUnavailableException("재판정: hub 가 지금은 판정하지 못한다 (" + denyCode + ")");
+        }
+        return AccessCheck.denied(denyCode);
+    }
+
+    // ── 호출 ────────────────────────────────────────────────────────────────────
+
+    /** hub 의 답 — 상태와 본문. 2xx · 404 만 여기까지 온다(그 밖은 {@link HubUnavailableException}). */
+    private record Answer(int status, JsonNode body) {
+        JsonNode okBody(String what) {
+            if (status != 200 || body == null || !body.isObject()) throw new HubUnavailableException(what + ": hub 의 답이 이상하다 (" + status + ")");
+            return body;
+        }
+    }
+
+    private Answer call(HttpMethod method, String path, Map<String, Object> request) {
+        // hub 는 규격 밖의 상관관계 ID(36자 초과 등)를 새 값으로 바꾼다 — 서명이 그 값 위에 있으므로 규격 안의 값(UUID)을 쓴다
+        String cid = UUID.randomUUID().toString();
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Correlation-Id", cid);
+        headers.set("X-Internal-Caller", "idem-gate");
+        headers.set("X-Internal-Sig", crypto.hmacSha256Hex(secret, cid + ":" + clock.instant().getEpochSecond()));
+        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
+        String payload = null;
+        if (request != null) {
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            payload = json.writeValueAsString(request);
+        }
+        try {
+            ResponseEntity<String> res = http.exchange(URI.create(baseUrl + path), method, new HttpEntity<>(payload, headers), String.class);
+            return new Answer(res.getStatusCode().value(), parse(res.getBody()));
+        } catch (HttpStatusCodeException e) {
+            if (e.getStatusCode().value() == 404) return new Answer(404, null);
+            log.warn("hub 가 요청을 받지 않았다: {} {} → {} (cid={})", method, path, e.getStatusCode().value(), cid);
+            throw new HubUnavailableException("hub 가 요청을 받지 않았다 (" + e.getStatusCode().value() + ")");
+        } catch (RestClientException e) {
+            log.warn("hub 에 닿지 않는다: {} {} (cid={}): {}", method, path, cid, e.getMessage());
+            throw new HubUnavailableException("hub 에 닿지 않는다");
+        }
+    }
+
+    private JsonNode parse(String body) {
+        if (body == null || body.isBlank()) return null;
+        try {
+            return json.readTree(body);
+        } catch (RuntimeException e) {
+            throw new HubUnavailableException("hub 의 답을 읽을 수 없다");
+        }
+    }
+
+    /** 글자 값만 — 없거나 null 이거나 글자가 아니면 null */
+    private static String text(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        return JsonNodes.isTextual(value) ? JsonNodes.asText(value) : null;
+    }
+
+    private static List<String> texts(JsonNode array) {
+        List<String> values = new ArrayList<>();
+        if (array.isArray()) array.forEach(node -> { if (JsonNodes.isTextual(node)) values.add(JsonNodes.asText(node)); });
+        return values;
+    }
+
+    /** 살아 있는 기억의 수(시험용). */
+    int cachedClients() {
+        return clients.size();
+    }
+}

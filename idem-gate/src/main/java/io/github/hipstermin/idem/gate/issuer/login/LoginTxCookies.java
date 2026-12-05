@@ -16,6 +16,11 @@ public class LoginTxCookies {
 
     /** 한 브라우저가 동시에 열어 둘 수 있는 로그인 왕복의 수. 넘으면 오래된 것부터 버린다(쿠키가 쌓여 요청 머리가 넘치지 않게). */
     static final int MAX_PENDING = 5;
+    /**
+     * 왕복 id 의 꼴(무작위 32바이트의 base64url = 43자). 쿠키의 <b>이름</b>에서 읽는 값이다 — 브라우저가 보낸 대로라 누구든 지어낼 수 있고,
+     * 저장소의 열쇠와 응답 머리(만료 쿠키)에 들어간다. 꼴이 다른 것은 읽지 않는다.
+     */
+    private static final java.util.regex.Pattern TX_ID = java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{20,64}$");
 
     private final String prefix;
     private final boolean secure;
@@ -39,10 +44,9 @@ public class LoginTxCookies {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) return pending;
         for (Cookie cookie : cookies) {
-            if (cookie.getName().startsWith(prefix) && cookie.getName().length() > prefix.length() && cookie.getValue() != null
-                    && !cookie.getValue().isEmpty()) {
-                pending.put(cookie.getName().substring(prefix.length()), cookie.getValue());
-            }
+            if (!cookie.getName().startsWith(prefix) || cookie.getValue() == null || cookie.getValue().isEmpty()) continue;
+            String txId = cookie.getName().substring(prefix.length());
+            if (TX_ID.matcher(txId).matches()) pending.put(txId, cookie.getValue());
         }
         return pending;
     }

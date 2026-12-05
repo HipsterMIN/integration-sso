@@ -6,11 +6,13 @@ import io.github.hipstermin.idem.gate.issuer.IssuerProperties;
 import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
 import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableException;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
+import io.github.hipstermin.idem.gate.issuer.hub.UnknownLoginCodeException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,13 +49,31 @@ public class OidcLoginCallbackController {
     @GetMapping(PATH)
     public ResponseEntity<Void> callback(@RequestParam("tx") String txId, @RequestParam(value = "code", required = false) String code,
                                          HttpServletRequest request) {
+        try {
+            return received(txId, code, request);
+        } catch (LoginStoreUnavailableException e) {
+            // 왕복을 읽거나 결과를 적을 수 없다 — 어느 RP 의 것인지도 모르므로 돌려보낼 곳이 없다. 같은 주소를 다시 열면 이어진다(코드를 아직 쓰지 않았다면)
+            log.warn("로그인 왕복의 저장소에 닿지 않아 콜백을 처리하지 못했다: {}", e.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, "5").build();
+        }
+    }
+
+    private ResponseEntity<Void> received(String txId, String code, HttpServletRequest request) {
         LoginTx tx = txs.find(txId).orElse(null);
         String binding = cookies.read(request).get(txId);
         if (tx == null || binding == null || !crypto.constantTimeEquals(HubLoginEntryPoint.hash(crypto, binding), tx.bindingHash())) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
         if (tx.outcome() == null) {                          // 같은 콜백이 다시 와도 hub 에 다시 묻지 않는다
-            txs.attach(txId, outcome(tx, code));
+            LoginOutcome outcome;
+            try {
+                outcome = outcome(tx, code);
+            } catch (UnknownLoginCodeException e) {
+                // 없는 코드 · 쓴 코드 · 다른 왕복의 코드 — 400 이다. 왕복은 건드리지 않는다: 진짜 코드를 든 콜백이 아직 올 수 있다
+                log.warn("hub 가 모르는 코드로 콜백이 왔다 (client={})", tx.clientId());
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+            }
+            txs.attach(txId, outcome);
         }
         return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(props.issuer() + "/oauth2/authorize?" + tx.query())).build();
     }

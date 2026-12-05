@@ -52,9 +52,9 @@ gate 가 새로 갖는 것: Spring Security(발급 엔드포인트에만), KMS �
 
 1. RP 가 `GET {gate}/oauth2/authorize?response_type=code&client_id&redirect_uri&scope=openid …&state&nonce&code_challenge&code_challenge_method=S256` 로 보낸다.
 2. gate(프레임워크의 사전 검증): client 가 있는가, `redirect_uri` 가 등록된 것과 **글자까지 같은가**, scope, PKCE. 여기서 떨어지면 hub 로 가지 않는다(§3.3).
-3. gate 는 이 브라우저가 로그인했는지 모른다. 인가 요청을 Redis 에 `tx` 로 저장하고(10분), 이 브라우저에 쿠키(`HttpOnly`·`Secure`·`SameSite=Lax`)를 심고, hub 에 로그인 요청을 등록한다(내부 API). 브라우저를 hub 가 준 주소로 보낸다. 쿠키는 왕복마다 하나다 — 이름에 `tx`, 값은 그 브라우저만 아는 무작위 값(gate 는 해시만 둔다), https 면 `__Host-`. 하나를 돌려 쓰면 한 브라우저의 로그인 둘이 서로를 덮어쓴다(2c-4).
+3. gate 는 이 브라우저가 로그인했는지 모른다. 인가 요청을 Redis 에 `tx` 로 저장하고(10분), 이 브라우저에 쿠키(`HttpOnly`·`Secure`·`SameSite=Lax`)를 심고, hub 에 로그인 요청을 등록한다(내부 API). 브라우저를 hub 가 준 주소로 보낸다. 쿠키는 왕복마다 하나다 — 이름에 `tx`, 값은 그 브라우저만 아는 무작위 값(gate 는 해시만 둔다), https 면 `__Host-`. 하나를 돌려 쓰면 한 브라우저의 로그인 둘이 서로를 덮어쓴다(2c-4). **구현(2d-3)**: 열쇠 둘(왕복 · 그 결과)이고 결과는 `SET NX` 로 한 번만 붙는다. 쿠키 이름에서 읽는 `tx` 는 꼴(영숫자 · `-` · `_` 20~64자)을 본다 — 브라우저가 보낸 값이 저장소의 열쇠가 되기 때문이다. Redis 에 닿지 않으면 로그인을 시작하지 않고 `temporarily_unavailable` 로 RP 에 돌려보낸다.
 4. hub 로그인 프런트: FE 세션이 있으면 바로 다음으로, 없으면 인증 수단 선택 → 인증. 그다음 동의(빠진 항목만), **정책 평가**(`PolicyEngine.evaluate` — Handoff 발급과 같은 호출). 통과하면 로그인 결과를 1회용 코드(60초)로 묶어 `{gate}/oidc/login/callback?tx&code` 로 돌려보낸다. 거절(정책 · 동의 거부 · `prompt=none` 인데 화면이 필요)도 같은 길로 돌려보낸다. 동의 화면의 form 제출 뒤에는 302 가 아니라 **중간 화면**이 넘긴다(§7 — 2d-2).
-5. gate 콜백: 그 `tx` 의 쿠키가 이 브라우저에 있고 값이 맞는지 본다. 코드를 내부 API 로 로그인 결과와 바꾼다(한 번만). 결과를 `tx` 에 붙이고 저장해 둔 인가 요청 주소로 다시 보낸다. **주소로는 `tx` 와 코드만 받는다 — 오류도 코드를 바꿔서 받는다**(주소는 브라우저를 쥔 사람이 고칠 수 있다).
+5. gate 콜백: 그 `tx` 의 쿠키가 이 브라우저에 있고 값이 맞는지 본다. 코드를 내부 API 로 로그인 결과와 바꾼다(한 번만). 결과를 `tx` 에 붙이고 저장해 둔 인가 요청 주소로 다시 보낸다. hub 가 모르는 코드(없는 것 · 쓴 것 · 다른 왕복의 것)면 400 이고 `tx` 는 건드리지 않는다(2d-3 — 주소의 `code` 만 바꾼 요청이 진행 중인 로그인을 끝내지 못한다). **주소로는 `tx` 와 코드만 받는다 — 오류도 코드를 바꿔서 받는다**(주소는 브라우저를 쥔 사람이 고칠 수 있다).
 6. gate: 이 요청 **한 번에만** 이용자가 인증된 것으로 본다(`tx` 는 꺼내는 순간 지운다). 로그인 결과가 이 client 의 서비스 것인지 한 번 더 보고, 인가 코드를 내준다(60초).
 7. RP 가 `POST {gate}/oauth2/token`(client 인증 + `code` + `code_verifier`)으로 토큰을 받는다.
 
@@ -103,13 +103,15 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 
 | 방향 | API | 내용 |
 |---|---|---|
-| gate → hub | `GET /api/internal/v1/oidc/clients/{clientId}` **신규** | 프로파일에서 온 client: 서비스 코드·활성 여부·`redirectUris`·`postLogoutRedirectUris`·`backchannelLogoutUri`·`clientAuthMethod`·secret 해시(§6.5)·세션 정책. gate 가 짧게(30초) 캐시한다. **2d-1 에서 했다** — 404 는 없는 client 뿐이고, 서명이 틀리면 client 가 있는지도 답하지 않는다(다른 내부 API 와 같은 422) |
+| gate → hub | `GET /api/internal/v1/oidc/clients/{clientId}` **신규** | 프로파일에서 온 client: 서비스 코드·활성 여부·`redirectUris`·`postLogoutRedirectUris`·`backchannelLogoutUri`·`clientAuthMethod`·secret 해시(§6.5)·세션 정책. gate 가 짧게 기억한다(**5초** — 2d-3 에서 30초를 줄였다. secret 을 회전한 뒤 이 시간만큼은 옛 해시로 대조한다. 없는 client 도 기억하고 1,000개를 넘지 않는다). **2d-1 에서 했다** — 404 는 없는 client 뿐이고, 서명이 틀리면 client 가 있는지도 답하지 않는다(다른 내부 API 와 같은 422) |
 | gate → hub | `POST /api/internal/v1/oidc/login-requests` **신규** | `{tx, clientId, prompt, maxAge, acrValues}` → `{loginUrl}`. hub 는 Handoff 의 로그인 요청과 같은 저장소(Redis 10분)에 넣는다. **2d-2 에서 했다** — 돌아갈 gate 콜백은 요청에 싣지 않고 hub 의 설정(`idem.hub.oidc.issuer`)에서 읽는다 |
 | 브라우저 | hub 로그인 프런트 → `{gate}/oidc/login/callback?tx&code` | 결과도 오류도 주소에 싣지 않는다 — 거절한 로그인도 코드를 주고, gate 가 그 코드를 바꿔 오류를 받는다(2c-4 에서 좁혔다) |
 | gate → hub | `POST /api/internal/v1/oidc/login-results` **신규** | `{tx, code}` → 로그인 결과(한 번만): 플랫폼 ID·`sub`·서비스·인증 수준·인증 수단·`auth_time`·`sid`. **2d-2 에서 했다** — 역할·상태는 여기에 싣지 않는다(토큰에 들어가지 않는다. userinfo 때 재판정이 준다). 모르는 코드 · 쓴 코드 · 다른 `tx` 의 코드는 404 |
 | gate → hub | `POST /api/internal/v1/oidc/access` **신규**(2d-2) | refresh·userinfo 의 재판정 — `{clientId, userId, sid, touch}` → `{allowed, denyCode, temporary, claims}`. 기존 `…/oidc-rp/access`(Keycloak 의 `sub` 로 묻는다)는 Keycloak 길이 쓰므로 고치지 않고 새로 뒀다 — Keycloak 과 함께 지운다(2h). `touch` 는 세션의 유휴 시간을 미루는가(refresh 는 미루고 userinfo 는 아니다), `temporary` 는 다시 해 보면 될 수 있는 거부인가(의존 장애 — gate 는 이것을 `invalid_grant` 로 답하지 않는다) |
 | gate → hub | `POST /api/internal/v1/session/idp-logout` 기존 | RP 가 시작한 로그아웃을 hub 에 알린다 |
 | hub → gate | `POST /api/v1/internal/session/logout` 기존 | 세션 종료. Keycloak 호출 대신 §3.5 의 ①② |
+
+**gate 가 hub 의 답을 읽는 규칙**(2d-3): hub 가 말한 것만 그렇게 읽는다 — client 없음은 404, 모르는 코드는 404, 재판정의 거부는 `allowed=false` 이고 `temporary` 가 아닌 것. 그 밖의 전부(연결 실패 · 시간 초과 · 서명 거절 · 다른 4xx · 5xx · 읽을 수 없는 답 · 빠진 항목 · 물은 것과 다른 client)는 "hub 에 닿지 않음" 이다. 닿지 않으면 코드도 토큰도 내주지 않는다: 인가 요청은 `temporarily_unavailable` 로 RP 에(client 를 확인할 수 없을 때는 503 — 돌려보낼 곳을 믿을 수 없다), 토큰 · userinfo 는 503 이고 토큰은 그대로 남는다. gate 의 호출은 연결 3초 · 읽기 5초를 기다린다(gate 가 종전에 쓰던 HTTP 클라이언트).
 
 **hub 로그인 프런트의 변화**: `HandoffLoginController` 는 "로그인 → 동의 → 정책 → 결과 전달" 가운데 마지막만 Handoff 전용이다(티켓을 만들어 기관 콜백으로). 결과 전달을 전략 둘로 나눈다 — Handoff(티켓, 기관의 `callbackWhitelist`), OIDC(1회용 결과 코드, gate 의 콜백 고정 주소). 지금은 OIDC_RP 프로파일이 이 프런트에 들어오면 오류 화면이다(`usesHandoff()` 가 거짓) — OIDC 진입은 gate 가 등록한 요청으로만 열린다.
 
@@ -308,13 +310,16 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **로그인 프런트의 IP 당 한도**(2d-2 에서 알게 된 것): hub 는 로그인 프런트(`/api/v1/handoff/login/**`)에 IP 당 한도를 건다 — 초당 20 · 분당 100 · 하루 1,000(1.1 부터, `IDEM_HUB_AUTH_RL_*`). 표준 OIDC 의 진입(`…/login/oidc`)도 이 한도 안이다. 넘으면 429 화면이고 RP 로 돌아가지 않는다. 한 주소(NAT) 뒤에 이용자가 많은 기관은 화면 없는 SSO 만으로도 분당 · 하루 한도에 닿을 수 있다. 기본값을 올릴지, 세션으로 답하는 요청은 세지 않을지, 설치 입력값에 넣을지를 gate 의 레이트리밋을 옮길 때(2e) 함께 정한다. 통합 테스트는 이 한도를 올려 두고 돈다(빠르게 돌면 한도에 닿았다).
 - **로그인 요청 등록의 빈도**(2e): 인증하지 않은 인가 요청 하나가 gate 의 왕복 하나와 hub 의 로그인 요청 하나(Redis 10분)를 만든다. gate 의 레이트리밋을 옮길 때 함께 막는다.
 - **요청 한도가 세는 것**(2d-2 에서 정했다): 서비스의 `limits.tps/daily` 는 로그인만 센다. 재판정(refresh · userinfo)은 세지 않는다 — 1.2 는 gate 가 판정을 잠깐 캐시해 드물게 물었고, 2.0 은 매번 묻는다. 그대로 세면 한도의 뜻이 "로그인 몇 번" 에서 "토큰 갱신 몇 번" 으로 바뀐다.
-- **hub 연결에서 정할 것**(2d): client 조회의 캐시(30초 — 지금은 요청마다 묻는다) · 로그인 왕복의 Redis 저장소(지금은 메모리 — 인스턴스 하나에서만 맞다) · 거절한 로그인도 1회용 코드로 돌려주기(gate 는 주소로 오는 오류를 받지 않는다).
+- **hub 연결에서 정할 것**(2d — 2d-3 까지 다 했다): client 조회의 캐시(5초) · 로그인 왕복의 Redis 저장소 · 거절한 로그인도 1회용 코드로 돌려주기(gate 는 주소로 오는 오류를 받지 않는다).
+- **재판정은 기억하지 않는다**(2d-3): refresh · userinfo 마다 hub 를 한 번 부른다. 세션이 끝난 것이 다음 요청에 바로 보이게 하려는 것이다(1.2 는 판정을 잠깐 기억했다). 그 값은 성능 측정(2g 의 k6)에서 다시 본다.
+- **Redis 가 내려갔을 때**(2d-3): 새 로그인은 시작도 마무리도 되지 않는다(`temporarily_unavailable` · 503). 이미 나간 토큰의 갱신과 userinfo 는 된다 — 인가 상태는 PostgreSQL 에 있다. hub 의 세션도 Redis 에 있다 — 같은 Redis 가 내려가면 hub 의 재판정이 오류(5xx)로 끝나고, gate 는 그것을 "닿지 않음" 으로 읽어 503 으로 답한다(`invalid_grant` 가 아니므로 RP 가 세션을 버리지 않는다). 이 마지막 것은 코드를 읽어 확인했고 실제로 내려 보지는 않았다.
+- **code 를 다시 내면 그 code 로 나간 토큰도 끝난다**(프레임워크의 동작 — 2d-3 의 리허설에서 봤다). RP 가 같은 code 를 두 번 내는 버그가 있으면 로그인이 풀린다. RFC 6749 §4.1.2 가 권하는 동작이라 그대로 둔다.
 - **로그아웃의 `id_token_hint`**(2e): 프레임워크는 저장된 마지막 ID 토큰과 글자가 같아야 받는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 것을 내는 RP 는 거절된다. 서명과 `sid` 로 받는 길을 둔다.
 - **Discovery 의 주소**(2g): `/.well-known/openid-configuration` 은 지금 Keycloak 프런트(`OidcFrontController`)가 답한다. 발급 엔진을 켜면 같은 주소를 새 엔진이 가져간다(2c-4 에서 확인했다 — Keycloak 프런트의 문서는 `/realms/{realm}/…` 에 남는다).
 
 **확인하지 못한 것**
 - hub 쪽 설계는 코드를 읽고 쓴 것이다. 시제품에서는 대역이었다.
-- 다중 인스턴스(Helm 의 복제)에서의 동작 — `tx` 와 키 레지스트리를 공유 저장소에 두는 것으로 설계했고 돌려 보지 않았다.
+- 다중 인스턴스(Helm 의 복제)에서의 동작 — `tx` 와 키 레지스트리를 공유 저장소에 두는 것으로 설계했다. 2d-3 에서 gate 둘을 요청마다 번갈아 받게 하고 끝-끝을 돌렸다(샌드박스의 분배기 뒤 두 대 — 인가 요청 · 콜백 · 돌아온 인가 요청 · 토큰 · userinfo 가 서로 다른 인스턴스로 갔다). Helm 의 복제로는 아직 돌리지 않았다.
 - 성능. 토큰 엔드포인트가 요청마다 DB 에 쓴다. 1.1 의 k6 시나리오 12(OIDC 토큰 교환)를 다시 잰다.
 - KCMVP 검증 대상 알고리즘과 RS256 의 관계(ADR-016 — 사무국·평가기관 질의).
 - 적합성 시험을 어디서 돌릴지.
