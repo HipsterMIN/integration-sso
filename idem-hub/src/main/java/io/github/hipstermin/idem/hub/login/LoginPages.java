@@ -70,6 +70,21 @@ final class LoginPages {
                 + "</body></html>";
     }
 
+    /**
+     * 2.0 (PR-2.0-2d-2): form 제출(동의 화면) 뒤에 다른 출처로 넘어갈 때의 중간 화면 — <b>새 탐색</b>으로 넘긴다.
+     *
+     * <p>Chromium 은 form 제출 뒤의 리다이렉트 사슬 전체에 그 화면의 CSP {@code form-action} 을 적용한다(1.1.1 G2-4 에서 겪은 것).
+     * 표준 OIDC 에서는 그 사슬이 hub → gate → 기관 RP(그리고 RP 가 더 보내는 곳)로 이어져, 허용할 출처를 다 알 수 없다.
+     * 사슬을 여기서 끊으면 그 뒤는 form 제출이 아니다. 스크립트는 쓰지 않는다(이 화면의 CSP 는 스크립트를 허용하지 않는다).
+     */
+    static String proceed(String url) {
+        return "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                + "<meta http-equiv=\"refresh\" content=\"0;url=" + esc(url) + "\">"
+                + "<title>Idem 로그인</title></head><body>"
+                + "<p>서비스로 돌아갑니다. 화면이 넘어가지 않으면 <a href=\"" + esc(url) + "\">계속</a>을 누르세요.</p>"
+                + "</body></html>";
+    }
+
     private static String head(String title) {
         return "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                 + "<title>" + esc(title) + "</title></head><body>";

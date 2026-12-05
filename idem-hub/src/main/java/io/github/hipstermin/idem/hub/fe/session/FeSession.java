@@ -18,7 +18,7 @@ import lombok.Getter;
  * </ul>
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class FeSession {
 
     /** 외부 채널 세션 ID (충분 엔트로피 ≥128bit, SecureRandom) */
@@ -51,6 +51,18 @@ public class FeSession {
     private final String idpSid;
 
     /**
+     * 2.0 (PR-2.0-2d-2): 이 세션의 식별자 — 자체 발급 엔진(gate)이 토큰의 {@code sid} 로 싣고, 로그아웃 통지가 이 값으로 세션을 가리킨다.
+     * 쿠키 값({@link #feSessionId})이 아니다 — 토큰에 실려 나가는 값으로는 세션을 쓸 수 없어야 한다.
+     */
+    private final String sid;
+
+    /** 2.0: 이 세션을 만든(마지막으로 다시 인증한) 인증 수단의 코드 — 토큰의 {@code amr}. 인증 수단을 모르는 길로 만든 세션은 null */
+    private final String providerCode;
+
+    /** 2.0: 마지막으로 실제 인증한 시각 — 토큰의 {@code auth_time}. 세션을 이어 쓰는 동안에는 바뀌지 않고, 다시 인증하면 바뀐다 */
+    private final Instant authTime;
+
+    /**
      * Advisory 플래그: 다음 요청 시 로그아웃 안내 여부
      * SessionAdvisoryEvent.TYPE_SESSION_LOGOUT_HINT 수신 시 true
      */
@@ -63,18 +75,6 @@ public class FeSession {
 
     /** Advisory 플래그 설정 (immutable 대신 단일 변경 허용) */
     public FeSession withAdvisoryFlag(boolean flag) {
-        return FeSession.builder()
-                .feSessionId(feSessionId)
-                .qimUserId(qimUserId)
-                .authResultId(authResultId)
-                .authLevel(authLevel)
-                .createdAt(createdAt)
-                .lastActivityAt(lastActivityAt)
-                .absoluteExpiresAt(absoluteExpiresAt)
-                .returnUrl(returnUrl)
-                .idpSub(idpSub)
-                .idpSid(idpSid)
-                .advisoryFlag(flag)
-                .build();
+        return toBuilder().advisoryFlag(flag).build();
     }
 }

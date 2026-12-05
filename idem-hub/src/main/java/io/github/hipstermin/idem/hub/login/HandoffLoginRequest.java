@@ -14,6 +14,8 @@ import lombok.Builder;
  * @param txId         SPI initiate 가 준 트랜잭션 id (broker 경로는 null)
  * @param state        기관이 준 불투명 값 — 콜백에 그대로 되돌린다
  * @param correlationId 이 진입의 상관관계 ID
+ * @param oidc         2.0: gate(자체 발급 엔진)가 등록한 표준 OIDC 로그인이면 그 조건. Handoff 진입이면 null —
+ *                     이 값이 결과를 어디로 어떻게 돌려줄지를 가른다(Handoff 티켓 → 기관 콜백 / 1회용 결과 코드 → gate 콜백)
  */
 @Builder(toBuilder = true)
 public record HandoffLoginRequest(
@@ -25,9 +27,25 @@ public record HandoffLoginRequest(
         String txId,
         String state,
         String correlationId,
-        Instant createdAt) {
+        Instant createdAt,
+        Oidc oidc) {
 
     public static final String BROKER_PREFIX = "broker:";
+
+    /**
+     * 표준 OIDC 로그인의 조건(2.0 PR-2.0-2d-2). 이때 {@code callbackUrl} 은 gate 의 콜백이고(hub 설정에서 온다), {@code state} 는 쓰지 않는다.
+     *
+     * @param tx            gate 가 준 왕복 식별자 — 결과와 함께 gate 콜백으로 그대로 돌려준다
+     * @param promptNone    {@code prompt=none} — 화면을 보이지 않는다. 화면이 필요하면 오류로 답한다
+     * @param authNotBefore 이 시각보다 앞서 인증한 세션으로는 답하지 않는다({@code prompt=login} · {@code max_age}). 조건이 없으면 null
+     */
+    public record Oidc(String tx, boolean promptNone, Instant authNotBefore) {
+    }
+
+    /** 표준 OIDC 로그인인가(gate 가 등록한 요청). 이름이 {@code isOidc} 가 아닌 것은 직렬화에서 구성요소 {@code oidc} 와 부딪히지 않기 위해서다. */
+    public boolean usesOidc() {
+        return oidc != null;
+    }
 
     public boolean isBrokerProvider() {
         return providerCode != null && providerCode.startsWith(BROKER_PREFIX);

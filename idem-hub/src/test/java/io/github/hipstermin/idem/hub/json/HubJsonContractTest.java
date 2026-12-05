@@ -112,6 +112,31 @@ class HubJsonContractTest {
     }
 
     @Test
+    @DisplayName("표준 OIDC 로그인 진입 상태(2.0) — 저장되는 JSON 과 다시 읽기: 조건(oidc)이 함께 저장되고, usesOidc 는 저장되지 않는다")
+    @SuppressWarnings("unchecked")
+    void handoffLoginRequestStore_oidc() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        AtomicReference<String> stored = new AtomicReference<>();
+        doAnswer(inv -> { stored.set(inv.getArgument(1)); return null; }).when(ops).set(anyString(), anyString(), any(Duration.class));
+        HandoffLoginRequestStore store = new HandoffLoginRequestStore(redis);
+
+        HandoffLoginRequest request = HandoffLoginRequest.builder().requestId("req-o").agencyCode("AGENCY001")
+                .callbackUrl("https://sso.example.org/oidc/login/callback").requestedLevel("L2").correlationId("cid-1").createdAt(T)
+                .oidc(new HandoffLoginRequest.Oidc("tx-abc", true, T.minusSeconds(300))).build();
+        store.save(request);
+        assertThat(stored.get()).isEqualTo(
+                "{\"requestId\":\"req-o\",\"agencyCode\":\"AGENCY001\",\"callbackUrl\":\"https://sso.example.org/oidc/login/callback\",\"requestedLevel\":\"L2\",\"providerCode\":null,"
+                + "\"txId\":null,\"state\":null,\"correlationId\":\"cid-1\",\"createdAt\":\"2026-12-05T06:00:00.120Z\","
+                + "\"oidc\":{\"tx\":\"tx-abc\",\"promptNone\":true,\"authNotBefore\":\"2026-12-05T05:55:00.120Z\"},\"brokerProvider\":false}");
+
+        when(ops.get(anyString())).thenReturn(stored.get());
+        assertThat(store.find("req-o")).contains(request);
+        assertThat(store.find("req-o").orElseThrow().usesOidc()).isTrue();
+    }
+
+    @Test
     @DisplayName("Handoff 로그인 진입 상태 — 저장되는 JSON 과 다시 읽기(파생 속성 brokerProvider 가 함께 저장된다)")
     @SuppressWarnings("unchecked")
     void handoffLoginRequestStore() {
@@ -128,7 +153,8 @@ class HubJsonContractTest {
         store.save(request);
         assertThat(stored.get()).isEqualTo(
                 "{\"requestId\":\"req-1\",\"agencyCode\":\"AGENCY001\",\"callbackUrl\":\"https://agency.example.org/cb\",\"requestedLevel\":\"L2\",\"providerCode\":\"broker:keycloak\","
-                + "\"txId\":\"tx-1\",\"state\":\"st-1\",\"correlationId\":\"cid-1\",\"createdAt\":\"2026-12-05T06:00:00.120Z\",\"brokerProvider\":true}");
+                + "\"txId\":\"tx-1\",\"state\":\"st-1\",\"correlationId\":\"cid-1\",\"createdAt\":\"2026-12-05T06:00:00.120Z\",\"oidc\":null,\"brokerProvider\":true}");
+        // 2.0 (PR-2.0-2d-2): oidc 구성요소가 생겼다 — Handoff 진입에서는 null 이다. 표준 OIDC 진입은 아래 handoffLoginRequestStore_oidc
 
         when(ops.get(anyString())).thenReturn(stored.get());
         assertThat(store.find("req-1")).contains(request);   // brokerProvider 는 읽을 때 버려진다(모르는 속성 허용)
