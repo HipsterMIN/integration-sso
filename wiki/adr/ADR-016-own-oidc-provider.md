@@ -2,6 +2,7 @@
 
 > **상태**: ✅ 채택 (사용자 결정 2026-12-01 ~ 12-05, 구현은 2.0) — 1.x(1.2.0 까지)는 ADR-014 그대로다  
 > **작성일**: 2026-12-05  
+> **설계**: `docs/oidc-issuer-design.md`(2026-12-05 — 시제품 측정, 미결 항목의 결정, 구현 순서)  
 > **관련**: ADR-014(대체 대상), ADR-015(관리자 인증 — 일반화할 모듈), `docs/post-1.0-plan.md` §0.2·§6, `docs/execution-plan.md` §8 D11~D15, `docs/generalization-plan.md` §0 "Keycloak 유지", `docs/analysis/keycloak-26-assessment.md`, `docs/analysis/spring-boot-4-assessment.md`, `docs/saml-sp-design.md`
 
 ---
@@ -116,12 +117,24 @@ Keycloak 안에서 메우려면 테마·이벤트 리스너·authenticator 확�
 **문서·시험**: 시험 항목표의 Keycloak 경로 15행을 다시 쓰고, 매뉴얼의 Keycloak 절·업그레이드 절을 지운다. 2.0 개발 동안 GS 증적 문서는 갱신하지 않고 동결 때
 한 번에 다시 만든다(D15).
 
+## 설계 PR 에서 정한 것 (2026-12-05, PR-2.0-2a — `docs/oidc-issuer-design.md`)
+
+아래 "미결" 가운데 넷을 시제품을 돌려 보고 정했다. 근거와 세부는 설계 문서 §6·§8 이다.
+
+| 미결이던 것 | 결정 |
+|---|---|
+| 인가 상태의 저장소 | **PostgreSQL**(`idem_gate`). **토큰 값은 저장하지 않고 해시로만 찾는다.** 주체는 직렬화한 객체가 아니라 우리 필드로 둔다. 프레임워크의 JDBC 구현은 쓰지 않는다(값을 평문으로 두고, 다형 역직렬화가 필요하다). Redis 에는 인가 요청 ↔ hub 왕복의 짧은 상태만 |
+| `sub` | 프로파일의 `identity.subjectScheme` 을 따르되 파생 스킴만 — 기본 `PAIRWISE_HMAC`(서비스별 가명), 명시하면 `PLATFORM_ID`. 저장 스킴(`EMAIL`·`PHONE`·`EXTERNAL_SUB`)을 고른 서비스도 `sub` 는 가명이고 고른 값은 `idem_subject` 로 나간다 |
+| `sid`·세션 수명·Back-Channel Logout | 세션은 hub 의 FE 세션 하나이고 gate 는 세션을 갖지 않는다. `sid` 는 FE 세션마다의 별도 난수. refresh 는 회전하고 그때마다 hub 가 세션을 확인한다 — 세션이 끝나면 토큰도 끝난다. Back-Channel Logout 은 배달 표 + 간격을 늘리는 재시도(24시간) |
+| 관리자 인증 모듈과의 공유 | 나누는 것: 비밀번호 해시·정책·잠금·TOTP·비밀 봉인. 나누지 않는 것: 계정 표·세션·역할. 이용자 계정은 hub 에 두고(`LOCAL_PASSWORD` 인증 수단) registry 는 비밀번호를 갖지 않는다 |
+| 소셜·외부 OIDC 인증 수단 | **2.0 에서 하지 않는다**(2.1 후보) — AI 권고, 사용자 확인 대기 |
+
+덧붙여 정한 것: 서명 키는 gate 의 키 레지스트리에 두고 KMS 로 봉인한다(`KmsClient` 를 idem-common 으로 옮긴다) · `client_id` 는 서비스 코드, secret 은 hub 가 해시로 보관 · issuer 는 gate 공개 주소 그대로이고 경로는 프레임워크 기본(`/oauth2/…`) · Discovery 에서 `form_post` 와 `email` 계열을 뺀다.
+
+시제품이 찾은 함정 넷(설계 문서 §8): Spring Security 를 올리기만 하면 gate 의 모든 경로가 401 · 인가 요청 검증기 설정이 기본 검증(redirect_uri)을 대체한다 · `auth_time` 은 주체의 `FactorGrantedAuthority` 에서 온다 · 프레임워크의 기본 Discovery 가 쓰지 않는 것까지 광고한다.
+
 ## 미결·확인하지 못한 것
 
-- **공수는 추정이다.** 발급 엔진·인증 수단·제거 6~10주(이관·호환 몫을 넣고 잡은 값 — 그 몫이 빠졌지만 다시 재지 않았다), 재시험·매뉴얼·점검 4주 안팎. 설계
-  PR 에서 시제품(스파이크)으로 잰다.
-- 인가 상태(코드·토큰·동의)의 저장소 — Redis 인가 PostgreSQL 인가.
-- `sub` 체계(registry 사용자 ID 를 그대로 내는가, 서비스별 식별자인가), `sid` 와 Back-Channel Logout 재시도, 세션 수명.
-- 관리자 인증 모듈과 이용자 인증 수단이 무엇을 공유하는가(계정 저장소는 나눈다).
-- 소셜·외부 OIDC 인증 수단의 범위(위 "없어지는 기능").
-- CC: 보호프로파일 원문, KCMVP 검증 대상 알고리즘과 ID 토큰 서명 알고리즘(RS256)의 관계 — 사무국·평가기관 질의.
+- **공수는 여전히 재지 못했다.** 시제품(본체 930줄)이 알려 준 것은 비율이다 — 프레임워크 연결부는 작고, 큰 것은 hub 연결·아이디/비밀번호 화면·설치본 전환·삭제다. 구현은 PR 여덟으로 나눴다(설계 문서 §9).
+- CC: 보호프로파일 원문, KCMVP 검증 대상 알고리즘과 ID 토큰 서명 알고리즘(RS256)의 관계 — 사무국·평가기관 질의. 키마다 알고리즘을 적어 두어 바꿀 수 있게 한다.
+- 다중 인스턴스에서의 동작, 성능, OpenID 적합성 시험 — 구현 PR 에서 본다.
