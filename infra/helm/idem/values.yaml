@@ -140,7 +140,7 @@ hub:
     IDEM_HUB_AUTHZ_ENABLED: "true"          # D2: authz 조회 실패 = 거부. authz.enabled=false 면 "false"
     IDEM_PLUGINS_MOCK_AUTH_ENABLED: "false"  # 설치 검증(docs/install.md §5)에만 잠시 true
   # 회전된 Handoff 키 재료 봉인 (1.0.1): 기본은 로컬 마스터 키(Secret 의 IDEM_HUB_KMS_MASTER_KEY). Vault Transit 을 쓰면 provider: vault 로 바꾸고
-  # config 에 VAULT_ADDR/VAULT_AUTH_METHOD 등, Secret 에 VAULT_TOKEN 을 넣는다(hub application.yml 의 idem.hub.kms.vault.*)
+  # config 에 VAULT_ADDR/VAULT_AUTH_METHOD 등, Secret 에 VAULT_TOKEN 을 넣는다(hub application.yml 의 idem.kms.vault.*)
   kms:
     enabled: true
     provider: local             # local | vault | nhn

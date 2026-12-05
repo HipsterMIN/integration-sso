@@ -38,8 +38,8 @@ public class FailSecureBootGuard {
             "idem.hub.cast.allow-generated-keys",
             "idem.hub.registry.allow-empty-aes-key",
             "idem.hub.authz.allow-empty-api-key",
-            "idem.hub.kms.local.allow-in-prod",
-            "idem.hub.kms.vault.allow-empty-token",
+            "idem.kms.local.allow-in-prod",
+            "idem.kms.vault.allow-empty-token",
             "idem.plugins.mock-auth.enabled",
             "idem.hub.admin.allow-derived-secret-key"          // S7: 관리자 TOTP 봉인 키 파생은 로컬 전용
     );

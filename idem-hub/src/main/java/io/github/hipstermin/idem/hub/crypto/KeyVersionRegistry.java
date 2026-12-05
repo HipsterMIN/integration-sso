@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.hub.crypto;
 
-import io.github.hipstermin.idem.hub.crypto.kms.KmsClient;
+import io.github.hipstermin.idem.common.crypto.kms.KmsClient;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.time.Instant;

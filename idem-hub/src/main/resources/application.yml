@@ -669,106 +669,6 @@ idem.hub:
     # idem.hub.ticket.aes-key / idem.hub.ticket.hmac-key 에서 처리한다 (KeyVersionRegistry).
     # IDEM_HUB_HANDOFF_AES_KEY / IDEM_HUB_HANDOFF_HMAC_KEY 환경변수는 idem.hub.ticket.* 로 매핑된다.
 
-  # ── KMS 연동 설정 (S9-T8) ─────────────────────────────────────────────────
-  #
-  # ┌─────────────────────────────────────────────────────────────────────┐
-  # │  KMS On/Off 및 Provider 선택                                         │
-  # │                                                                     │
-  # │  enabled=false → LocalKmsClient  (Base64 패스스루, 개발·로컬)        │
-  # │  enabled=true  → provider 값으로 구현체 자동 선택                    │
-  # │    provider=vault → VaultKmsClient  ★ 기본 표준 (HashiCorp Vault)   │
-  # │    provider=nhn   → NhnKmsClient   (NHN Cloud SKM, 레거시)          │
-  # │    provider=noop  → NoOpKmsClient  (Base64 패스스루, 명시적 테스트)  │
-  # │    provider=local → LocalMasterKeyKmsClient (1.0.1: IDEM_HUB_KMS_MASTER_KEY 로 AES-GCM 봉인 — 설치본 기본, Vault 없이 prod 가능) │
-  # └─────────────────────────────────────────────────────────────────────┘
-  #
-  # [환경별 권장 설정]
-  #   local/CI   : IDEM_HUB_KMS_ENABLED=false
-  #   설치본     : IDEM_HUB_KMS_ENABLED=true  / IDEM_HUB_KMS_PROVIDER=local / IDEM_HUB_KMS_MASTER_KEY (compose·Helm 기본)
-  #   dev 서버   : IDEM_HUB_KMS_ENABLED=true  / IDEM_HUB_KMS_PROVIDER=vault
-  #   stage/prod : IDEM_HUB_KMS_ENABLED=true  / IDEM_HUB_KMS_PROVIDER=vault (가능하면) 또는 local
-  #   NHN 유지   : IDEM_HUB_KMS_ENABLED=true  / IDEM_HUB_KMS_PROVIDER=nhn  (레거시)
-  kms:
-    # ── On/Off 스위치 ────────────────────────────────────────────────────
-    # false(기본): LocalKmsClient 활성화 — KMS 서버 없이 개발 가능
-    # true:        provider 값에 따라 실제 KMS 클라이언트 활성화
-    enabled:  ${IDEM_HUB_KMS_ENABLED:false}
-
-    # ── Provider 선택 (enabled=true 시에만 유효) ─────────────────────────
-    # vault : HashiCorp Vault Transit Engine (★ 운영 표준)
-    # nhn   : NHN Cloud Secure Key Manager  (레거시, 기존 운영 환경 유지용)
-    # noop  : Base64 패스스루 — enabled=true이지만 실제 암호화 없음 (테스트)
-    provider: ${IDEM_HUB_KMS_PROVIDER:vault}
-
-    # ── 공통 타임아웃 ────────────────────────────────────────────────────
-    connection-timeout-ms: ${IDEM_HUB_KMS_CONN_TIMEOUT_MS:3000}
-    request-timeout-ms:    ${IDEM_HUB_KMS_REQ_TIMEOUT_MS:5000}
-
-    # ── HashiCorp Vault Transit Engine (provider=vault) ──────────────────
-    # 업계 표준 KMS. 온프레미스·클라우드·하이브리드 환경 모두 지원.
-    # Transit Engine: 키 재료는 Vault 내부에만 존재, 앱은 ciphertext만 보관.
-    #
-    # [Vault 빠른 시작 — docker-compose 개발 환경]
-    #   VAULT_ADDR=http://localhost:8200
-    #   VAULT_TOKEN=dev-root-token
-    #   vault secrets enable transit
-    #   vault write -f transit/keys/idem-handoff-key
-    #
-    # [K8s 운영 — Kubernetes Auth 권장]
-    #   VAULT_AUTH_METHOD=kubernetes
-    #   VAULT_K8S_ROLE=ido
-    vault:
-      # Vault 서버 주소 — 환경변수 VAULT_ADDR 우선
-      address:      ${VAULT_ADDR:http://vault:8200}
-
-      # Transit 시크릿 엔진 마운트 경로 (vault secrets enable -path=transit transit)
-      transit-path: ${VAULT_TRANSIT_PATH:transit}
-
-      # Transit 키 이름 (vault write -f transit/keys/idem-handoff-key)
-      key-name:     ${VAULT_TRANSIT_KEY:idem-handoff-key}
-
-      # 인증 방식: token | approle | kubernetes
-      # 환경변수 VAULT_AUTH_METHOD로 오버라이드 가능
-      auth-method:  ${VAULT_AUTH_METHOD:token}
-
-      # Token 인증 전용 (auth-method=token, 개발용)
-      # 운영: 절대 소스 코드에 직접 기재 금지 — K8s Secret VAULT_TOKEN으로 주입
-      token:        ${VAULT_TOKEN:}
-
-      # HCP Vault Dedicated 전용 Namespace (자체 호스팅 Vault는 비워둠)
-      namespace:    ${VAULT_NAMESPACE:}
-
-      # ── F5.2 Escape Hatch (Sprint α-1) ─────────────────────────────────
-      # 토큰 획득 실패 시 startup을 차단할지 여부.
-      #   false (기본): 토큰 획득 실패 시 IllegalStateException → startup 차단 → Pod 재시작
-      #   true        : 경고만 출력하고 startup 진행 (테스트·일시 격리 전용, 운영 금지)
-      # 환경변수: IDEM_HUB_KMS_VAULT_ALLOW_EMPTY_TOKEN
-      allow-empty-token: ${IDEM_HUB_KMS_VAULT_ALLOW_EMPTY_TOKEN:false}
-
-    # ── LocalKmsClient F5.1 Escape Hatch (Sprint α-1) ─────────────────────
-    # @Profile("!prod & !stage") 어노테이션 + matchIfMissing=false 로 1차 가드.
-    # @PostConstruct 부팅 가드가 활성 프로파일에 prod/stage 포함 시 fail-fast.
-    # 이 escape hatch는 부팅 가드를 우회하지만 평문 키 모드는 그대로이므로
-    # 운영 환경 절대 사용 금지.
-    local:
-      # ── 로컬 마스터 키 (provider=local, 1.0.1) ─────────────────────────
-      master-key: ${IDEM_HUB_KMS_MASTER_KEY:}                              # base64 32바이트 — 비면 기동 거부
-      accept-legacy-plaintext: ${IDEM_HUB_KMS_LOCAL_ACCEPT_LEGACY:true}    # 1.0(KMS Off) 이 남긴 평문 재료를 WARN 과 함께 읽는다. 새 설치본은 false 권장
-      allow-in-prod: ${IDEM_HUB_KMS_LOCAL_ALLOW_IN_PROD:false}
-
-    # ── NHN Cloud Secure Key Manager (provider=nhn, 레거시) ─────────────
-    # 기존 NHN Cloud 운영 환경 유지를 위한 레거시 옵션.
-    # 신규 환경은 provider=vault 사용 권장.
-    # API: https://docs.nhncloud.com/ko/Security/Secure Key Manager/ko/api-guide-v1.0/
-    nhn:
-      endpoint:    ${NHN_SKM_ENDPOINT:https://api-keymanager.nhncloudservice.com}
-      appkey:      ${NHN_SKM_APPKEY:}
-      # mode: secret(기본) | envelope
-      # secret:   SKM 기밀 데이터에서 키 재료 직접 조회 (keyId를 DB에 보관)
-      # envelope: SKM 대칭 키로 DEK 암/복호화 (ciphertext를 DB에 보관)
-      mode:        ${NHN_SKM_MODE:secret}
-      aes-key-id:  ${NHN_SKM_AES_KEY_ID:}
-      hmac-key-id: ${NHN_SKM_HMAC_KEY_ID:}
 
 # ── Resilience4j (S9-T2: NICE/OACX/통합인증 CB+Retry 추가) ───────────────
   cast:
@@ -918,6 +818,107 @@ logging:
 # ── 플러그인 (docs/vendor-plugin-plan.md · 범용화 S5) ─────────────────────────
 # 코어 에디션은 mock 만, KR 공공 에디션은 nice-oacx(·anyid) 를 켠다. 기본값은 현행 KR 배포 호환(true).
 idem:
+  # ── KMS 연동 설정 (S9-T8) ─────────────────────────────────────────────────
+  #
+  # ┌─────────────────────────────────────────────────────────────────────┐
+  # │  KMS On/Off 및 Provider 선택                                         │
+  # │                                                                     │
+  # │  enabled=false → LocalKmsClient  (Base64 패스스루, 개발·로컬)        │
+  # │  enabled=true  → provider 값으로 구현체 자동 선택                    │
+  # │    provider=vault → VaultKmsClient  ★ 기본 표준 (HashiCorp Vault)   │
+  # │    provider=nhn   → NhnKmsClient   (NHN Cloud SKM, 레거시)          │
+  # │    provider=noop  → NoOpKmsClient  (Base64 패스스루, 명시적 테스트)  │
+  # │    provider=local → LocalMasterKeyKmsClient (1.0.1: IDEM_HUB_KMS_MASTER_KEY 로 AES-GCM 봉인 — 설치본 기본, Vault 없이 prod 가능) │
+  # └─────────────────────────────────────────────────────────────────────┘
+  #
+  # [환경별 권장 설정]
+  #   local/CI   : IDEM_HUB_KMS_ENABLED=false
+  #   설치본     : IDEM_HUB_KMS_ENABLED=true  / IDEM_HUB_KMS_PROVIDER=local / IDEM_HUB_KMS_MASTER_KEY (compose·Helm 기본)
+  #   dev 서버   : IDEM_HUB_KMS_ENABLED=true  / IDEM_HUB_KMS_PROVIDER=vault
+  #   stage/prod : IDEM_HUB_KMS_ENABLED=true  / IDEM_HUB_KMS_PROVIDER=vault (가능하면) 또는 local
+  #   NHN 유지   : IDEM_HUB_KMS_ENABLED=true  / IDEM_HUB_KMS_PROVIDER=nhn  (레거시)
+  kms:
+    # ── On/Off 스위치 ────────────────────────────────────────────────────
+    # false(기본): LocalKmsClient 활성화 — KMS 서버 없이 개발 가능
+    # true:        provider 값에 따라 실제 KMS 클라이언트 활성화
+    enabled:  ${IDEM_HUB_KMS_ENABLED:false}
+
+    # ── Provider 선택 (enabled=true 시에만 유효) ─────────────────────────
+    # vault : HashiCorp Vault Transit Engine (★ 운영 표준)
+    # nhn   : NHN Cloud Secure Key Manager  (레거시, 기존 운영 환경 유지용)
+    # noop  : Base64 패스스루 — enabled=true이지만 실제 암호화 없음 (테스트)
+    provider: ${IDEM_HUB_KMS_PROVIDER:vault}
+
+    # ── 공통 타임아웃 ────────────────────────────────────────────────────
+    connection-timeout-ms: ${IDEM_HUB_KMS_CONN_TIMEOUT_MS:3000}
+    request-timeout-ms:    ${IDEM_HUB_KMS_REQ_TIMEOUT_MS:5000}
+
+    # ── HashiCorp Vault Transit Engine (provider=vault) ──────────────────
+    # 업계 표준 KMS. 온프레미스·클라우드·하이브리드 환경 모두 지원.
+    # Transit Engine: 키 재료는 Vault 내부에만 존재, 앱은 ciphertext만 보관.
+    #
+    # [Vault 빠른 시작 — docker-compose 개발 환경]
+    #   VAULT_ADDR=http://localhost:8200
+    #   VAULT_TOKEN=dev-root-token
+    #   vault secrets enable transit
+    #   vault write -f transit/keys/idem-handoff-key
+    #
+    # [K8s 운영 — Kubernetes Auth 권장]
+    #   VAULT_AUTH_METHOD=kubernetes
+    #   VAULT_K8S_ROLE=ido
+    vault:
+      # Vault 서버 주소 — 환경변수 VAULT_ADDR 우선
+      address:      ${VAULT_ADDR:http://vault:8200}
+
+      # Transit 시크릿 엔진 마운트 경로 (vault secrets enable -path=transit transit)
+      transit-path: ${VAULT_TRANSIT_PATH:transit}
+
+      # Transit 키 이름 (vault write -f transit/keys/idem-handoff-key)
+      key-name:     ${VAULT_TRANSIT_KEY:idem-handoff-key}
+
+      # 인증 방식: token | approle | kubernetes
+      # 환경변수 VAULT_AUTH_METHOD로 오버라이드 가능
+      auth-method:  ${VAULT_AUTH_METHOD:token}
+
+      # Token 인증 전용 (auth-method=token, 개발용)
+      # 운영: 절대 소스 코드에 직접 기재 금지 — K8s Secret VAULT_TOKEN으로 주입
+      token:        ${VAULT_TOKEN:}
+
+      # HCP Vault Dedicated 전용 Namespace (자체 호스팅 Vault는 비워둠)
+      namespace:    ${VAULT_NAMESPACE:}
+
+      # ── F5.2 Escape Hatch (Sprint α-1) ─────────────────────────────────
+      # 토큰 획득 실패 시 startup을 차단할지 여부.
+      #   false (기본): 토큰 획득 실패 시 IllegalStateException → startup 차단 → Pod 재시작
+      #   true        : 경고만 출력하고 startup 진행 (테스트·일시 격리 전용, 운영 금지)
+      # 환경변수: IDEM_HUB_KMS_VAULT_ALLOW_EMPTY_TOKEN
+      allow-empty-token: ${IDEM_HUB_KMS_VAULT_ALLOW_EMPTY_TOKEN:false}
+
+    # ── LocalKmsClient F5.1 Escape Hatch (Sprint α-1) ─────────────────────
+    # @Profile("!prod & !stage") 어노테이션 + matchIfMissing=false 로 1차 가드.
+    # @PostConstruct 부팅 가드가 활성 프로파일에 prod/stage 포함 시 fail-fast.
+    # 이 escape hatch는 부팅 가드를 우회하지만 평문 키 모드는 그대로이므로
+    # 운영 환경 절대 사용 금지.
+    local:
+      # ── 로컬 마스터 키 (provider=local, 1.0.1) ─────────────────────────
+      master-key: ${IDEM_HUB_KMS_MASTER_KEY:}                              # base64 32바이트 — 비면 기동 거부
+      accept-legacy-plaintext: ${IDEM_HUB_KMS_LOCAL_ACCEPT_LEGACY:true}    # 1.0(KMS Off) 이 남긴 평문 재료를 WARN 과 함께 읽는다. 새 설치본은 false 권장
+      allow-in-prod: ${IDEM_HUB_KMS_LOCAL_ALLOW_IN_PROD:false}
+
+    # ── NHN Cloud Secure Key Manager (provider=nhn, 레거시) ─────────────
+    # 기존 NHN Cloud 운영 환경 유지를 위한 레거시 옵션.
+    # 신규 환경은 provider=vault 사용 권장.
+    # API: https://docs.nhncloud.com/ko/Security/Secure Key Manager/ko/api-guide-v1.0/
+    nhn:
+      endpoint:    ${NHN_SKM_ENDPOINT:https://api-keymanager.nhncloudservice.com}
+      appkey:      ${NHN_SKM_APPKEY:}
+      # mode: secret(기본) | envelope
+      # secret:   SKM 기밀 데이터에서 키 재료 직접 조회 (keyId를 DB에 보관)
+      # envelope: SKM 대칭 키로 DEK 암/복호화 (ciphertext를 DB에 보관)
+      mode:        ${NHN_SKM_MODE:secret}
+      aes-key-id:  ${NHN_SKM_AES_KEY_ID:}
+      hmac-key-id: ${NHN_SKM_HMAC_KEY_ID:}
+
   # ── D1-b: Kafka 선택 의존 (docs/generalization-plan.md D1, docs/install.md) ──
   # false(기본): 브로커 없이 기동. 토픽 생성·컨슈머·Kafka 릴레이(F-30)·감사 Kafka 발행(F-03) 정지,
   #              idem_hub.outbox 는 IdoOutboxRelay 가 같은 프로세스의 컨슈머로 배달, 감사는 DB 저장(F-04)만.

@@ -42,6 +42,7 @@ public final class LegacyNames {
         KEY_ALIAS.put("idem.hub.qim.", "idem.hub.registry.");
         KEY_ALIAS.put("idem.hub.q-authz.", "idem.hub.authz.");
         KEY_ALIAS.put("idem.hub.qsign.", "idem.hub.gate.");
+        KEY_ALIAS.put("idem.hub.kms.", "idem.kms.");   // 2.0 PR-2.0-2c-1: KMS 클라이언트가 idem-common 으로 가며 키가 앱과 무관해졌다
         KEY_ALIAS.put("idem.hub.kafka.topic-qim-", "idem.hub.kafka.topic-registry-");
         KEY_ALIAS.put("idem.hub.internal.callers.q-sign", "idem.hub.internal.callers.idem-gate");
         KEY_ALIAS.put("idem.hub.internal.callers.outbox-relay", "idem.hub.internal.callers.idem-relay");

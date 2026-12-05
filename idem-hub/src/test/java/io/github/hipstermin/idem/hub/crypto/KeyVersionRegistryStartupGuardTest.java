@@ -3,7 +3,7 @@ package io.github.hipstermin.idem.hub.crypto;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
-import io.github.hipstermin.idem.hub.crypto.kms.KmsClient;
+import io.github.hipstermin.idem.common.crypto.kms.KmsClient;
 import java.util.Base64;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;

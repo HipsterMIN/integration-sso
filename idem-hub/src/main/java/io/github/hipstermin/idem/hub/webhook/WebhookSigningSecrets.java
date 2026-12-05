@@ -1,7 +1,7 @@
 package io.github.hipstermin.idem.hub.webhook;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
-import io.github.hipstermin.idem.hub.crypto.kms.KmsClient;
+import io.github.hipstermin.idem.common.crypto.kms.KmsClient;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;

@@ -1,9 +1,9 @@
 package io.github.hipstermin.idem.hub.crypto;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
+import io.github.hipstermin.idem.common.crypto.kms.KmsClient;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
-import io.github.hipstermin.idem.hub.crypto.kms.KmsClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;

@@ -10,7 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
-import io.github.hipstermin.idem.hub.crypto.kms.KmsClient;
+import io.github.hipstermin.idem.common.crypto.kms.KmsClient;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
