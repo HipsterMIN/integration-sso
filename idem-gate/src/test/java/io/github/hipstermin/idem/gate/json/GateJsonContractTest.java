@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.UserEvent;
 import io.github.hipstermin.idem.common.json.JsonContractExpectations;
 import io.github.hipstermin.idem.common.json.JsonContractProbe;
+import io.github.hipstermin.idem.gate.config.GateRedisConfig;
 import io.github.hipstermin.idem.gate.config.KafkaConsumerConfig;
 import io.github.hipstermin.idem.gate.config.KafkaProducerConfig;
 import io.github.hipstermin.idem.gate.config.QSignWebConfig;
@@ -20,12 +21,16 @@ import io.github.hipstermin.idem.gate.oidcfront.AccessDecisionCache;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -93,6 +98,31 @@ class GateJsonContractTest {
         assertThat(stored.get()).isEqualTo(allowedJson);
         when(ops.get(anyString())).thenReturn(allowedJson);
         assertThat(cache.get("client-1", "sub-1")).contains(allowed);
+    }
+
+    @Test
+    @DisplayName("RedisTemplate 값 직렬화기 — 타입 정보(@class)를 넣는 기본 직렬화기: 문자열은 JSON 문자열 그대로, 객체는 @class 와 함께 왕복한다")
+    @SuppressWarnings("unchecked")
+    void redisTemplateSerializer() {
+        // gate 의 RedisTemplate<String, Object> 는 hub·registry 와 달리 매퍼를 넘기지 않는다 — Spring 의 기본(타입 정보 포함)이다
+        RedisSerializer<Object> values = (RedisSerializer<Object>) new GateRedisConfig()
+                .redisTemplate(mock(RedisConnectionFactory.class)).getValueSerializer();
+
+        // PkceService 가 저장하는 값은 문자열이다("S256:<challenge>") — 따옴표가 붙은 JSON 문자열로 남는다
+        assertThat(new String(values.serialize("S256:abc"), StandardCharsets.UTF_8)).isEqualTo("\"S256:abc\"");
+        assertThat(values.deserialize("\"S256:abc\"".getBytes(StandardCharsets.UTF_8))).isEqualTo("S256:abc");
+
+        // 객체는 @class 를 달고 나가고, 읽을 때 그 타입으로 돌아온다(넣은 순서 그대로)
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("zz", 1);
+        map.put("aa", "two");
+        String typed = "{\"@class\":\"java.util.LinkedHashMap\",\"zz\":1,\"aa\":\"two\"}";
+        assertThat(new String(values.serialize(map), StandardCharsets.UTF_8)).isEqualTo(typed);
+        assertThat(values.deserialize(typed.getBytes(StandardCharsets.UTF_8))).isInstanceOf(LinkedHashMap.class).isEqualTo(map);
+
+        // 키가 없을 때의 모양
+        assertThat(values.deserialize(null)).isNull();
+        assertThat(values.deserialize(new byte[0])).isNull();
     }
 
     @Test

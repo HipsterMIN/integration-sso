@@ -212,6 +212,7 @@ Spring Boot 4.2 에는 `spring.jackson.use-jackson2-defaults`(기본 false)가 �
 | 웹 매퍼 | hub `IdoWebConfig` · gate `QSignWebConfig` · tenant-sample `AgencyWebConfig` · hub `HandoffLoginRequestStore` | `WRITE_ISO` | `READ_LENIENT` |
 | Spring Boot 자동 구성 | registry · authz(각 앱의 `application.yml`) | `WRITE_BOOT` | `READ_LENIENT` |
 | Redis 직렬화기 | hub `redisTemplate`·캐시 4종 · registry `qimRedisTemplate` | `WRITE_ISO_UTF8_BYTES` | `READ_STRICT_REDIS` |
+| Redis 직렬화기(Spring 기본 — 매퍼를 넘기지 않는다) | gate `redisTemplate` | 문자열은 JSON 문자열, 객체는 `@class` 와 함께 | 왕복 |
 | Kafka 생산자 | hub · gate · registry | `WRITE_ISO_UTF8_BYTES` | — |
 | Kafka 소비자 | hub · gate · tenant-sample | — | 느슨하다(깨진 값은 null) |
 | 상태 저장용 매퍼 | `KeycloakStateEntry` · `IdoOidcStateEntry` · `AdminSessionStore` · `AccessDecisionCache` | 값의 정확한 JSON | 왕복 |
