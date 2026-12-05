@@ -12,6 +12,9 @@ dependencies {
     // 2.0 PR-2.0-2b: Spring Security — 자체 발급 엔진(ADR-016)의 토대. 지금은 "전부 통과" 체인 하나뿐이고(GateSecurityConfig)
     // 발급 엔드포인트의 체인은 2c 에서 올린다. 이 의존성만 넣고 체인을 두지 않으면 gate 의 모든 경로가 401 이 된다.
     implementation("org.springframework.boot:spring-boot-starter-security")
+    // 2.0 PR-2.0-2c-2: 발급 엔진(Spring Security authorization server) — 지금 쓰는 것은 JwtEncoder 계약과 JWKS(Nimbus)뿐이고
+    // 엔드포인트의 체인은 2c-4 에서 올린다. idem.gate.issuer.enabled(기본 false) 뒤에 있다.
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-authorization-server")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")   // 1.1.1 G1-4: /actuator/prometheus (종전에는 노출 설정만 있고 레지스트리가 없어 404)
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
