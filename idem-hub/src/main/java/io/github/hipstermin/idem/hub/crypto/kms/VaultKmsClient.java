@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.crypto.kms;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.hipstermin.idem.common.http.Jackson2Http;
 import jakarta.annotation.PostConstruct;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -227,7 +228,7 @@ public class VaultKmsClient implements KmsClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectionTimeoutMs);
         factory.setReadTimeout(requestTimeoutMs);
-        this.restTemplate = new RestTemplate(factory);
+        this.restTemplate = Jackson2Http.pin(new RestTemplate(factory));
 
         try {
             this.clientToken = acquireToken();

@@ -42,7 +42,9 @@ class UserControllerSubjectKeyTest {
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(new UserController(
-                userRegistrationService, userRepository, diGenerationService, outboxService, ciCryptoService)).build();
+                userRegistrationService, userRepository, diGenerationService, outboxService, ciCryptoService))
+                .setMessageConverters(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter())   // 2.0 1단계: 운영 구성처럼 Jackson 2 로(standalone 기본은 Jackson 3)
+                .build();
     }
 
     private QimUserJpaEntity user(String scheme, String encKey) {

@@ -7,11 +7,12 @@ plugins {
 dependencies {
     implementation(project(":idem-common"))
 
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")   // 1.1.1 G1-4: /actuator/prometheus (종전에는 노출 설정만 있고 레지스트리가 없어 404)
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")   // 2.0: @DataJpaTest·TestEntityManager (Boot 4 테스트 모듈)
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
 
     // ── DB 드라이버 ──────────────────────────────────────────────────────────
@@ -22,11 +23,11 @@ dependencies {
 
     // ── Flyway ───────────────────────────────────────────────────────────────
     // 벤더별 스크립트: db/migration/{vendor} (postgresql = 기준선 V1, mariadb = 종전 V1~V9 이력)
-    implementation("org.flywaydb:flyway-core")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.flywaydb:flyway-mysql")
 
-    implementation("org.springframework.kafka:spring-kafka")
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
 
     // ── 테스트 ───────────────────────────────────────────────────────────────
     testImplementation("org.springframework.boot:spring-boot-starter-test")

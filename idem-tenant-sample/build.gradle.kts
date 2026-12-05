@@ -8,23 +8,25 @@ dependencies {
     implementation(project(":idem-common"))
 
     // Web / Validation / Actuator
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
+    implementation("org.springframework.boot:spring-boot-restclient")   // 2.0: RestTemplateBuilder (Boot 4 에서 모듈 분리)
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 
     // Data
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")   // 2.0: @DataJpaTest·TestEntityManager (Boot 4 테스트 모듈)
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.postgresql:postgresql")
-    implementation("org.flywaydb:flyway-core")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
 
     // Kafka (PoC 전용 — 운영 시 제거 예정)
-    implementation("org.springframework.kafka:spring-kafka")
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
 
     // Resilience4j — IdO Verify API Circuit Breaker / Retry
-    implementation("io.github.resilience4j:resilience4j-spring-boot3:2.2.0")
-    implementation("org.springframework.boot:spring-boot-starter-aop")
+    implementation("io.github.resilience4j:resilience4j-spring-boot4:2.4.0")
+    implementation("org.springframework.boot:spring-boot-starter-aspectj")
 
     // Jackson (HMAC 서명 검증용 ObjectMapper)
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")

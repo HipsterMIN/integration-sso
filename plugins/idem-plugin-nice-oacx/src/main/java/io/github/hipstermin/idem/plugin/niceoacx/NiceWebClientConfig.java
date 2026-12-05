@@ -29,6 +29,11 @@ public final class NiceWebClientConfig {
         return WebClient.builder()
                 .baseUrl(props.getBaseUrl())
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
+                // 2.0 1단계(Jackson 2 공존): WebClient 기본 코덱은 Jackson 3 을 먼저 고른다 — 종전처럼 Jackson 2 로 보내고 읽는다(2단계에서 지운다)
+                .codecs(c -> {
+                    c.customCodecs().register(new org.springframework.http.codec.json.Jackson2JsonDecoder());
+                    c.customCodecs().register(new org.springframework.http.codec.json.Jackson2JsonEncoder());
+                })
                 .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .defaultHeader(NICE_DEV_LANG_HEADER, NICE_DEV_LANG_VALUE)

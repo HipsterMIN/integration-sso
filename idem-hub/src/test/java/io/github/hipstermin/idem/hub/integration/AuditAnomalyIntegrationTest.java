@@ -14,7 +14,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -45,12 +45,17 @@ class AuditAnomalyIntegrationTest extends IntegrationTestBase {
                 UuidV7.generate(), cat, action, actorType, actor, agency, ip, "it-anomaly", "idem-hub", outcome, detail, Timestamp.from(at));
     }
 
+    private long scannedTotal() {
+        return jdbc.queryForObject("SELECT scanned_total FROM idem_hub.audit_anomaly_cursor WHERE id = 1", Long.class);
+    }
+
     @Test
     @DisplayName("로그인 실패 버스트 → 플래그 1건(축당 하나) · 재검증 반복 → TICKET_REPLAY · 목록/통계 · 검토 → 정밀도 · 감사 ANOMALY_REVIEWED")
     void endToEnd() throws Exception {
         // 커서 초기화 — 지금까지의 감사 행은 소급하지 않는다
         scorer.scoreOnce();
         jdbc.update("DELETE FROM idem_hub.audit_anomaly_flag");
+        long scannedBefore = scannedTotal();
         Instant base = Instant.now().minusSeconds(60);
 
         // ① 같은 계정의 로그인 실패 7건(10분 창) — 임계 5 를 넘는 6·7번째 행이 후보지만 플래그는 첫 초과에서 한 번만
@@ -60,9 +65,15 @@ class AuditAnomalyIntegrationTest extends IntegrationTestBase {
         // ③ 정상 행 — 플래그 없음
         audit("HANDOFF", "HANDOFF_VERIFIED", "AGENCY", null, "AG_REPLAY_IT", null, "SUCCESS", null, base.plusSeconds(20));
 
+        // 같은 컨텍스트에서 아웃박스 릴레이(500ms 주기)가 돈다. 앞선 테스트 클래스가 남긴 PENDING 이벤트를 이 사이에 배달하면
+        // 소비자가 남기는 비동기 감사 행(HANDOFF_*_PROCESSED 등)이 같은 배치에 섞여 11 + α 가 된다. 그래서 "정확히 11" 이 아니라
+        // 내 11건을 다 읽었는지 · 돌려준 건수가 커서에 더한 건수와 같은지 · 커서가 내 마지막 행을 지났는지를 본다.
         int scanned = scorer.scoreOnce();
-        assertThat(scanned).isEqualTo(11);
-        assertThat(scorer.scoreOnce()).isZero();   // 커서가 앞으로 갔다
+        assertThat(scanned).isGreaterThanOrEqualTo(11);
+        assertThat(scannedTotal() - scannedBefore).isEqualTo(scanned);
+        assertThat(jdbc.queryForObject("SELECT (SELECT last_audit_id FROM idem_hub.audit_anomaly_cursor WHERE id = 1) "
+                + ">= (SELECT MAX(audit_id) FROM idem_hub.audit_log WHERE correlation_id = 'it-anomaly')", Boolean.class)).isTrue();   // 커서가 앞으로 갔다
+        assertThat(scorer.scoreOnce()).isLessThan(11);   // 다시 돌려도 내 행을 또 읽지 않는다
 
         List<Map<String, Object>> flags = jdbc.queryForList("SELECT rule, severity, score, subject, review FROM idem_hub.audit_anomaly_flag ORDER BY rule");
         assertThat(flags).hasSize(2);

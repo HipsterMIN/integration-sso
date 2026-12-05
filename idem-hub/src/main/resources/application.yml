@@ -896,10 +896,13 @@ management:
     # W3C TraceContext 전파 (traceparent 헤더)
     propagation:
       type: W3C
-  otlp:
+  # 2.0 (Boot 4): management.otlp.tracing.* 는 management.opentelemetry.tracing.export.otlp.* 로 옮겨졌다(옛 키는 더는 묶이지 않는다)
+  opentelemetry:
     tracing:
-      endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
-      timeout: 5s
+      export:
+        otlp:
+          endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+          timeout: 5s
 
 
 logging:

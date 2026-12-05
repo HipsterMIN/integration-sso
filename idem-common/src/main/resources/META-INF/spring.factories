@@ -1,3 +1,4 @@
-org.springframework.boot.env.EnvironmentPostProcessor=\
+org.springframework.boot.EnvironmentPostProcessor=\
 io.github.hipstermin.idem.common.naming.LegacyNamesEnvironmentPostProcessor,\
-io.github.hipstermin.idem.common.messaging.KafkaOptionalEnvironmentPostProcessor
+io.github.hipstermin.idem.common.messaging.KafkaOptionalEnvironmentPostProcessor,\
+io.github.hipstermin.idem.common.http.Jackson2CoexistenceEnvironmentPostProcessor

@@ -25,7 +25,7 @@ class GlobalExceptionHandlerTest {
         String probe() { return "ok"; }
 
         @GetMapping("/missing")
-        String missing() throws NoResourceFoundException { throw new NoResourceFoundException(org.springframework.http.HttpMethod.GET, "/missing/secret"); }
+        String missing() throws NoResourceFoundException { throw new NoResourceFoundException(org.springframework.http.HttpMethod.GET, "/missing/secret", "missing/secret"); }
 
         @GetMapping("/no-handler")
         String noHandler() throws NoHandlerFoundException { throw new NoHandlerFoundException("GET", "/no-handler/secret", new org.springframework.http.HttpHeaders()); }

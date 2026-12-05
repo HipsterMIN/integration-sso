@@ -52,6 +52,7 @@ import org.testcontainers.utility.DockerImageName;
  * AGSID 발급 / 세션 라이프사이클) 회귀 방어에 집중한다.
  */
 @Tag("e2e")
+@org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate   // 2.0 (Boot 4): @SpringBootTest 가 더는 TestRestTemplate 을 주지 않는다
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
 @ActiveProfiles("e2e-test")
 @Testcontainers

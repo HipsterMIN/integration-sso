@@ -7,7 +7,7 @@ val sonarVersion   = "5.1.0.4882"  // SonarQube/SonarCloud
 
 plugins {
     java
-    id("org.springframework.boot")            version "3.5.16"      apply false
+    id("org.springframework.boot")            version "4.2.0"      apply false
     id("io.spring.dependency-management")     version "1.1.7"       apply false
     // ── P3-04: 보안 스캔 & 코드 품질 플러그인 (루트 전용) ──────────────────────
     id("org.owasp.dependencycheck")           version "12.2.2"      apply true
@@ -33,7 +33,7 @@ allprojects {
 //
 // ※ mockitoAgent 설정은 루트에서 subprojects {} 블록 전에 정의해야
 //    아래 tasks.withType<Test> 블록에서 configurations["mockitoAgent"]를 참조할 수 있음.
-val mockitoAgentVersion = "1.17.8"  // mockito-core가 전이하는 byte-buddy-agent 버전과 동기화
+val mockitoAgentVersion = "1.18.17"  // mockito-core가 전이하는 byte-buddy-agent 버전과 동기화
 
 // ── Windows/Linux 공통 강제 clean 설정 (루트 + 서브모듈) ───────────────────────
 fun Project.configureForceCleanBuildDir() {
@@ -97,28 +97,20 @@ subprojects {
         }
     }
 
-    // G2-5 취약점 점검 1회차(2026-10, docs/certification/vulnerability-review-2026-10.md): Spring Boot 3.5.16 BOM 이
-    // 아직 못 미치는 패치는 BOM 속성을 덮어쓴다(io.spring.dependency-management — 프로젝트 속성이 BOM 속성보다 우선).
-    // 다음 Spring Boot 올림 때 BOM 값이 여기 값 이상이면 줄을 지운다.
-    extra["tomcat.version"]      = "10.1.60"       // BOM 10.1.55 — CVE-2026-65182·65905·68525 는 10.1.58+
-    extra["netty.version"]       = "4.1.139.Final" // BOM 4.1.135 — CVE-2026-75595(SNI 우회, CRITICAL) 는 4.1.137+, DoS 5건은 4.1.136+
-    extra["jackson-bom.version"] = "2.21.7"        // BOM 2.21.4 — CVE-2026-68497 은 2.21.6+, 89407·89425·91776·91777 은 2.21.7+
-    extra["postgresql.version"]  = "42.7.14"       // BOM 42.7.11 — CVE-2026-54291(scram-client) 은 42.7.12+
-    extra["httpclient5.version"] = "5.6.4"         // BOM 5.5.2 — httpcore5 5.4 계열을 요구하는 첫 줄기
-    extra["httpcore5.version"]   = "5.4.4"         // BOM 5.3.6 — CVE-2026-54399·54428 은 5.4.3+
-    extra["log4j2.version"]      = "2.25.5"        // BOM 2.24.3 — log4j-api CVE-2026-49844 은 2.25.5+ (우리는 api + to-slf4j 브리지만 싣는다, OWASP 가 잡음)
-    extra["commons-lang3.version"] = "3.18.0"      // BOM 3.17.0 — CVE-2025-48924(ClassUtils 재귀) 는 3.18.0+ (OWASP 가 잡음)
+    // 2.0 (Spring Boot 4.2): 1.1.x 의 BOM 속성 덮어쓰기 8종(tomcat·netty·jackson-bom·postgresql·httpclient5·httpcore5·log4j2·commons-lang3)은
+    // 4.2.0 BOM 값이 전부 그 이상이라 지웠다. 새로 필요해지면 여기에 extra["<속성>.version"] 로 다시 적는다.
 
     // BOM import — 플러그인 apply 후 타입 캐스팅으로 접근
     configure<DependencyManagementExtension> {
         imports {
-            mavenBom("org.springframework.boot:spring-boot-dependencies:3.5.16")
+            mavenBom("org.springframework.boot:spring-boot-dependencies:4.2.0")
         }
         dependencies {
-            // kafka-clients 3.9.2 가 전이하는 유지 관리 포크 at.yawk.lz4:lz4-java 1.10.1 — CVE-2026-106451(네이티브 라이브러리를
-            // 공유 임시 디렉터리에 풀어 다른 로컬 사용자가 바꿔치기 가능, HIGH) 는 1.11.4+. BOM 에 속성이 없어 직접 관리 (1.1.2, 머지 뒤 Trivy)
+            // kafka-clients 가 전이하는 유지 관리 포크 at.yawk.lz4:lz4-java(3.9.2 는 1.10.1, 4.4.0 은 1.11.2) — CVE-2026-106451(네이티브 라이브러리를
+            // 공유 임시 디렉터리에 풀어 다른 로컬 사용자가 바꿔치기 가능, HIGH) 는 1.11.4+. BOM 에 속성이 없어 직접 관리 (1.1.2, 머지 뒤 Trivy.
+            // 2.0 Spring Boot 4.2 에서 다시 확인 — kafka-clients 4.4.0 의 값이 아직 수정판 아래라 유지)
             dependency("at.yawk.lz4:lz4-java:1.11.4")
-            // kafka-clients 3.9.2 가 전이하는 org.xerial.snappy:snappy-java 1.1.10.5 — CVE-2026-108106(해제 버퍼를 입력이 적어 온 길이대로
+            // kafka-clients 가 전이하는 org.xerial.snappy:snappy-java(3.9.2 는 1.1.10.5, 4.4.0 은 1.1.10.7) — CVE-2026-108106(해제 버퍼를 입력이 적어 온 길이대로
             // 잡음)·CVE-2026-93451(uncompress*Array 버퍼 넘침, 둘 다 HIGH) 는 1.1.10.9+, kafka-clients 가 배치를 풀 때 쓰는
             // SnappyInputStream 의 보강(헤더만으로 큰 버퍼를 잡게 하는 입력·연결 헤더 재귀)과 버퍼 이중 반납은 1.1.10.10+, 그 뒤 두 판은
             // 보강이 만든 회귀 수정. BOM 에 속성이 없어 직접 관리 (1.2 PR-1.2-3b, main run 43160969761·43353550972 의 Trivy). Idem 은 lz4 로만 보낸다 —
@@ -126,8 +118,6 @@ subprojects {
             dependency("org.xerial.snappy:snappy-java:1.1.10.12")
         }
     }
-
-    val testcontainersVersion = "1.20.4"
 
     run {
         dependencies {
@@ -139,13 +129,18 @@ subprojects {
 
             // Test
             "testImplementation"("org.springframework.boot:spring-boot-starter-test")
+            if (project.name != "idem-sdk-java") {   // SDK 는 Java 8 대상 — Spring 테스트 스택을 받지 않는다
+                // 2.0 (Boot 4): @WebMvcTest·MockMvc 자동 구성, TestRestTemplate 은 기술별 테스트 모듈에 있다
+                "testImplementation"("org.springframework.boot:spring-boot-starter-webmvc-test")
+                "testImplementation"("org.springframework.boot:spring-boot-resttestclient")
+                "testImplementation"("org.springframework.boot:spring-boot-restclient")
+            }
             "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
 
             // Testcontainers BOM + 모듈
-            "testImplementation"(platform("org.testcontainers:testcontainers-bom:$testcontainersVersion"))
-            "testImplementation"("org.testcontainers:junit-jupiter")
-            "testImplementation"("org.testcontainers:postgresql")
-            "testImplementation"("org.testcontainers:kafka")
+            "testImplementation"("org.testcontainers:testcontainers-junit-jupiter")
+            "testImplementation"("org.testcontainers:testcontainers-postgresql")
+            "testImplementation"("org.testcontainers:testcontainers-kafka")
             "testImplementation"("org.springframework.boot:spring-boot-testcontainers")
         }
     }

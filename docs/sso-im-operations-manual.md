@@ -637,8 +637,11 @@ management.endpoint.health.group:
 
 ```yaml
 management.tracing.sampling.probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
-management.otlp.tracing.endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+management.opentelemetry.tracing.export.otlp.endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
 ```
+
+> 2.0(Spring Boot 4)부터 속성 키가 `management.otlp.tracing.endpoint` 에서 위 이름으로 바뀌었다. 환경변수 `OTLP_ENDPOINT` 는 그대로다.
+> 내보내기만 끄려면 `management.tracing.export.otlp.enabled=false` (hub `application-local.yml` 이 이렇게 한다).
 
 운영 권장 샘플링: **0.1 ~ 0.3** (10% ~ 30%). W3C TraceContext (`traceparent`)
 헤더로 FE → IdO → Q-IM / Q-Sign 추적.

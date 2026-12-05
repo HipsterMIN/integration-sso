@@ -706,6 +706,8 @@ jobs:
   # ═══════════════════════════════════════════════════════════════════════════
   # ═══════════════════════════════════════════════════════════════════════════
   # 1.1 PR-6: 변경 경로 — PR 에서 K8s 리허설(k8s-rehearsal)을 돌릴지, docker-build-check 가 리허설용 이미지 아카이브를 남길지 정한다
+  # 2.0 PR-2.0-1a: 이미지 내용이 통째로 달라지는 변경(루트 build.gradle.kts 의 플랫폼·BOM, Dockerfile)도 k8s 로 본다 —
+  #   Spring Boot 올림 같은 변경이 main 에 들어간 뒤에야 처음 K8s 에 뜨는 일이 없게 한다. 모듈별 build.gradle.kts 는 넣지 않았다(잦고 범위가 좁다).
   # ═══════════════════════════════════════════════════════════════════════════
   changes:
     name: 변경 경로
@@ -726,6 +728,8 @@ jobs:
               - 'scripts/ci/install-smoke.sh'
               - 'scripts/lib/**'
               - '.github/workflows/ci.yml'
+              - 'build.gradle.kts'
+              - '**/Dockerfile*'
             release:
               - 'scripts/release/**'
               - 'infra/docker/compose.install.yml'

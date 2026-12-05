@@ -47,7 +47,7 @@ java {
 
 // ── 루트 subprojects 블록에서 상속된 Spring Boot BOM을 SDK에서 제외 ────────────
 // SDK는 Spring 의존성 없음: 루트의 dependencyManagement → spring-boot-starter-test 등
-// Java 8 타겟과 충돌하는 Spring Boot 3.x (JVM 17+) 의존성 전이 차단
+// Java 8 타겟과 충돌하는 Spring Boot(3.x·4.x 모두 JVM 17+) 의존성 전이 차단
 configurations.all {
     resolutionStrategy.eachDependency {
         // 루트 subprojects 블록이 주입하는 Spring Boot Testcontainers 의존성 강제 제외
@@ -83,6 +83,8 @@ tasks.withType<JavaCompile>().configureEach {
 
 // ── 명시적 버전 선언: Spring BOM 없이 독립적으로 의존성 버전 관리 ─────────────────
 val junitVersion        = "5.11.4"
+// 2.0: 루트의 Spring Boot 4 BOM 은 JUnit 6(Java 17+)을 관리한다 — SDK 는 Java 8 대상이라 JUnit 5 줄기에 남는다(BOM 속성을 이 모듈에서만 덮어쓴다)
+extra["junit-jupiter.version"] = junitVersion
 val mockitoVersion      = "5.12.0"
 val assertjVersion      = "3.26.3"
 val okhttpVersion       = "4.12.0"

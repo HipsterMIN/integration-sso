@@ -11,8 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +37,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
  *
  * <p>Docker 가 없으면({@code DOCKER_UNAVAILABLE=true}) 건너뛴다 — CI 는 단위 테스트만.
  */
+@org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate   // 2.0 (Boot 4): @SpringBootTest 가 더는 TestRestTemplate 을 주지 않는다
 @SpringBootTest(classes = QImApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DisabledIfEnvironmentVariable(named = "DOCKER_UNAVAILABLE", matches = "true")
 @DisplayName("E-6 KR 기업회원 이관 — 이관 도구의 API 순서를 KR registry 에 그대로 (실제 PostgreSQL)")

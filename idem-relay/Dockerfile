@@ -80,9 +80,9 @@ RUN --mount=type=cache,target=/root/.gradle \
         --build-cache && \
     # JAR 레이어 추출 (레이어별 Docker COPY 최적화)
     mkdir -p /workspace/layers && \
-    java -Djarmode=layertools \
+    java -Djarmode=tools \
          -jar /workspace/idem-relay/build/libs/idem-relay-*.jar \
-         extract --destination /workspace/layers
+         extract --layers --launcher --destination /workspace/layers
 
 # ── Stage 3: Runtime ─────────────────────────────────────────────────────────
 FROM eclipse-temurin:${JAVA_VERSION}-jre-alpine AS runtime

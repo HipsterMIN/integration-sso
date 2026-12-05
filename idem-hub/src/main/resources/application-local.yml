@@ -78,9 +78,10 @@ management:
   tracing:
     sampling:
       probability: 0.0          # 샘플링 완전 비활성화 → Span 자체를 생성하지 않음
-  otlp:
-    tracing:
-      endpoint: ""               # 빈 값 → OTLP Exporter 전송 시도 자체 비활성화
+    # 2.0 (Boot 4): OTLP 추적 내보내기를 끈다 — 옛 방식(management.otlp.tracing.endpoint 를 빈 값으로)의 키는 더는 묶이지 않는다
+    export:
+      otlp:
+        enabled: false
 
   # F-10: 보안 헤더 OFF → FE 개발 중 CSP 오류 없음 (필요 시 ON으로 변경)
   security-headers:

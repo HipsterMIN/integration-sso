@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.gate.oidcfront;
 
+import io.github.hipstermin.idem.common.http.Jackson2Http;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -36,7 +37,7 @@ public class OidcFrontConfig {
         };
         factory.setConnectTimeout(props.getProxyConnectTimeoutMs());
         factory.setReadTimeout(props.getProxyReadTimeoutMs());
-        RestTemplate rt = new RestTemplate(factory);
+        RestTemplate rt = Jackson2Http.pin(new RestTemplate(factory));
         rt.setErrorHandler(new DefaultResponseErrorHandler() {
             @Override public boolean hasError(ClientHttpResponse response) { return false; }
         });

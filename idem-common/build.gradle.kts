@@ -6,10 +6,13 @@ dependencies {
     // S9 PR-2: 개명 5단계 스키마 자동 rename(FlywayMigrationStrategy) — Flyway 를 쓰는 앱에서만 활성 (compileOnly)
     compileOnly("org.flywaydb:flyway-core")
     compileOnly("org.springframework.boot:spring-boot-autoconfigure")
+    compileOnly("org.springframework.boot:spring-boot-flyway")   // 2.0: Flyway 자동 구성이 기술별 모듈로 갔다(LegacySchemaRenameAutoConfiguration)
 
-    api("org.springframework.boot:spring-boot-starter-web")
+    api("org.springframework.boot:spring-boot-starter-webmvc")
     api("org.springframework.boot:spring-boot-starter-validation")
-    api("org.springframework.kafka:spring-kafka")
+    api("org.springframework.boot:spring-boot-starter-kafka")
+    // 2.0 1단계: Boot 4 의 기본은 Jackson 3 이다 — Jackson 2 ObjectMapper 자동 구성(spring.jackson2.*)을 되살린다. 2단계(Jackson 3 이행)에서 지운다
+    api("org.springframework.boot:spring-boot-jackson2")
     api("com.fasterxml.jackson.core:jackson-databind")
     api("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
     api("org.apache.commons:commons-lang3")

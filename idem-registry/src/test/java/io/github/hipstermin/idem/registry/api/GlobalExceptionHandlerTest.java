@@ -70,7 +70,7 @@ class GlobalExceptionHandlerTest {
     @DisplayName("기본 리소스 핸들러가 던지는 NoResourceFoundException 도 404 로 매핑")
     void noResourceFound_maps404() {
         ResponseEntity<ErrorResponse> res = new GlobalExceptionHandler()
-                .handleNotFound(new NoResourceFoundException(HttpMethod.POST, "api/v1/internal/biz-members/convert"));
+                .handleNotFound(new NoResourceFoundException(HttpMethod.POST, "/api/v1/internal/biz-members/convert", "api/v1/internal/biz-members/convert"));
         assertThat(res.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(res.getBody()).isNotNull();
         assertThat(res.getBody().getCode()).isEqualTo("E-IM-404");
