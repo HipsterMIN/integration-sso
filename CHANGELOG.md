@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+_(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
+
+## [1.2.0] — 2026-12-05
+
+1.1.7 뒤의 **Keycloak 24.0 → 26.8.2** 와 그 리허설이 드러낸 후속을 묶은 릴리스다(플랜 §5.5 — 설치본의 Keycloak 환경변수 계약이 바뀌므로 마이너): PR-1.2-1 #292 설치본 계약(hostname v2·`KC_PROXY_HEADERS`·`KC_BOOTSTRAP_ADMIN_*`·프로브 9000) · PR-1.2-2 #293 26.8.2 의 관리 API 강화 2건 대응과 이미지 태그 패치 고정 · PR-1.2-3b #294 `snappy-java` 1.1.10.12(앱 이미지 8종의 HIGH 2건) · PR-1.2-3a #295 설치 realm 정리 — **비밀번호가 공개된 기본 계정 제거**(1.0.0 ~ 1.1.7 의 설치본에 들어 있었다)·표시 이름 Idem·한국어 로그인 화면·`sslRequired=external` · PR-1.2-3 #296 보수 창·연동기관 공지와 compose 컨테이너 리허설. Idem 의 API·DB 스키마 변경은 없다(Keycloak 스키마는 Keycloak 이 첫 기동에서 올린다). **이 판은 Keycloak 을 쓰는 마지막 판이고 체크포인트다** — GS 신청은 보류됐고(2026-12-01) 2.0 에서 Keycloak 을 뺀다(아래 "방향", `wiki/adr/ADR-016-own-oidc-provider.md`). 시험 대상으로 낸 판이 아니다.
+
+### 1.2.0 업그레이드 메모 (1.1.x → 1.2)
+
+> **이 절차를 쓸 설치본은 없다**(2026-12-05 확인 — 설치한 곳이 없다, `docs/execution-plan.md` §8 D14). 절차와 측정값은 기록으로 남긴다. 2.0 은 새 설치만 지원하고 이 절차·스크립트는 2.0 에서 지운다.
+
+0. **보수 창 전에** — 연동기관 공지(3영업일 전·당일, 문안은 `docs/sso-agency-operations-guide.md` §6.2), 1.2 이미지 미리 준비(창 안에서 빌드하지 않는다), 백업 유효성 검증. 창은 30분을 권한다(컨테이너 리허설: 정지부터 스크립트까지 68초, 되돌리기 71초 — PR-1.2-3). 1. **백업**(`scripts/ops/backup.sh`) — Keycloak 26 의 스키마·모델 마이그레이션은 되돌릴 수 없다. 2. 앱·Keycloak 정지 → 1.2 설치본(compose·`install.env.example` 의 Keycloak 변수 계약, PR-1.2-1) 으로 교체 → 기동(Keycloak 첫 기동에서 자동 마이그레이션, 샌드박스 12초). 3. **`scripts/upgrade/keycloak-realm-1.2.sh`** 를 한 번 실행 — Keycloak 26.8.2 의 관리 API 조건을 맞추고, **1.1.x 까지의 realm import 가 넣은 기본 시험 계정 `poc-testuser`(비밀번호가 저장소에 공개돼 있다)를 비활성화**하고, 표시 이름·한국어 로그인 화면·자리표시자 인증 제공자를 정리한다(PR-1.2-3a; 삭제는 `TEST_USER_ACTION=delete`, `sslRequired` 는 `SSL_REQUIRED=external` 을 줄 때만 바꾼다). 4. 설치본 스모크(④ 가 그 계정으로 로그인되지 않는지도 본다). Keycloak 세션은 전부 사라진다(기관 RP 사용자 재로그인, `refresh_token` 은 `invalid_grant`, Back-Channel Logout 은 오지 않는다; hub 의 FE 세션·관리자 세션은 남고, 창 직전의 Handoff 티켓은 60초 수명이라 만료). 기관 설정(issuer·client·JWKS)은 그대로다. 새 로그인부터 `sid` 는 24자 문자열(UUID 아님), client secret 은 다음 회전부터 86자. 되돌리기 = 백업 복구 + 이전 이미지·설치본(이미지 태그만 되돌리지 않는다). 절차 전문은 설치 매뉴얼 §5.
+
+- **SDK**: `idem-sdk-java 1.2.0` — 코드 변경 없음.
+- **검증**: 1.2.0 코드 상태의 CI — #296 머지 뒤 main run 47471526933(잡 21개 성공, 앱 이미지 10종 Trivy 0건)과 이 버전 커밋 PR 의 CI(차트·스크립트 경로가 바뀌어 K8s 리허설·오프라인 설치본까지 전체). 로컬 전체 테스트(2026-12-05, Docker — `test` + `integrationTest`): **1,954건 실패 0** — 단위 1,879(hub 727·common 457·registry 232·gate 137·tenant-sample 88·authz 70·SDK 40·KR hub 35·nice-oacx 30·KR registry 29·anyid 18·relay 10·mock-auth 6) + Testcontainers `integrationTest` 75(hub 65·gate 3·KR hub 7). tenant-sample 의 E2E 10건은 건너뜀으로 집계된다.
+- **하지 않은 것**: 사용자 환경 리허설(제품 Dockerfile 의 빌더 단계로 만든 이미지 그대로의 1회 — 샌드박스 컨테이너 리허설은 호스트에서 만든 jar 를 얹은 대역 이미지였다) — D14 로 하지 않는다 · 시험 항목표의 실행 결과 열과 형상 관리 대장의 1.2.0 재인용 — D15 로 하지 않는다(그 문서들의 수치는 1.1.7 과 1.2 의 PR 별 기록에 머문다) · OWASP Dependency-Check — 2026-11 에 NVD API 장애로 네 번 실패해 1.2 기간의 결과가 없다.
+
 ### 방향 — 1.2 는 Keycloak 을 쓰는 마지막 판 (2026-12-05 결정, 문서만)
 
 - **무엇**: Keycloak 을 2.0 에서 빼고 gate 를 발급 엔진으로 만든다(`wiki/adr/ADR-016-own-oidc-provider.md` — ADR-014 대체). GS 신청은 보류, SAML 은 2.1 이후, 2.0 은 새 설치만 지원한다(이관·호환 없음 — 설치한 곳이 없다). 결정 표 `docs/execution-plan.md` §8 D11~D15, 순서 `docs/post-1.0-plan.md` §0.2·§6.
@@ -72,10 +88,6 @@
 - **Keycloak 중계 로그인(D-19) 재실행**: 26.8.2(올린 realm)에서 로그인 프런트 `provider=broker:keycloak` 7홉 끝-끝 통과(verify `APPROVED`, 재검증 409, gate `auth_result`·hub `handoff_audit`). 프로브를 저장소에 넣었다 — `scripts/dev/broker-login-probe.py`(7 단계 판정, `docs/local-dev-workflow.md` §8); 지난달 프로브는 저장소 밖에 있다가 사라졌다.
 - **`third-party-scan` 26 첫 결과**(main `8ad3cbe` run 43160969761): `keycloak:26.8`(= 26.8.2, redhat 9.8) **OS 0 · jar 1**(HIGH — guava 33.6.0-jre CVE-2026-102554) ← 24.0 의 OS 22 + jar 77. 점검 문서 2회차 §8.
 - **리허설이 드러낸 것(이 PR 에서 고치지 않았다 — 플랜 §5.5 의 3a·3b·3c)**: ① 설치 realm 의 시험 계정 `poc-testuser`(비밀번호가 저장소에 있는 기본 계정)·표시 이름 "OnePass 통합인증"·자리표시자 카카오 IdP 활성·영어 로그인 화면(평가 문서 §8.6) ② 같은 main run 의 Trivy 가 앱 이미지 8종에 `snappy-java 1.1.10.5` HIGH 2건을 새로 보였다(수정판 1.1.10.9 — 2회차 문서 §8) ③ Keycloak 중계 로그인의 인가 URL 이 Keycloak 내부 주소로 만들어져 설치본 배치에서는 브라우저가 닿지 않는다(기본 꺼진 기능, §8.6 #7).
-
-### 1.2 업그레이드 메모 (1.1.x → 1.2, 작성 중 — 버전 커밋에서 확정)
-
-0. **보수 창 전에** — 연동기관 공지(3영업일 전·당일, 문안은 `docs/sso-agency-operations-guide.md` §6.2), 1.2 이미지 미리 준비(창 안에서 빌드하지 않는다), 백업 유효성 검증. 창은 30분을 권한다(컨테이너 리허설: 정지부터 스크립트까지 68초, 되돌리기 71초 — PR-1.2-3). 1. **백업**(`scripts/ops/backup.sh`) — Keycloak 26 의 스키마·모델 마이그레이션은 되돌릴 수 없다. 2. 앱·Keycloak 정지 → 1.2 설치본(compose·`install.env.example` 의 Keycloak 변수 계약, PR-1.2-1) 으로 교체 → 기동(Keycloak 첫 기동에서 자동 마이그레이션, 샌드박스 12초). 3. **`scripts/upgrade/keycloak-realm-1.2.sh`** 를 한 번 실행 — Keycloak 26.8.2 의 관리 API 조건을 맞추고, **1.1.x 까지의 realm import 가 넣은 기본 시험 계정 `poc-testuser`(비밀번호가 저장소에 공개돼 있다)를 비활성화**하고, 표시 이름·한국어 로그인 화면·자리표시자 인증 제공자를 정리한다(PR-1.2-3a; 삭제는 `TEST_USER_ACTION=delete`, `sslRequired` 는 `SSL_REQUIRED=external` 을 줄 때만 바꾼다). 4. 설치본 스모크(④ 가 그 계정으로 로그인되지 않는지도 본다). Keycloak 세션은 전부 사라진다(기관 RP 사용자 재로그인, `refresh_token` 은 `invalid_grant`, Back-Channel Logout 은 오지 않는다; hub 의 FE 세션·관리자 세션은 남고, 창 직전의 Handoff 티켓은 60초 수명이라 만료). 기관 설정(issuer·client·JWKS)은 그대로다. 새 로그인부터 `sid` 는 24자 문자열(UUID 아님), client secret 은 다음 회전부터 86자. 되돌리기 = 백업 복구 + 이전 이미지·설치본(이미지 태그만 되돌리지 않는다). 절차 전문은 설치 매뉴얼 §5.
 
 ### 1.2 · PR-1.2-1 — Keycloak 24.0 → 26.8 설치본 계약 (D9 결정 2026-10-29, 플랜 §5.5)
 
