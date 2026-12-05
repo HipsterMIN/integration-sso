@@ -7,6 +7,7 @@ import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEntity;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.repository.AgencyMetaJpaRepository;
+import io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore;
 import io.github.hipstermin.idem.hub.protocol.oidcrp.OidcRpClientProvisioner;
 import io.github.hipstermin.idem.hub.tenant.TenantJpaRepository;
 import java.util.Optional;
@@ -44,6 +45,7 @@ public class ServiceProfileService {
     private final JdbcTemplate            jdbcTemplate;
     private final AuditLogPublisher       auditLogPublisher;
     private final OidcRpClientProvisioner oidcRpProvisioner;
+    private final OidcClientSecretStore   oidcClientSecrets;
 
     @Transactional(readOnly = true)
     public ServiceProfile get(String serviceCode) {
@@ -97,6 +99,10 @@ public class ServiceProfileService {
         // OIDC_RP 가 아니고 이전에도 아니었으면 Keycloak 을 부르지 않는다(Keycloak 없는 설치본·테스트 무영향)
         if (requested.protocol().type() == IntegrationType.OIDC_RP || previousType == IntegrationType.OIDC_RP) {
             oidcRpProvisioner.sync(requested, adminId, correlationId);
+        }
+        // 2.0 (PR-2.0-2d-1): 표준 OIDC 를 그만 쓰는 서비스의 client secret 은 지운다 — 유형을 되돌렸을 때 옛 secret 이 되살아나지 않게
+        if (previousType == IntegrationType.OIDC_RP && requested.protocol().type() != IntegrationType.OIDC_RP) {
+            oidcClientSecrets.deleteAll(serviceCode);
         }
 
         recordHistory(serviceCode, saved.getPolicyVersion(), previousSnapshot, adminId,
