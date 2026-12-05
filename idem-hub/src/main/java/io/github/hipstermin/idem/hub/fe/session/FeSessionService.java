@@ -76,6 +76,22 @@ public interface FeSessionService {
     void expire(String feSessionId);
 
     /**
+     * 2.0 (PR-2.0-2e-1): 까닭과 함께 끝낸다. 세션이 있었으면 {@link FeSessionEnded} 가 난다 — 표준 OIDC 로그인이 나간 세션이면
+     * 그것을 듣고 gate 에 알린다.
+     *
+     * @param reason {@link FeSessionEnded} 의 상수
+     */
+    void expire(String feSessionId, String reason);
+
+    /**
+     * 2.0 (PR-2.0-2e-1): 이 세션으로 표준 OIDC 로그인이 나갔다고 적는다 — gate 가 이 세션의 {@code sid} 로 토큰을 냈을 수 있다.
+     * 그런 세션이 끝나면 gate 에 알린다. Handoff 로만 쓴 세션은 gate 가 모르므로 알리지 않는다.
+     *
+     * <p>표시는 세션 값과 따로 둔다 — 세션 값도 유휴 시간도 건드리지 않는다. 없는 세션에는 적지 않는다. 몇 번을 적어도 같다.
+     */
+    void markOidcLogin(String feSessionId);
+
+    /**
      * returnUrl 화이트리스트 검증 (설계서 §12.6)
      * agency_meta.callback_whitelist 와 idem.hub.fe.allowed-return-urls 에서 확인.
      *

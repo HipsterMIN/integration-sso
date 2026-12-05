@@ -17,6 +17,7 @@ import io.github.hipstermin.idem.hub.consent.ConsentRegistryClient;
 import io.github.hipstermin.idem.hub.domain.AgencyMeta;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionCookie;
+import io.github.hipstermin.idem.hub.fe.session.FeSessionEnded;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionPolicyEnforcer;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import io.github.hipstermin.idem.hub.handoff.HandoffIssueCommand;
@@ -353,7 +354,7 @@ public class HandoffLoginController {
                 fe = feSessionService.reauthenticated(old.getFeSessionId(), done.identity().txId(), level, req.providerCode()).orElse(null);
             }
             if (fe == null) {
-                feSessionService.expire(old.getFeSessionId());
+                feSessionService.expire(old.getFeSessionId(), FeSessionEnded.REAUTH_OTHER_USER);
             }
         }
         if (fe == null) {

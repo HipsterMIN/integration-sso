@@ -37,7 +37,7 @@ class FeSessionServiceImplIdpTest {
     void setUp() {
         given(redis.opsForValue()).willReturn(values);
         given(redis.opsForSet()).willReturn(sets);
-        sut = new FeSessionServiceImpl(redis);
+        sut = new FeSessionServiceImpl(redis, event -> { });
         ReflectionTestUtils.setField(sut, "slidingTtlMinutes", 30);
         ReflectionTestUtils.setField(sut, "absoluteTimeoutMinutes", 480);
     }

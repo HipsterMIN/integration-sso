@@ -9,6 +9,7 @@ import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.s256;
 import static io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.secretHash;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Browser;
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Resp;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
@@ -47,6 +48,9 @@ abstract class IssuerFlowContract {
 
     /** 이 테스트가 도는 동안 만들어진 HTTP 세션의 수. */
     abstract int httpSessionsCreated();
+
+    /** 이 구성의 내부 서명 비밀({@code idem.gate.hub.internal-sig-secret}) — hub 노릇을 하는 테스트가 통지에 서명한다. */
+    abstract String sigSecret();
 
     @BeforeEach
     void registerClients() {
@@ -271,7 +275,7 @@ abstract class IssuerFlowContract {
         assertThat(IssuerFlowSupport.get(base(), "/userinfo", null).status()).isEqualTo(401);
         assertThat(IssuerFlowSupport.get(base(), "/userinfo", idToken).status()).isEqualTo(401);      // ID 토큰은 액세스 토큰이 아니다
 
-        // ⑥ refresh — 토큰이 바뀌고 sid · auth_time 이 이어진다. 물러난 토큰은 못 쓴다
+        // ⑥ refresh — 토큰이 바뀌고 sid · auth_time 이 이어진다(물러난 토큰이 다시 오는 경우는 따로 본다)
         Resp refreshed = refresh(refresh);
         assertThat(refreshed.status()).as(refreshed.body()).isEqualTo(200);
         String refresh2 = (String) refreshed.json().get("refresh_token");
@@ -279,9 +283,6 @@ abstract class IssuerFlowContract {
         assertThat(refresh2).isNotEqualTo(refresh);
         assertThat(jwtClaims((String) refreshed.json().get("id_token"))).containsEntry("sid", "sid-1").containsEntry("auth_time", id.get("auth_time"))
                 .containsEntry("sub", login.subject());
-        Resp reused = refresh(refresh);
-        assertThat(reused.status()).isEqualTo(400);
-        assertThat(reused.json()).containsEntry("error", "invalid_grant");
 
         // ⑦ introspect · revoke
         Resp active = post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", access2));
@@ -463,6 +464,98 @@ abstract class IssuerFlowContract {
         Resp back = browser.get("/oidc/login/callback?tx=" + tx + "&code=" + code);
         assertThat(back.status()).isEqualTo(302);
         assertThat(browser.get(back.location()).query()).containsKey("code").containsEntry("state", "st-1");
+    }
+
+    @Test
+    @DisplayName("물러난 refresh 토큰이 다시 오면 invalid_grant 이고, 그 로그인의 토큰이 전부 끝난다(탈취 신호) — 지금의 refresh 토큰도 액세스 토큰도. "
+            + "같은 세션의 다른 로그인은 그대로다")
+    void reusedRefreshTokenEndsThatLogin() throws Exception {
+        Map<String, Object> first = tokensForA("sid-1");
+        Map<String, Object> other = tokensForA("sid-1");
+        Resp rotated = refresh((String) first.get("refresh_token"));
+        assertThat(rotated.status()).as(rotated.body()).isEqualTo(200);
+        String refresh2 = (String) rotated.json().get("refresh_token");
+        String access2 = (String) rotated.json().get("access_token");
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", access2).status()).isEqualTo(200);
+
+        Resp reused = refresh((String) first.get("refresh_token"));
+        assertThat(reused.status()).isEqualTo(400);
+        assertThat(reused.json()).containsEntry("error", "invalid_grant");
+
+        Resp afterReuse = refresh(refresh2);
+        assertThat(afterReuse.status()).isEqualTo(400);
+        assertThat(afterReuse.json()).containsEntry("error", "invalid_grant");
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", access2)).json()).isEqualTo(Map.of("active", false));
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", access2).status()).isEqualTo(401);
+        // 다른 로그인은 그대로다
+        assertThat(refresh((String) other.get("refresh_token")).status()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("hub 가 세션이 끝났다고 알리면 그 sid 의 토큰이 전부 끝난다 — 서비스가 달라도, hub 에 다시 묻지 않는 introspect 에서도. "
+            + "다른 세션은 그대로이고, 몇 번을 알려도 같다. 서명이 없거나 sid 의 꼴이 다르면 받지 않는다")
+    void sessionEndRevokesEverythingIssuedForThatSid() throws Exception {
+        String ended = "sid-ended-0123456789abcdef";
+        String alive = "sid-alive-0123456789abcdef";
+        Map<String, Object> a = tokensForA(ended);
+        Resp toRpB = signIn(new Browser(base()), authorizeUrl("svc-b", RP_B, "st"), LoginOutcome.success(new UserLogin("user-kim", "pairwise-kim-svc-b",
+                "svc-b", "L2", "LOCAL_PASSWORD", Instant.now().minusSeconds(20), ended)));
+        Resp b = post(base(), "/oauth2/token", null, null, Map.of("grant_type", "authorization_code", "code", toRpB.query().get("code"),
+                "redirect_uri", RP_B, "code_verifier", VERIFIER, "client_id", "svc-b", "client_secret", SECRET_B));
+        assertThat(b.status()).as(b.body()).isEqualTo(200);
+        Map<String, Object> other = tokensForA(alive);
+        // 아직 교환하지 않은 코드도 그 세션의 것이면 끝난다
+        Resp pending = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, "st"), LoginOutcome.success(kim("svc-a", ended)));
+
+        // 서명이 없거나 틀리면 401, sid 가 없거나 꼴이 다르면 400 — 아무것도 끝나지 않는다
+        assertThat(sessionEnd("{\"sid\":\"" + ended + "\"}", false).status()).isEqualTo(401);
+        assertThat(sessionEnd("{}", true).status()).isEqualTo(400);
+        assertThat(sessionEnd("{\"sid\":\"short\"}", true).status()).isEqualTo(400);
+        assertThat(sessionEnd("{\"sid\":\"" + ended + "' OR '1'='1\"}", true).status()).isEqualTo(400);
+        assertThat(sessionEnd("{\"sid\":17}", true).status()).isEqualTo(400);
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", (String) a.get("access_token"))).json())
+                .containsEntry("active", true);
+
+        hub().checks.clear();
+        Resp first = sessionEnd("{\"sid\":\"" + ended + "\",\"reason\":\"LOGOUT\"}", true);
+        assertThat(first.status()).as(first.body()).isEqualTo(200);
+        assertThat(first.json()).isEqualTo(Map.of("revoked", 3));            // svc-a 의 토큰 · svc-b 의 토큰 · 교환 전의 코드
+        assertThat(first.headers().get("cache-control")).containsExactly("no-store");
+
+        // hub 에 다시 묻지 않고도 끝나 있다
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", (String) a.get("access_token"))).json())
+                .isEqualTo(Map.of("active", false));
+        assertThat(post(base(), "/oauth2/introspect", null, null, Map.of("token", (String) b.json().get("access_token"), "client_id", "svc-b",
+                "client_secret", SECRET_B)).json()).isEqualTo(Map.of("active", false));
+        assertThat(hub().checks).isEmpty();
+        Resp refreshEnded = refresh((String) a.get("refresh_token"));
+        assertThat(refreshEnded.status()).isEqualTo(400);
+        assertThat(refreshEnded.json()).containsEntry("error", "invalid_grant");
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", (String) a.get("access_token")).status()).isEqualTo(401);
+        Resp exchangeEnded = exchange("svc-a", SECRET_A, pending.query().get("code"), RP_A);
+        assertThat(exchangeEnded.status()).isEqualTo(400);
+        assertThat(exchangeEnded.json()).containsEntry("error", "invalid_grant");
+
+        // 다른 세션은 그대로다. 다시 알려도 같다(더 끝낼 것이 없다)
+        assertThat(refresh((String) other.get("refresh_token")).status()).isEqualTo(200);
+        assertThat(sessionEnd("{\"sid\":\"" + ended + "\"}", true).json()).isEqualTo(Map.of("revoked", 0));
+        // 까닭은 참고일 뿐이다 — 꼴이 이상해도 통지는 받는다(로그에는 그대로 찍지 않는다)
+        assertThat(sessionEnd("{\"sid\":\"" + ended + "\",\"reason\":\"LOGOUT\\n지어낸 줄\"}", true).json()).isEqualTo(Map.of("revoked", 0));
+        assertThat(sessionEnd("{\"sid\":\"" + ended + "\",\"reason\":{\"a\":1}}", true).json()).isEqualTo(Map.of("revoked", 0));
+        assertThat(sessionEnd("{\"sid\":\"sid-nobody-0123456789abcdef\"}", true).json()).isEqualTo(Map.of("revoked", 0));
+    }
+
+    /** hub 가 보내는 세션 종료 통지 — 내부 서명(HMAC(비밀, "{cid}:{초}"))을 달거나 달지 않고. */
+    Resp sessionEnd(String body, boolean signed) throws Exception {
+        String cid = java.util.UUID.randomUUID().toString();
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("X-Correlation-Id", cid);
+        headers.put("X-Internal-Caller", "idem-hub");
+        if (signed) {
+            headers.put("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(sigSecret().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    cid + ":" + Instant.now().getEpochSecond()));
+        }
+        return IssuerFlowSupport.postJson(base(), "/api/v1/internal/oidc/session-end", body, headers);
     }
 
     @Test

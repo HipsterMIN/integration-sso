@@ -178,7 +178,39 @@ abstract class AuthorizationServiceContract {
     }
 
     @Test
-    @DisplayName("refresh — 토큰이 바뀌고(회전) sid·auth_time 이 이어진다. 물러난 토큰은 못 쓰고, 몇 세대 전 것이든 물러난 것으로 알아본다")
+    @DisplayName("물러난 refresh 토큰이 토큰 요청에 다시 오면 그 인가 상태 전체가 끝난다(탈취 신호) — 지금의 refresh 토큰도 액세스 토큰도. "
+            + "몇 세대 전 것이어도 같다. 다른 인가 상태는 그대로이고, introspect 로 물은 것은 재사용이 아니다")
+    void reusedRefreshTokenRevokesTheWholeAuthorization() {
+        UserLogin login = login("kim", "svc-a", "sid-1");
+        Issued stolen = issue(flow.clientA, login, "n1");
+        Issued other = issue(flow.clientA, login, "n2");                    // 같은 세션 · 같은 client 의 다른 로그인
+        OAuth2AccessTokenAuthenticationToken second = flow.refresh(flow.clientA, stolen.refresh());
+        OAuth2AccessTokenAuthenticationToken third = flow.refresh(flow.clientA, second.getRefreshToken().getTokenValue());
+        String liveRefresh = third.getRefreshToken().getTokenValue();
+        String liveAccess = third.getAccessToken().getTokenValue();
+        assertThat(flow.introspect(flow.clientA, liveAccess).isActive()).isTrue();
+
+        // introspect 는 종류 없이 찾는다 — 물러난 토큰을 물어도 "살아 있지 않다" 일 뿐 인가 상태를 건드리지 않는다
+        assertThat(flow.introspect(flow.clientA, stolen.refresh()).isActive()).isFalse();
+        assertThat(service.findByToken(stolen.refresh(), null)).isNull();
+        assertThat(flow.introspect(flow.clientA, liveAccess).isActive()).isTrue();
+
+        // 두 세대 전의 토큰이 토큰 요청에 왔다
+        assertOAuthError("invalid_grant", () -> flow.refresh(flow.clientA, stolen.refresh()));
+
+        assertOAuthError("invalid_grant", () -> flow.refresh(flow.clientA, liveRefresh));
+        assertThat(flow.introspect(flow.clientA, liveAccess).isActive()).isFalse();
+        OAuth2Authorization revoked = service.findById(stolen.authorizationId());
+        assertThat(revoked.getRefreshToken().isInvalidated()).isTrue();
+        assertThat(revoked.getAccessToken().isInvalidated()).isTrue();
+        // 다시 와도 같다(이미 폐기됐다) — 그리고 다른 인가 상태는 그대로다
+        assertOAuthError("invalid_grant", () -> flow.refresh(flow.clientA, stolen.refresh()));
+        assertThat(flow.introspect(flow.clientA, other.access()).isActive()).isTrue();
+        assertThat(flow.refresh(flow.clientA, other.refresh()).getAccessToken()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("refresh — 토큰이 바뀌고(회전) sid·auth_time 이 이어진다. 물러난 토큰은 몇 세대 전 것이든 물러난 것으로 알아본다")
     void refreshRotatesAndRemembersEveryConsumedToken() {
         UserLogin login = login("kim", "svc-a", "sid-1");
         Issued first = issue(flow.clientA, login, "n");
@@ -192,7 +224,6 @@ abstract class AuthorizationServiceContract {
                 .containsEntry("auth_time", id1.get("auth_time"));               // 앞선 ID 토큰에서 Date 로 꺼내 이은 것
         assertThat(id2.get("jti")).isNotEqualTo(id1.get("jti"));
 
-        assertOAuthError("invalid_grant", () -> flow.refresh(flow.clientA, first.refresh()));
         assertThat(service.findAuthorizationIdByConsumedRefreshToken(first.refresh())).contains(first.authorizationId());
         assertThat(service.findAuthorizationIdByConsumedRefreshToken(refresh2)).isEmpty();
         assertThat(dump()).doesNotContain(first.refresh(), refresh2);

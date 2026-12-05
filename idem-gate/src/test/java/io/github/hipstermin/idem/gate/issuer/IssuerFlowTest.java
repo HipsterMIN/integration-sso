@@ -60,6 +60,11 @@ class IssuerFlowTest extends IssuerFlowContract {
         return sessions.created.get();
     }
 
+    @Override
+    String sigSecret() {
+        return "slim-test-secret";
+    }
+
     @AfterEach
     void storeIsBack() {
         ((InMemoryLoginTxStore) txs).down = false;

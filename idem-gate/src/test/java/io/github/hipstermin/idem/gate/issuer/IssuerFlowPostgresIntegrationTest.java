@@ -118,6 +118,11 @@ class IssuerFlowPostgresIntegrationTest extends IssuerFlowContract {
         return sessions.created.get();
     }
 
+    @Override
+    String sigSecret() {
+        return "flow-it-secret";
+    }
+
     @Test
     @DisplayName("로그인 왕복은 Redis 에 있다 — 10분 안에 사라지는 열쇠 둘(왕복 · 결과)이고, 쿠키의 값이 아니라 해시가 들어가며, 쓰이고 나면 둘 다 없다")
     void loginRoundTripLivesInRedisAndLeavesNothingBehind() throws Exception {

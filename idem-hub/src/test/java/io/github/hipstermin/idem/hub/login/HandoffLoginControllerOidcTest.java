@@ -27,6 +27,7 @@ import io.github.hipstermin.idem.hub.domain.AgencyMeta;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionCookie;
+import io.github.hipstermin.idem.hub.fe.session.FeSessionEnded;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionPolicyEnforcer;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import io.github.hipstermin.idem.hub.handoff.HandoffService;
@@ -283,6 +284,7 @@ class HandoffLoginControllerOidcTest {
         assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).isNull();
         verify(oidcLogin).approve(any(), eq(again), any(), anyString());
         verify(feSessionService, never()).expire(anyString());
+        verify(feSessionService, never()).expire(anyString(), anyString());
         verify(feSessionService, never()).create(anyString(), anyString(), anyString(), any(), any(), any(), anyString());
     }
 
@@ -300,7 +302,7 @@ class HandoffLoginControllerOidcTest {
 
         sut.resume(req, Map.of("req", req), browserWith("fe-1"), response);
 
-        verify(feSessionService).expire("fe-1");
+        verify(feSessionService).expire("fe-1", FeSessionEnded.REAUTH_OTHER_USER);      // 까닭이 함께 간다 — gate 에 알릴 때 쓰인다
         verify(feSessionService, never()).reauthenticated(anyString(), anyString(), anyString(), anyString());
         assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).startsWith(FeSessionCookie.NAME + "=fe-2");
         verify(oidcLogin).approve(any(), eq(created), any(), anyString());

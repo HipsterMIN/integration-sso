@@ -7,6 +7,7 @@ import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -32,8 +33,16 @@ public class FeSessionServiceImpl implements FeSessionService {
     private static final String IDP_SUB_PREFIX  = "idem:fe:idp-sub:";
     /** 2.0: sid → feSessionId. 세션이 사는 동안만 있다 */
     private static final String SID_PREFIX      = "idem:fe:sid:";
+    /**
+     * 2.0 (PR-2.0-2e-1): 이 세션으로 표준 OIDC 로그인이 나갔다는 표시(feSessionId 마다 하나). 세션 값 안에 두지 않는다 — 세션 값은
+     * 여러 요청이 읽고 고쳐 통째로 다시 쓴다(유휴 시간 갱신 · 재인증 · 정책). 그 안에 두면 동시에 온 요청이 표시를 지우거나,
+     * 표시를 적는 쪽이 남의 변경을 덮어쓴다.
+     */
+    private static final String OIDC_MARK_PREFIX = "idem:fe:oidc:";
 
     private final RedisTemplate<String, Object> redisTemplate;
+    /** 세션이 끝난 것을 알린다(2.0 PR-2.0-2e-1) — 듣는 쪽이 gate 에 전한다 */
+    private final ApplicationEventPublisher events;
 
     @Value("${idem.hub.fe.session.sliding-ttl-minutes:30}")
     private long slidingTtlMinutes;
@@ -117,7 +126,7 @@ public class FeSessionServiceImpl implements FeSessionService {
 
         FeSession session = castSession(raw);
         if (session.isAbsoluteExpired()) {
-            expire(feSessionId);
+            expire(feSessionId, FeSessionEnded.EXPIRED);
             return Optional.empty();
         }
         return Optional.of(session);
@@ -143,10 +152,16 @@ public class FeSessionServiceImpl implements FeSessionService {
 
     @Override
     public void expire(String feSessionId) {
+        expire(feSessionId, FeSessionEnded.LOGOUT);
+    }
+
+    @Override
+    public void expire(String feSessionId, String reason) {
         String key = KEY_PREFIX + feSessionId;
         Object raw = redisTemplate.opsForValue().get(key);
+        FeSession session = null;
         if (raw != null) {
-            FeSession session = castSession(raw);
+            session = castSession(raw);
             String userSetKey = USER_SET_PREFIX + session.getQimUserId();
             redisTemplate.opsForSet().remove(userSetKey, feSessionId);
             if (session.getIdpSid() != null) redisTemplate.delete(IDP_SID_PREFIX + session.getIdpSid());
@@ -154,7 +169,30 @@ public class FeSessionServiceImpl implements FeSessionService {
             if (session.getIdpSub() != null) redisTemplate.opsForSet().remove(IDP_SUB_PREFIX + session.getIdpSub(), feSessionId);
         }
         redisTemplate.delete(key);
-        log.info("[FeSession] 세션 만료 feSessionId={}", feSessionId);
+        log.info("[FeSession] 세션 만료 feSessionId={} reason={}", feSessionId, reason);
+        if (session != null) ended(session, reason);
+    }
+
+    /** 세션을 지운 뒤에 알린다 — 듣는 쪽이 실패해도 세션은 끝난 것이다 */
+    private void ended(FeSession session, String reason) {
+        try {
+            // 표시는 지우면서 읽는다 — 같은 세션을 둘이 동시에 끝내도 "표준 OIDC 로그인이 나간 세션" 으로 알리는 것은 한쪽뿐이다
+            boolean oidcLogin = Boolean.TRUE.equals(redisTemplate.delete(OIDC_MARK_PREFIX + session.getFeSessionId()));
+            events.publishEvent(new FeSessionEnded(session.getSid(), session.getQimUserId(), reason, oidcLogin));
+        } catch (RuntimeException e) {
+            log.error("[FeSession] 세션 종료를 알리지 못했다(세션은 끝났다): reason={} err={}", reason, e.getMessage());
+        }
+    }
+
+    @Override
+    public void markOidcLogin(String feSessionId) {
+        Object raw = redisTemplate.opsForValue().get(KEY_PREFIX + feSessionId);
+        if (raw == null) return;                                             // 없는 세션 · 그사이 끝난 세션에는 적지 않는다
+        // 세션이 살 수 있는 가장 긴 시간(절대 만료까지)만큼 둔다 — 표시가 세션보다 먼저 사라지면 끝난 것을 알리지 못한다.
+        // 세션이 먼저 끝나면 그때 같이 지운다(ended). 유휴로 사라진 세션의 표시는 이 시간이 지나면 없어진다.
+        Instant absoluteExpiresAt = castSession(raw).getAbsoluteExpiresAt();
+        long ttlSec = absoluteExpiresAt != null ? Duration.between(Instant.now(), absoluteExpiresAt).getSeconds() : absoluteTimeoutMinutes * 60;
+        redisTemplate.opsForValue().set(OIDC_MARK_PREFIX + feSessionId, "1", Duration.ofSeconds(Math.max(1, ttlSec)));
     }
 
     // ── S6 PR-2: IdP(Keycloak) 세션 종료 통지 → FE 세션 만료 ─────────────────
@@ -165,7 +203,7 @@ public class FeSessionServiceImpl implements FeSessionService {
         if (idpSid != null && !idpSid.isBlank()) {
             Object feId = redisTemplate.opsForValue().get(IDP_SID_PREFIX + idpSid);
             if (feId != null) {
-                expire(feId.toString());
+                expire(feId.toString(), FeSessionEnded.IDP_LOGOUT);
                 count++;
             }
             redisTemplate.delete(IDP_SID_PREFIX + idpSid);
@@ -173,7 +211,7 @@ public class FeSessionServiceImpl implements FeSessionService {
             Set<Object> ids = redisTemplate.opsForSet().members(IDP_SUB_PREFIX + idpSub);
             if (ids != null) {
                 for (Object id : ids) {
-                    expire(id.toString());
+                    expire(id.toString(), FeSessionEnded.IDP_LOGOUT);
                     count++;
                 }
             }
@@ -193,7 +231,7 @@ public class FeSessionServiceImpl implements FeSessionService {
         if (raw == null) return Optional.empty();
         FeSession old = castSession(raw);
         if (old.isAbsoluteExpired()) {
-            expire(feSessionId);
+            expire(feSessionId, FeSessionEnded.EXPIRED);
             return Optional.empty();
         }
         Instant now = Instant.now();
@@ -280,7 +318,7 @@ public class FeSessionServiceImpl implements FeSessionService {
                 others.sort(Comparator.comparing(s -> s.getCreatedAt() != null ? s.getCreatedAt() : Instant.EPOCH));
                 int toExpire = others.size() + 1 - concurrent;
                 for (int i = 0; i < toExpire && i < others.size(); i++) {
-                    expire(others.get(i).getFeSessionId());
+                    expire(others.get(i).getFeSessionId(), FeSessionEnded.CONCURRENT_LIMIT);
                     log.warn("[FeSession] 동시 세션 상한 초과 → 오래된 세션 만료 qimUserId={} max={} expired={}",
                             old.getQimUserId(), concurrent, others.get(i).getFeSessionId());
                 }
@@ -304,11 +342,12 @@ public class FeSessionServiceImpl implements FeSessionService {
         int count = 0;
         for (Object id : sessionIds) {
             Object raw = redisTemplate.opsForValue().get(KEY_PREFIX + id.toString());
-            if (raw != null) {
-                String sid = castSession(raw).getSid();
-                if (sid != null) redisTemplate.delete(SID_PREFIX + sid);      // 2.0: sid 로도 더는 찾아지지 않는다
+            FeSession session = raw != null ? castSession(raw) : null;
+            if (session != null && session.getSid() != null) {
+                redisTemplate.delete(SID_PREFIX + session.getSid());           // 2.0: sid 로도 더는 찾아지지 않는다
             }
             redisTemplate.delete(KEY_PREFIX + id.toString());
+            if (session != null) ended(session, reason);                       // 2.0 (2e-1): 표준 OIDC 로그인이 나간 세션이면 gate 에 전해진다
             count++;
         }
         redisTemplate.delete(userSetKey);

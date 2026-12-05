@@ -191,6 +191,7 @@ public class OidcLoginService {
         OidcLoginOutcome outcome;
         if (d.allowed()) {
             sessionPolicy.applyForService(fe.getFeSessionId(), service, correlationId);
+            sessions.markOidcLogin(fe.getFeSessionId());     // 이 세션의 sid 가 gate 로 나간다 — 세션이 끝나면 gate 에 알릴 세션이다(2e-1)
             outcome = OidcLoginOutcome.success(tx, new OidcLoginOutcome.Login(fe.getQimUserId(), d.subject(), service,
                     d.authLevel().name(), d.providerCode(), fe.getAuthTime(), fe.getSid()));
             audit(AUDIT_APPROVED, service, fe, AuditLogEvent.OUTCOME_SUCCESS, null, sourceIp, correlationId);
