@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.registry.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
 import org.springframework.cache.CacheManager;
@@ -11,9 +10,10 @@ import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Q-IM Redis 설정
@@ -40,8 +40,8 @@ public class RedisConfig {
         template.setKeySerializer(new StringRedisSerializer());
         template.setHashKeySerializer(new StringRedisSerializer());
 
-        GenericJackson2JsonRedisSerializer jsonSerializer =
-                new GenericJackson2JsonRedisSerializer(qimObjectMapper());
+        GenericJacksonJsonRedisSerializer jsonSerializer =
+                new GenericJacksonJsonRedisSerializer(qimObjectMapper());
         template.setValueSerializer(jsonSerializer);
         template.setHashValueSerializer(jsonSerializer);
         template.afterPropertiesSet();
@@ -62,7 +62,7 @@ public class RedisConfig {
                                 new StringRedisSerializer()))
                 .serializeValuesWith(
                         RedisSerializationContext.SerializationPair.fromSerializer(
-                                new GenericJackson2JsonRedisSerializer(qimObjectMapper())));
+                                new GenericJacksonJsonRedisSerializer(qimObjectMapper())));
 
         return RedisCacheManager.builder(factory)
                 .cacheDefaults(defaultConfig)

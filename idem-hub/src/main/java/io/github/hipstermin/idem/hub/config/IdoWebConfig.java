@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
@@ -12,6 +11,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * IdO Web / HTTP 클라이언트 + 캐시 설정 (문서 §7.4)
@@ -122,7 +122,7 @@ public class IdoWebConfig {
 
     @Bean
     @Primary
-    public ObjectMapper objectMapper() {
+    public JsonMapper objectMapper() {
         return JsonMappers.lenient();
     }
 

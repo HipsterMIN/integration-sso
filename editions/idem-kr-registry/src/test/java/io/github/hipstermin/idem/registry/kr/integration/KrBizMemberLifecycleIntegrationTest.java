@@ -43,7 +43,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         BizMemberConversionServiceImpl.class,
         PiiMaskingService.class,
         KrRegistryEditionConfig.class,
-        com.fasterxml.jackson.databind.ObjectMapper.class
+        tools.jackson.databind.ObjectMapper.class
 })
 @DisabledIfEnvironmentVariable(named = "DOCKER_UNAVAILABLE", matches = "true")
 @DisplayName("KR 에디션 — 기업회원 전환 E2E (Testcontainers PostgreSQL)")

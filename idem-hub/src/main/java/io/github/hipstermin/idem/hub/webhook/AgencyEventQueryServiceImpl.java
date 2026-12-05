@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.webhook;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.hub.api.dto.AgencyEventListResponse;
 import io.github.hipstermin.idem.hub.api.dto.AgencyEventResponse;
 import java.sql.ResultSet;
@@ -16,6 +14,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 기관 이벤트 폴링 조회 서비스 구현체

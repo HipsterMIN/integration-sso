@@ -80,7 +80,7 @@ public class AgencyRateLimiter {
     /**
      * Lua ARGV 는 반드시 문자열 그대로 전달한다.
      *
-     * <p>RedisTemplate 기본 값 직렬화기(GenericJackson2JsonRedisSerializer)를 쓰면 "5" 가 JSON 문자열 {@code "\"5\""}
+     * <p>RedisTemplate 기본 값 직렬화기(GenericJacksonJsonRedisSerializer)를 쓰면 "5" 가 JSON 문자열 {@code "\"5\""}
      * 로 전달되어 {@code tonumber(ARGV[1])} 이 nil 이 되고, 스크립트가 "attempt to compare nil with number" 로
      * 실패해 fail-open(항상 허용)으로 빠진다 — 2026-09-08 idem-hub integrationTest 에서 발견.
      */

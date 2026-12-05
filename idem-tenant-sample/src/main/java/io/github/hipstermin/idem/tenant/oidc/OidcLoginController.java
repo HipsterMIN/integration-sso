@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.tenant.oidc;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.HandoffPayload;
 import io.github.hipstermin.idem.common.json.JsonNodes;
@@ -26,6 +25,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 기관 샘플의 표준 OIDC 로그인 경로 (S6 PR-2) — {@code idem.sample.protocol=OIDC_RP} 일 때 쓴다.

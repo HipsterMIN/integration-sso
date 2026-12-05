@@ -6,6 +6,26 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-1b-3 — Jackson 3 전환: `com.fasterxml.jackson` → `tools.jackson`, 공존 장치 제거 (2026-12-05, 플랜 §6 #1)
+
+- **무엇**: 제품과 테스트의 JSON 라이브러리를 **Jackson 3.1.8** 로 옮겼다. 1a 에서 세운 Jackson 2 공존 장치를 걷어냈다. 이로써 플랜 §6 #1(Spring Boot 4 + Jackson 3)이 끝났다. 192 파일 — 제품 Java 98 · 테스트 Java 81 · yml 6 · 빌드 파일 5 · `lombok.config` · `spring.factories`.
+- **동작은 그대로다**: 1b-1·1b-2 가 고정한 계약 테스트(매퍼 탐침 쓰기 17·읽기 62 표본, 값의 정확한 JSON, 트리 읽기 32가지 × 9, 외부 호출 변환기, hub 전체 컨텍스트의 MVC 변환기)가 **기대값을 한 글자도 고치지 않고** 통과한다. 고친 것은 테스트가 매퍼를 얻는 방법뿐이다(Jackson 2 의 클래스 이름 → Jackson 3).
+- **중심 셋의 안쪽**(호출부는 그대로): `JsonMappers` 는 `JsonMapper.builderWithJackson2Defaults()` 를 바탕으로 한다 — 속성은 선언 순서, enum 은 이름, 원시 타입의 null 은 0·false, 문서 뒤의 토큰은 무시. `JsonNodes` 는 노드 종류로 갈라 1.x 의 뜻을 Jackson 3 API 로 다시 썼다. `HttpClientJson` 은 같은 바탕의 매퍼로 만든 Jackson 3 변환기·코덱을 끼운다. 프레임워크 기본 변환기로 두었다면 요청 본문 표본 17개 중 13개가 달라졌다.
+- **기계적 이행**: import(`ObjectMapper`·`JsonNode`·`TypeReference` …). 예외는 `JsonProcessingException` → `JacksonException` — **검사 예외가 비검사 예외가 됐다**. `IOException` 으로 잡던 Jackson 전용 `try` 7곳(AI 초안·LLM 응답·아웃박스 프로세스 내 배달·동의 클라이언트)을 `JacksonException` 으로 바꿨다. 파일 입출력과 섞인 곳(감사 WAL)은 `Exception` 으로 잡고 있어 그대로다.
+- **Spring 쪽**: Kafka `JsonSerializer`·`JsonDeserializer` → `JacksonJsonSerializer`·`JacksonJsonDeserializer`(yml 5개 파일의 클래스 이름 포함 — 설정 키 `spring.json.*` 는 같다). Redis `GenericJackson2JsonRedisSerializer`·`Jackson2JsonRedisSerializer` → `GenericJacksonJsonRedisSerializer`·`JacksonJsonRedisSerializer`. gate 의 타입 정보(`@class`)를 넣는 직렬화기는 빌더로 같은 모양을 만든다(`GateRedisConfig.typedJson()`). 앱의 매퍼 빈(hub·gate·tenant-sample)은 반환 타입을 `JsonMapper` 로 — Spring Boot 의 자동 구성이 물러나는 조건이다(hub 통합 테스트가 MVC 변환기까지 확인한다).
+- **설정 — registry·authz**: `spring.jackson2.*` → `spring.jackson.*`, 그리고 `spring.jackson.use-jackson2-defaults: true`(Spring Boot 가 Jackson 2 때 쓰던 기본값을 잇는다). 시각 설정 키는 `spring.jackson.datatype.datetime.write-dates-as-timestamps` 로 옮겨졌다. 설치본(compose·Helm)은 이 키를 직접 넘기지 않는다.
+- **전용 직렬화기**: `ServiceProfile.AttributeSelection` 한 쌍을 `ValueSerializer`·`ValueDeserializer` 로 옮겼다(프로파일 정규 JSON 의 골든 테스트가 지킨다).
+- **스키마 검증기는 올리지 않았다**: json-schema-validator 1.5.9 는 Jackson 2 의 트리를 받는다. 프로파일을 JSON 글자로 넘겨 그쪽이 읽게 했다(`validate(String, InputFormat.JSON)`). 3.x 로 올리면 위반 메시지의 문구가 달라진다 — 콘솔에 그대로 나가는 글자라 전환과 섞지 않는다.
+- **걷어낸 것**: `spring-boot-jackson2`, `Jackson2CoexistenceEnvironmentPostProcessor`(`spring.factories` 항목과 테스트), `jackson-datatype-jsr310`(Jackson 3 은 java.time 을 내장한다), Lombok `jacksonVersion` 2 → 3.
+- **부트 jar 의 구성**: registry · authz · gate 에는 Jackson 2 `databind` 가 **없다**(애너테이션 jar 2.21 + Jackson 3 core·databind). hub 에는 남는다 — `jjwt-jackson` 과 json-schema-validator 가 끌고 오고, 우리 코드는 쓰지 않는다.
+- **가드 추가**: `JsonUsageGuardTest` 가 제품과 테스트의 모든 소스에서 Jackson 2 의 구현 패키지(`com.fasterxml.jackson.databind`·`core`·`datatype` …)를 막는다. hub 에서는 위의 두 라이브러리 때문에 Jackson 2 의 `ObjectMapper` 가 여전히 컴파일된다 — 실수로 쓰면 그 곳만 다른 JSON 을 낸다. 애너테이션(`com.fasterxml.jackson.annotation`)은 Jackson 3 도 같은 것을 쓰므로 그대로다.
+- **바뀐 것 — actuator 응답의 속성 순서**: `/actuator/health` 가 `{"status":"UP","groups":[…]}` 에서 `{"groups":[…],"status":"UP"}` 로 나온다. actuator 는 Spring Boot 가 따로 만드는 매퍼(Jackson 3 기본값 — 알파벳 순)를 쓴다. 값은 같다. 이미지의 HEALTHCHECK(`grep '"status":"UP"'`)·스모크(`jq .status`)·k6(`JSON.parse`)는 순서에 기대지 않는다.
+- **실스택 앞뒤 대조**(샌드박스, 같은 DB·Redis·Keycloak 위에서 앱 jar 만 바꿔 읽기 전용 API 응답 본문을 그대로 비교): 1회차 104건 — **89건이 바이트 단위로 같고**, 10건은 요청 시각·추적 ID 같은 가변 값만(표기 모양은 같다), 4건은 actuator 헬스의 순서, 1건은 그 사이에 늘어난 집계 값. 2회차(콘솔 시드로 데이터를 늘린 뒤 138건, 본문 87 KB) — **123건이 같고**, 10건 가변 값, 4건 actuator, 1건은 아래 발견. 감사 로그 조회(38 KB)·프로파일 스키마·이벤트 피드·Discovery 가 모두 같다.
+- **발견 — `Map.of` 로 만든 응답의 속성 순서**: 이상 징후 통계의 `byDay` 항목이 두 실행에서 순서가 달랐다. Jackson 과 무관하다 — `Map.of` 는 실행(JVM)마다 순회 순서가 다르다. 이 한 곳은 `LinkedHashMap` 으로 고정했다. 제품 코드에 `Map.of(` 가 224곳 있고 키가 둘 이상인 응답은 같은 성질을 갖는다(JSON 으로는 같은 값이다) — 따로 본다.
+- **실스택 리허설**(전환한 jar, 새 설치 — Keycloak 26.8.2 · PostgreSQL 16 · Redis): 설치본 스모크 **76 ✅**, 단일 로그아웃 프로브 13/13, 중계 로그인 프로브 7/7. 앱 로그의 ERROR 는 수신기가 없는 샌드박스의 추적 내보내기 실패뿐이다(전환 전 jar 도 같다). 1a 에서 미뤄 둔 **콘솔 캡처 스크립트 2종**을 전환한 스택에 돌렸다: 관리 콘솔 16개 화면(로그인 · 데모 데이터 시드 · 기관·프로파일·할당·감사·이상 징후·동의·관리자)과 이용자 로그인 프런트 9개 화면(인증 방법 선택 → 동의 → 티켓 발급 → 오류 화면 3종)이 끝까지 나온다. 그림은 저장소에 넣지 않았다(D15).
+- **검증**: 로컬 전체 **1,995건 실패 0** — 단위 1,918 + 통합 77(hub 67 · KR hub 7 · gate 3), 건너뜀 10. 1b-2 의 1,996 에서 −2(공존 장치의 테스트) +1(가드).
+- **하지 않은 것**: json-schema-validator 3.x(위) · jjwt 의 Jackson 2 의존(자체 발급 엔진 §6 #2 에서 jjwt 자체를 다시 본다) · `RestTemplate` → `RestClient` · JSON null 이 `"null"` 문자열이 되는 트리 읽기(1.x 의 동작 그대로 — 호출부별로 따로 본다) · Kafka 를 켠 구성의 기존 결함(플랜 §8 — 결정 대기. 직렬화기 클래스는 바꿨고 단위 수준의 골든 테스트만 통과한다, 브로커를 붙여 보지 않았다).
+
 ### 2.0 · PR-2.0-1b-2 — 준비 리팩터링: 매퍼 공장 `JsonMappers` · 트리 읽기 `JsonNodes` (2026-12-05, 플랜 §6 #1)
 
 - **무엇**: Jackson 판에 따라 동작이 달라지는 두 지점을 **Jackson 2 위에서, 동작을 바꾸지 않고** 한곳으로 모았다. 매퍼를 만드는 18곳은 `JsonMappers`(idem-common)에서 받고, 트리에서 값을 꺼내는 110곳은 `JsonNodes` 를 거친다. 전환 PR(1b-3)이 바꿀 곳을 import 와 이 두 클래스의 안쪽으로 줄이는 것이 목적이다.

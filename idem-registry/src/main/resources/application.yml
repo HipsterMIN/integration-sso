@@ -16,12 +16,15 @@ spring:
   # [배경] 운영 MariaDB system_time_zone=KST / JDBC serverTimezone=UTC 환경에서
   # LocalDateTime.now() 사용 시 JVM(UTC) 값이 저장되어 고객이 9시간 차이 경험.
   # Java 타입 전면 Instant 교체 + 이 설정으로 API 응답도 UTC ISO-8601 통일.
-  jackson2:   # 2.0 1단계: Boot 4 에서 Jackson 2 설정은 spring.jackson2.* 다(spring.jackson.* 는 Jackson 3)
-    serialization:
-      write-dates-as-timestamps: false   # Instant → "2025-06-01T06:30:00Z" (epoch 숫자 아님)
-    time-zone: UTC                        # 직렬화 기준 TZ 명시 (LocalDateTime 잔존분 방어)
+  jackson:   # 2.0 (PR-2.0-1b-3): Jackson 3. Spring Boot 가 자동 구성하는 JsonMapper 빈의 설정이다
+    # Jackson 3 의 기본값(속성 알파벳 정렬·null 원시값 실패·뒤따르는 토큰 실패…) 대신 1.x 의 동작을 잇는다 — RegistryJsonContractTest 가 지킨다
+    use-jackson2-defaults: true
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false   # Instant → "2025-06-01T06:30:00Z" (epoch 숫자 아님)
+    time-zone: UTC                          # 직렬화 기준 TZ 명시 (LocalDateTime 잔존분 방어)
     deserialization:
-      fail-on-unknown-properties: false   # API 클라이언트 호환성 유지
+      fail-on-unknown-properties: false     # API 클라이언트 호환성 유지
 
   # ── DataSource ──────────────────────────────────────────────
   # D1(2026-09-21): PostgreSQL 16 — hub(ido)·gate(qsign) 와 같은 인스턴스, 스키마 qim.
@@ -95,7 +98,7 @@ spring:
     producer:
       client-id: idem-registry-producer
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
       acks: all
       retries: 3
       batch-size: 16384
@@ -113,7 +116,7 @@ spring:
       enable-auto-commit: false
       max-poll-records: 50
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
       properties:
         spring.json.trusted.packages: "io.github.hipstermin.idem.*"
         isolation.level: read_committed

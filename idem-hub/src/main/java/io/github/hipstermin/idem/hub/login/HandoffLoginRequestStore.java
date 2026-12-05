@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.login;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
 import java.util.Optional;
@@ -9,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 1.1 로그인 프런트 진입 상태 저장소 — {@code idem:handoff:login:{requestId}} (TTL 10분).

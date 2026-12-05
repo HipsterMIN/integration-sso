@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.admin;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
@@ -25,6 +23,8 @@ import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 기관 Admin 서비스
@@ -402,7 +402,7 @@ public class AgencyAdminService {
     private String toJson(Object obj) {
         if (obj == null) return null;
         try { return objectMapper.writeValueAsString(obj); }
-        catch (JsonProcessingException e) {
+        catch (JacksonException e) {
             log.warn("[Admin] JSON 직렬화 실패: type={} error={}", obj.getClass().getSimpleName(), e.getMessage());
             return null;
         }
@@ -434,7 +434,7 @@ public class AgencyAdminService {
     private List<String> parseJsonList(String json) {
         if (json == null || json.isBlank()) return List.of();
         try { return objectMapper.readValue(json, List.class); }
-        catch (JsonProcessingException e) {
+        catch (JacksonException e) {
             log.warn("[Admin] JSON 역직렬화 실패: json={} error={}", json, e.getMessage());
             return List.of();
         }

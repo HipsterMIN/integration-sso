@@ -2,8 +2,6 @@ package io.github.hipstermin.idem.hub.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.hub.admin.auth.AdminProperties;
 import io.github.hipstermin.idem.hub.admin.auth.TotpService;
 import java.time.Instant;
@@ -17,6 +15,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * S7 끝-끝: 부트스트랩 관리자 → 로그인·TOTP 등록 → 보호 API → 역할·CSRF·잠금 → 감사 검색 → 관리자 생성(임시 비밀번호·변경 강제).

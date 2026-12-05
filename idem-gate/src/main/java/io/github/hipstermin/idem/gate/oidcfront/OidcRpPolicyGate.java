@@ -1,8 +1,5 @@
 package io.github.hipstermin.idem.gate.oidcfront;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.gate.keycloak.KeycloakJwksVerifier;
 import io.github.hipstermin.idem.gate.keycloak.KeycloakProperties;
@@ -22,6 +19,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 표준 OIDC 경로의 정책 강제 지점 (S6).

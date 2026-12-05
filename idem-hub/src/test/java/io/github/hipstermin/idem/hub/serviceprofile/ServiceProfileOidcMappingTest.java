@@ -2,11 +2,11 @@ package io.github.hipstermin.idem.hub.serviceprofile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEntity;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /** S6: {@code protocol.oidc} 는 컬럼이 없어 프로파일 JSON 에서만 온다 — 왕복(파싱 → 컬럼 투영 → 합성)에서 잃지 않아야 한다. */
 @DisplayName("ServiceProfileMapper — protocol.oidc 왕복 보존 (S6)")

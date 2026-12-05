@@ -2,8 +2,6 @@ package io.github.hipstermin.idem.hub.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.hub.audit.anomaly.AnomalyRules;
 import io.github.hipstermin.idem.hub.audit.anomaly.AuditAnomalyScorer;
@@ -22,6 +20,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 1.1 감사 이상 탐지(관찰 모드) — 감사 행 적재 → 점수기(커서·배치) → 플래그 → 관리 API 목록·통계 → 검토 → 감사.

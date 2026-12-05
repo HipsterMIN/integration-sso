@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.plugin.anyid;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.common.spi.broker.BrokerAuthCompletion;
@@ -22,6 +20,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Any-ID 설치형 연동 전용 컨트롤러 (플러그인, S5b)

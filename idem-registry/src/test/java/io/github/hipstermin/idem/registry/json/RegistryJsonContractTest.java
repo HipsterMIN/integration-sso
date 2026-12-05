@@ -3,7 +3,6 @@ package io.github.hipstermin.idem.registry.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.UserEvent;
 import io.github.hipstermin.idem.common.json.JsonContractExpectations;
 import io.github.hipstermin.idem.common.json.JsonContractProbe;
@@ -19,16 +18,17 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * registry 의 직렬화 계약. 이 앱의 ObjectMapper 는 직접 만들지 않고 <b>Spring Boot 가 자동 구성한다</b> — 그래서 실제
@@ -40,10 +40,10 @@ class RegistryJsonContractTest {
 
     private static final Instant T = Instant.parse("2026-12-05T06:00:00.120Z");
 
-    /** main 의 application.yml(spring.jackson2.*) + Boot 의 Jackson 자동 구성 — 앱이 쓰는 것과 같은 매퍼. */
+    /** main 의 application.yml(spring.jackson.*) + Boot 의 Jackson 자동 구성 — 앱이 쓰는 것과 같은 매퍼. */
     private final ApplicationContextRunner boot = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
-            .withConfiguration(AutoConfigurations.of(Jackson2AutoConfiguration.class));
+            .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class));
 
     @Test
     @DisplayName("자동 구성 ObjectMapper — 쓰기는 기간까지 ISO · 읽기 느슨 · 시간대 UTC")
@@ -52,7 +52,7 @@ class RegistryJsonContractTest {
             ObjectMapper om = ctx.getBean(ObjectMapper.class);
             assertThat(JsonContractProbe.writes(om::writeValueAsString)).containsExactlyEntriesOf(JsonContractExpectations.WRITE_BOOT);
             assertThat(JsonContractProbe.reads((json, type) -> om.readValue(json, type))).containsExactlyEntriesOf(JsonContractExpectations.READ_LENIENT);
-            assertThat(om.getSerializationConfig().getTimeZone().getID()).isEqualTo("UTC");
+            assertThat(om.serializationConfig().getTimeZone().getID()).isEqualTo("UTC");
         });
     }
 
@@ -88,7 +88,7 @@ class RegistryJsonContractTest {
     void redisTemplateSerializer() {
         RedisTemplate<String, Object> template = new RedisConfig().qimRedisTemplate(mock(RedisConnectionFactory.class));
         RedisSerializer<Object> serializer = (RedisSerializer<Object>) template.getValueSerializer();
-        GenericJackson2JsonRedisSerializer typed = (GenericJackson2JsonRedisSerializer) (RedisSerializer) serializer;
+        GenericJacksonJsonRedisSerializer typed = (GenericJacksonJsonRedisSerializer) (RedisSerializer) serializer;
         assertThat(JsonContractProbe.writes(v -> new String(serializer.serialize(v), StandardCharsets.UTF_8)))
                 .containsExactlyEntriesOf(JsonContractExpectations.WRITE_ISO_UTF8_BYTES);
         assertThat(JsonContractProbe.reads((json, type) -> typed.deserialize(json.getBytes(StandardCharsets.UTF_8), type)))
@@ -117,8 +117,8 @@ class RegistryJsonContractTest {
         ReflectionTestUtils.setField(consumerConfig, "bootstrapServers", "localhost:9092");
         ReflectionTestUtils.setField(consumerConfig, "groupId", "g");
         Map<String, Object> props = consumerConfig.qimConsumerFactory().getConfigurationProperties();
-        assertThat(props.get("value.deserializer")).isEqualTo(JsonDeserializer.class);
-        try (JsonDeserializer<Object> deserializer = new JsonDeserializer<>()) {
+        assertThat(props.get("value.deserializer")).isEqualTo(JacksonJsonDeserializer.class);
+        try (JacksonJsonDeserializer<Object> deserializer = new JacksonJsonDeserializer<>()) {
             deserializer.configure(props, false);
             Object read = deserializer.deserialize("t", json.getBytes(StandardCharsets.UTF_8));
             assertThat(read).isInstanceOf(Map.class);

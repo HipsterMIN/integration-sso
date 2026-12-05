@@ -2,10 +2,10 @@ package io.github.hipstermin.idem.common.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.AuthResult;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * D1-b 가드: 모든 도메인 이벤트는 Jackson 으로 왕복(직렬화 → 역직렬화)돼야 한다.
@@ -14,7 +14,7 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
  */
 class DomainEventJacksonRoundTripTest {
 
-    private final ObjectMapper om = Jackson2ObjectMapperBuilder.json().build();
+    private final ObjectMapper om = JsonMappers.lenient();
 
     @Test
     void authEvent() throws Exception {

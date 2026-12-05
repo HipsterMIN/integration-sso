@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.audit;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,6 +13,7 @@ import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 1.1: 감사 로그 <b>로컬 WAL(write-ahead log) 폴백</b> — DB 저장이 실패한 감사 항목을 JSON Lines 로 로컬 디스크에 붙여 쓴다.

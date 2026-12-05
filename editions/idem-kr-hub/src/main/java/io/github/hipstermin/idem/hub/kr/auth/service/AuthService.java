@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.kr.auth.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.hub.infrastructure.QimMemberInfo;
 import io.github.hipstermin.idem.hub.infrastructure.QimRegisterResponse;
@@ -19,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 본인인증 비즈니스 로직 서비스 (기업인증 콜백, OACX 간편서명, CI 확인)

@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.integration;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.hub.admin.auth.AdminProperties;
 import io.github.hipstermin.idem.hub.admin.auth.TotpService;
 import java.time.Instant;
@@ -14,6 +12,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestOperations;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * S7: 통합 테스트용 관리자 로그인 — 부트스트랩 계정(테스트 yml)으로 실제 로그인·TOTP 등록/검증을 거쳐 세션 쿠키를 얻는다.

@@ -2,24 +2,23 @@ package io.github.hipstermin.idem.hub.serviceprofile;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.JsonSerializer;
-import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.identity.MaskingRule;
 import io.github.hipstermin.idem.common.identity.SubjectScheme;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import lombok.Builder;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
+import tools.jackson.databind.annotation.JsonSerialize;
 
 /**
  * Service Profile — 연동기관(테넌트)별 선언적 설정의 단일 원천 (S2, {@code docs/generalization-plan.md} §2.1).
@@ -183,25 +182,25 @@ public record ServiceProfile(
             return Boolean.TRUE.equals(required);
         }
 
-        static final class Serializer extends JsonSerializer<AttributeSelection> {
+        static final class Serializer extends ValueSerializer<AttributeSelection> {
             @Override
-            public void serialize(AttributeSelection v, JsonGenerator gen, SerializerProvider sp) throws IOException {
+            public void serialize(AttributeSelection v, JsonGenerator gen, SerializationContext sp) {
                 if (v.required() == null && v.masking() == null) {
                     gen.writeString(v.name());
                     return;
                 }
                 gen.writeStartObject();
-                gen.writeStringField("name", v.name());
-                if (v.required() != null) gen.writeBooleanField("required", v.required());
-                if (v.masking() != null) gen.writeStringField("masking", v.masking().name());
+                gen.writeStringProperty("name", v.name());
+                if (v.required() != null) gen.writeBooleanProperty("required", v.required());
+                if (v.masking() != null) gen.writeStringProperty("masking", v.masking().name());
                 gen.writeEndObject();
             }
         }
 
-        static final class Deserializer extends JsonDeserializer<AttributeSelection> {
+        static final class Deserializer extends ValueDeserializer<AttributeSelection> {
             @Override
-            public AttributeSelection deserialize(JsonParser p, DeserializationContext ctx) throws IOException {
-                JsonNode n = p.getCodec().readTree(p);
+            public AttributeSelection deserialize(JsonParser p, DeserializationContext ctx) {
+                JsonNode n = ctx.readTree(p);
                 if (JsonNodes.isTextual(n)) return of(JsonNodes.asText(n));
                 if (n.isObject()) {
                     String name = n.hasNonNull("name") ? JsonNodes.asText(n.get("name")) : null;

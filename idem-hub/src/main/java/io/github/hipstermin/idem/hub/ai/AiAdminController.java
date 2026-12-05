@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.ai;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.hipstermin.idem.common.error.ErrorResponse;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.hub.admin.auth.AdminPrincipal;
@@ -18,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 1.1 AI 운영 보조 관리 API ({@code /api/v1/admin/ai/**}) — 관리 세션 + 2단계 뒤. 인가 매트릭스는 "그 외" 규칙:

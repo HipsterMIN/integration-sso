@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.kafka;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.AuthorizationEvent;
 import io.github.hipstermin.idem.hub.infrastructure.AuthzEventRecord;
 import io.github.hipstermin.idem.hub.infrastructure.QAuthzClient;
@@ -16,6 +15,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 1.1: authz 아웃박스 피드({@code idem.authz.assignment.events}) 폴링 → {@link AuthzEventConsumer}.

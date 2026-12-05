@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.registry.api.dto.UserResponse;
 import io.github.hipstermin.idem.registry.crypto.CiCryptoService;
 import io.github.hipstermin.idem.registry.identity.DiGenerationService;
@@ -43,7 +44,7 @@ class UserControllerSubjectKeyTest {
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(new UserController(
                 userRegistrationService, userRepository, diGenerationService, outboxService, ciCryptoService))
-                .setMessageConverters(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter())   // 2.0 1단계: 운영 구성처럼 Jackson 2 로(standalone 기본은 Jackson 3)
+                .setMessageConverters(new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter(JsonMappers.lenient()))   // 운영 구성(Jackson 2 기본값을 잇는 매퍼)에 가까운 변환기 — standalone 기본은 Jackson 3 기본값이다
                 .build();
     }
 

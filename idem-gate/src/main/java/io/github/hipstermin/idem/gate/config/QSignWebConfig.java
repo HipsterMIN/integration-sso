@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.gate.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
@@ -12,11 +11,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Q-Sign Web / RestTemplate / Cache 설정
@@ -57,7 +56,7 @@ public class QSignWebConfig implements WebMvcConfigurer {
     // ── ObjectMapper ────────────────────────────────────────────────────
 
     @Bean
-    public ObjectMapper objectMapper() {
+    public JsonMapper objectMapper() {
         return JsonMappers.lenient();
     }
 
@@ -70,7 +69,7 @@ public class QSignWebConfig implements WebMvcConfigurer {
                 .disableCachingNullValues()
                 .serializeValuesWith(
                         RedisSerializationContext.SerializationPair
-                                .fromSerializer(new GenericJackson2JsonRedisSerializer()));
+                                .fromSerializer(GateRedisConfig.typedJson()));
 
         // keycloakJwks 캐시: Keycloak JWKS 공개키를 1시간 캐싱
         // KeycloakJwksVerifier.fetchPublicKey() 의 @Cacheable(value="keycloakJwks") 와 일치해야 함

@@ -84,7 +84,7 @@ spring:
     producer:
       client-id: idem-hub-producer
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
       acks: all
       retries: 3
       batch-size: 16384
@@ -101,7 +101,7 @@ spring:
       enable-auto-commit: false
       max-poll-records: 50
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
       properties:
         spring.json.trusted.packages: "io.github.hipstermin.idem.*"
         isolation.level: read_committed

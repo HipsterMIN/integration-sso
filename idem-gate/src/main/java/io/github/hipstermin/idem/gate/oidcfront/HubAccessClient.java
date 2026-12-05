@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.gate.oidcfront;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * gate → hub 접근 판정 호출 (S6). 서명은 hub {@code InternalSigVerifier} 가 검증하는 {@code HMAC(cid:epoch)}.

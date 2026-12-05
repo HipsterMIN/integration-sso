@@ -1,12 +1,12 @@
 package io.github.hipstermin.idem.gate.keycloak;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.extern.jackson.Jacksonized;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Keycloak OIDC Authorization Code Flow — Redis state 엔트리
@@ -56,7 +56,7 @@ public class KeycloakStateEntry {
     public String toJson() {
         try {
             return MAPPER.writeValueAsString(this);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("KeycloakStateEntry 직렬화 실패", e);
         }
     }
@@ -64,7 +64,7 @@ public class KeycloakStateEntry {
     public static KeycloakStateEntry fromJson(String json) {
         try {
             return MAPPER.readValue(json, KeycloakStateEntry.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("KeycloakStateEntry 역직렬화 실패: " + json, e);
         }
     }

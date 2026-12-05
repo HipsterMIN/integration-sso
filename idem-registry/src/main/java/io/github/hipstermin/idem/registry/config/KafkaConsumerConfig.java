@@ -18,7 +18,7 @@ import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
 
 /**
  * Q-IM Kafka Consumer 설정
@@ -55,13 +55,13 @@ public class KafkaConsumerConfig {
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
         props.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, "50");
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonDeserializer.class);
+        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JacksonJsonDeserializer.class);
         // Transactional Producer 격리 수준 — read_committed
         props.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
         // 신뢰 패키지 설정
-        props.put(JsonDeserializer.TRUSTED_PACKAGES, "io.github.hipstermin.idem.*");
-        props.put(JsonDeserializer.USE_TYPE_INFO_HEADERS, "false");
-        props.put(JsonDeserializer.VALUE_DEFAULT_TYPE, "java.util.Map");
+        props.put(JacksonJsonDeserializer.TRUSTED_PACKAGES, "io.github.hipstermin.idem.*");
+        props.put(JacksonJsonDeserializer.USE_TYPE_INFO_HEADERS, "false");
+        props.put(JacksonJsonDeserializer.VALUE_DEFAULT_TYPE, "java.util.Map");
 
         return new DefaultKafkaConsumerFactory<>(props);
     }

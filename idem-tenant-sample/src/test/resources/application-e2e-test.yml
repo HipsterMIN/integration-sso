@@ -10,9 +10,10 @@ spring:
   application:
     name: agency-stub-e2e-test
 
-  jackson2:   # 2.0 1단계: Boot 4 에서 Jackson 2 설정은 spring.jackson2.* 다(spring.jackson.* 는 Jackson 3)
-    serialization:
-      write-dates-as-timestamps: false
+  jackson:
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false
     time-zone: UTC
 
   jpa:
@@ -44,7 +45,7 @@ spring:
       auto-offset-reset: earliest
       enable-auto-commit: false
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
       properties:
         spring.json.trusted.packages: "io.github.hipstermin.idem.*"
     listener:

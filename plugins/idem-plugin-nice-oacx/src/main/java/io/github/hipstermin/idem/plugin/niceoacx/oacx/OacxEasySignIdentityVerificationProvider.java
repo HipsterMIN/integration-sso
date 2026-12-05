@@ -30,9 +30,9 @@ public class OacxEasySignIdentityVerificationProvider implements IdentityVerific
     public static final String CODE = "OACX_EASYSIGN";
 
     private final OacxClientAdapter client;
-    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final tools.jackson.databind.ObjectMapper objectMapper;
 
-    public OacxEasySignIdentityVerificationProvider(OacxClientAdapter client, com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+    public OacxEasySignIdentityVerificationProvider(OacxClientAdapter client, tools.jackson.databind.ObjectMapper objectMapper) {
         this.client = client;
         this.objectMapper = objectMapper;
     }

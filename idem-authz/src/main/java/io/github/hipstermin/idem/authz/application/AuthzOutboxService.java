@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.authz.application;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.authz.infrastructure.AuthzOutboxEntity;
 import io.github.hipstermin.idem.authz.infrastructure.AuthzOutboxRepository;
 import io.github.hipstermin.idem.common.event.AuthorizationEvent;
@@ -8,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 인가 이벤트 트랜잭셔널 아웃박스 발행기.

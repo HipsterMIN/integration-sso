@@ -175,7 +175,7 @@ Kafka 를 켠 구성에서 나온 것은 Boot 4 와 무관한 **기존 결함**�
 
 ## 9. 2단계 준비 — Jackson 2.21.8 ↔ 3.1.8 실측 차이와 골든 테스트 (2026-12-05, PR-2.0-1b-1)
 
-> 2단계는 PR 셋으로 나눈다: **1b-1 골든 테스트**(이 절) → **1b-2 준비 리팩터링**(Jackson 2 위에서 매퍼 생성과 트리 읽기를 한곳으로, 동작 보존) → **1b-3 전환**.
+> 2단계는 PR 셋으로 나눴다: **1b-1 골든 테스트**(9.1·9.2) → **1b-2 준비 리팩터링**(9.3 — Jackson 2 위에서 매퍼 생성과 트리 읽기를 한곳으로, 동작 보존) → **1b-3 전환**(9.4). 셋 다 2026-12-05 에 끝났다.
 
 ### 9.1 실측 차이
 
@@ -247,3 +247,17 @@ Spring Boot 4.2 에는 `spring.jackson.use-jackson2-defaults`(기본 false)가 �
 - **`HttpClientJson`**(idem-common — 1a 의 `Jackson2Http` 와 WebClient 코덱 2곳을 모아 이름을 판과 무관하게 바꿨다): 외부 호출의 JSON 변환기. 1b-1 의 골든 테스트가 보지 않던 곳이다. 재 보니 1.x 의 외부 호출은 Spring 기본 변환기라 **요청 본문의 시각을 ISO 문자열이 아니라 숫자로 쓴다**(`Instant` → `1796450400.123456789`, `LocalDateTime` → `[2026,12,5,15,0]`) — 앱의 매퍼(ISO)와 다르다. 속성 순서(선언 순서)·null·읽기(느슨)는 같다. Jackson 3 의 기본 변환기로 넘어가면 시각 표기와 속성 순서가 함께 바뀐다. 전환 때 이 클래스의 안쪽만 바꾸고 `HttpClientJsonContractTest` 를 그대로 통과시킨다.
 - **가드** `JsonUsageGuardTest`: 제품 코드(모든 `src/main/java`)가 매퍼를 직접 만들거나 트리 접근자를 직접 부르면 실패한다.
 - **남긴 것**: JSON null 이 `"null"` 문자열이 되는 Jackson 2 의 동작도 그대로 옮겼다 — 호출부가 바라는 바가 아닐 수 있다. 전환과 섞지 않고 따로 본다.
+
+### 9.4 전환 결과 (PR-2.0-1b-3, Jackson 3.1.8)
+
+- **계약 테스트**: 9.2·9.3 의 테스트가 기대값을 고치지 않고 통과한다. 미리 재 본 대로다 — `JsonMapper.builderWithJackson2Defaults()` 에 시각 ISO 만 더한 매퍼가 쓰기 17·읽기 62 표본에서 차이 0, 프레임워크 기본 변환기로 두면 외부 호출의 요청 본문 표본 17개 중 13개가 달라진다.
+- **실스택 앞뒤 대조**(같은 DB·Redis·Keycloak 위에서 앱 jar 만 바꿔 읽기 전용 API 의 응답 본문을 비교)
+
+| 회차 | 응답 수 | 바이트 단위로 같음 | 가변 값만(시각·추적 ID — 표기 모양은 같다) | actuator 헬스의 속성 순서 | 그 밖 |
+|---|---|---|---|---|---|
+| 1 (스모크 뒤) | 104 | 89 | 10 | 4 | 1 — 그 사이에 늘어난 집계 값 |
+| 2 (콘솔 시드 뒤, 본문 87 KB) | 138 | 123 | 10 | 4 | 1 — `Map.of` 로 만든 항목의 순서(Jackson 과 무관, 실행마다 다르다) |
+
+- **달라진 것은 actuator 뿐이다**: Spring Boot 가 actuator 용으로 따로 만드는 매퍼는 Jackson 3 기본값(알파벳 순)이다. `/actuator/health` 가 `{"groups":[…],"status":"UP"}` 로 나온다 — 값은 같고, 순서에 기대는 소비자는 없다(HEALTHCHECK 는 부분 문자열, 스모크는 `jq`, k6 는 `JSON.parse`).
+- **부트 jar**: registry·authz·gate 에서 Jackson 2 `databind` 가 사라졌다. hub 에는 `jjwt-jackson`·json-schema-validator 1.5.9 가 끌고 오는 것이 남는다(우리 코드는 쓰지 않는다).
+- **넘긴 것**: json-schema-validator 3.x(위반 메시지 문구가 바뀐다) · jjwt 의 Jackson 2 의존 · JSON null 이 `"null"` 이 되는 트리 읽기 · `Map.of` 응답의 순서 · Kafka 를 켠 구성(브로커를 붙여 보지 않았다 — 기존 결함으로 그 구성 자체가 뜨지 않는다, 플랜 §8).

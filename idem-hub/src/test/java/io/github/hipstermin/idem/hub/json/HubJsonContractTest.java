@@ -8,7 +8,6 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.UserEvent;
 import io.github.hipstermin.idem.common.json.JsonContractExpectations;
 import io.github.hipstermin.idem.common.json.JsonContractProbe;
@@ -37,11 +36,12 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * hub 의 직렬화 계약 — <b>제품 코드가 만드는 그대로의</b> 매퍼·직렬화기(설정 클래스의 공장 메서드)로 탐침을 돌리고,
@@ -70,7 +70,7 @@ class HubJsonContractTest {
     void redisTemplateSerializer() {
         RedisTemplate<String, Object> template = new RedisConfig().redisTemplate(mock(RedisConnectionFactory.class));
         RedisSerializer<Object> serializer = (RedisSerializer<Object>) template.getValueSerializer();
-        GenericJackson2JsonRedisSerializer typed = (GenericJackson2JsonRedisSerializer) (RedisSerializer) serializer;
+        GenericJacksonJsonRedisSerializer typed = (GenericJacksonJsonRedisSerializer) (RedisSerializer) serializer;
 
         assertThat(JsonContractProbe.writes(v -> new String(serializer.serialize(v), StandardCharsets.UTF_8)))
                 .containsExactlyEntriesOf(JsonContractExpectations.WRITE_ISO_UTF8_BYTES);

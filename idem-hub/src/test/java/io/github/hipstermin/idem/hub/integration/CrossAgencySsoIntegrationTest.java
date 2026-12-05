@@ -2,7 +2,6 @@ package io.github.hipstermin.idem.hub.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.CastToken;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
@@ -18,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.*;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * S13 — Cross-Agency SSO (CAST Token) 통합 테스트

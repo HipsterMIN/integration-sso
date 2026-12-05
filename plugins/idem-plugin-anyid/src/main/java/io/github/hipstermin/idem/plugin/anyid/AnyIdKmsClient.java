@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.plugin.anyid;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import jakarta.annotation.PostConstruct;
@@ -14,6 +12,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Any-ID KMS(Key Distribution Service) 클라이언트 — ARIA-CBC-256 키 배포 연동

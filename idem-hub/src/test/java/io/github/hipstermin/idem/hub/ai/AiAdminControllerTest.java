@@ -9,9 +9,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.hub.admin.auth.AdminAuthFilter;
 import io.github.hipstermin.idem.hub.admin.auth.AdminPrincipal;
 import io.github.hipstermin.idem.hub.admin.auth.AdminPrincipalArgumentResolver;
@@ -27,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AiAdminController — status 는 꺼져도 200, 나머지는 꺼지면 404 E-IDO-140, 초안 응답 모양")
@@ -41,7 +42,7 @@ class AiAdminControllerTest {
         mvc = MockMvcBuilders.standaloneSetup(new AiAdminController(service))
                 .setCustomArgumentResolvers(new AdminPrincipalArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler())
-                .setMessageConverters(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter())   // 2.0 1단계: 운영 구성처럼 Jackson 2 로(standalone 기본은 Jackson 3)
+                .setMessageConverters(new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter(JsonMappers.lenient()))   // 운영 구성(앱의 JsonMapper 빈)과 같은 변환기 — standalone 기본은 Jackson 3 기본값이다
                 .build();
     }
 

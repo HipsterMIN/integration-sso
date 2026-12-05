@@ -2,7 +2,6 @@ package io.github.hipstermin.idem.tenant.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.HandoffEvent;
 import io.github.hipstermin.idem.common.json.JsonContractExpectations;
 import io.github.hipstermin.idem.common.json.JsonContractProbe;
@@ -19,6 +18,7 @@ import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.http.MockHttpOutputMessage;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 기관 샘플 앱의 직렬화 계약 — 제품 코드가 만드는 그대로의 매퍼·역직렬화기로 탐침을 돌린다.
@@ -28,7 +28,7 @@ import org.springframework.web.client.RestTemplate;
 class TenantSampleJsonContractTest {
 
     /** 앱의 ObjectMapper 빈(인터셉터는 매퍼를 만드는 데 쓰이지 않는다). */
-    private final ObjectMapper web = new AgencyWebConfig(null).objectMapper();
+    private final JsonMapper web = new AgencyWebConfig(null).objectMapper();
 
     @Test
     @DisplayName("ObjectMapper 빈 — 쓰기 ISO · 읽기 느슨")

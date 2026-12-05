@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.gate.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.UserEvent;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.nio.charset.StandardCharsets;
@@ -20,7 +19,8 @@ import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
 import org.springframework.kafka.support.serializer.ErrorHandlingDeserializer;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Q-Sign Kafka Consumer 설정
@@ -152,8 +152,8 @@ public class KafkaConsumerConfig {
     }
 
     private <T> ErrorHandlingDeserializer<T> errorHandlingDeserializer(Class<T> targetType) {
-        ObjectMapper om = JsonMappers.lenient();
-        JsonDeserializer<T> delegate = new JsonDeserializer<>(targetType, om);
+        JsonMapper om = JsonMappers.lenient();
+        JacksonJsonDeserializer<T> delegate = new JacksonJsonDeserializer<>(targetType, om);
         delegate.addTrustedPackages("io.github.hipstermin.idem.*");
         delegate.setUseTypeMapperForKey(false);
         return new ErrorHandlingDeserializer<>(delegate);

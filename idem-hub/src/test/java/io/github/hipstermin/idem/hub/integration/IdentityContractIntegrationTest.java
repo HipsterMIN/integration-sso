@@ -12,8 +12,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
@@ -34,6 +32,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * S4 범용화 완료 기준 — <b>CI 없는 스킴(EMAIL)</b> 으로 Mock 인증 → registry 등록 → Handoff 발급·검증이 통과하고,
@@ -145,7 +145,7 @@ class IdentityContractIntegrationTest extends IntegrationTestBase {
         assertThat(attrs.get("birth_year").asInt()).isEqualTo(1985);           // 정규 이름
         assertThat(attrs.get("qimUserId").asText()).isEqualTo(USER_EMAIL);      // 별칭 선언 → 별칭 키 유지
         assertThat(attrs.get("gender").asText()).isEqualTo("UNKNOWN");
-        assertThat(attrs.fieldNames()).toIterable().containsExactlyInAnyOrder("userNm", "mail", "birth_year", "qimUserId", "gender");
+        assertThat(attrs.propertyNames()).containsExactlyInAnyOrder("userNm", "mail", "birth_year", "qimUserId", "gender");
         // EMAIL 스킴 기관은 DI 를 만들지 않는다
         verify(0, getRequestedFor(urlPathMatching("/api/v1/internal/users/[^/]+/di")));
     }

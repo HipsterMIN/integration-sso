@@ -1,9 +1,5 @@
 package io.github.hipstermin.idem.hub.serviceprofile;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEntity;
@@ -12,6 +8,10 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Service Profile ↔ {@code agency_meta} 투영 (S2).
@@ -142,7 +142,7 @@ public class ServiceProfileMapper {
     public ServiceProfile parse(JsonNode node) {
         try {
             return objectMapper.treeToValue(node, ServiceProfile.class);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalArgumentException("Service Profile JSON 을 해석할 수 없습니다: " + ex.getOriginalMessage(), ex);
         }
     }
@@ -150,7 +150,7 @@ public class ServiceProfileMapper {
     public ServiceProfile fromJson(String json) {
         try {
             return objectMapper.readValue(json, ServiceProfile.class);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalArgumentException("Service Profile JSON 을 해석할 수 없습니다: " + ex.getOriginalMessage(), ex);
         }
     }
@@ -158,7 +158,7 @@ public class ServiceProfileMapper {
     public String toJson(ServiceProfile p) {
         try {
             return objectMapper.writeValueAsString(p);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("Service Profile 직렬화 실패", ex);
         }
     }
@@ -191,7 +191,7 @@ public class ServiceProfileMapper {
         if (json == null || json.isBlank()) return null;
         try {
             return objectMapper.readValue(json, STRING_LIST);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             log.warn("[ServiceProfile] JSON 목록 파싱 실패 — 무시: {}", ex.getOriginalMessage());
             return null;
         }
@@ -201,7 +201,7 @@ public class ServiceProfileMapper {
         if (json == null || json.isBlank()) return null;
         try {
             return objectMapper.readValue(json, MW_LIST);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             log.warn("[ServiceProfile] 점검시간대 JSON 파싱 실패 — 무시: {}", ex.getOriginalMessage());
             return null;
         }
@@ -211,7 +211,7 @@ public class ServiceProfileMapper {
         if (value == null) return null;
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("JSON 직렬화 실패", ex);
         }
     }

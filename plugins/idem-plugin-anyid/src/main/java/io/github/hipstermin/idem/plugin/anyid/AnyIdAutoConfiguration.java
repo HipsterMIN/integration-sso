@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.plugin.anyid;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.spi.broker.BrokerAuthCompletion;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -12,6 +11,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ResourceLoader;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Any-ID 설치형 플러그인 자동 설정 (S5b, {@code docs/vendor-plugin-plan.md} P3).

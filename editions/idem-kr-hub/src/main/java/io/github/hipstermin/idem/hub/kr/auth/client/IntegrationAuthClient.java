@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.kr.auth.client;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.hub.kr.auth.config.AuthWebClientConfig;
 import io.github.hipstermin.idem.hub.kr.auth.dto.AuthCallbackRequest;
 import io.github.hipstermin.idem.hub.kr.auth.dto.AuthCheckResponse;
@@ -12,6 +10,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 통합인증 서버 WebClient 기반 HTTP 클라이언트
@@ -111,7 +111,7 @@ public class IntegrationAuthClient {
 
                             try {
                                 return Mono.just(objectMapper.readValue(body, AuthCheckResponse.class));
-                            } catch (JsonProcessingException e) {
+                            } catch (JacksonException e) {
                                 log.error("[IntegrationAuth] JSON 파싱 실패. body={}", body, e);
                                 return Mono.error(e);
                             }

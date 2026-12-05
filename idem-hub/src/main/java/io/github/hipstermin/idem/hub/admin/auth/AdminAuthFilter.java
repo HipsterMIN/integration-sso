@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.admin.auth;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.ErrorResponse;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
@@ -20,6 +19,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 관리 API 보호 (S7) — 세션 쿠키 → {@link AdminPrincipal}, CSRF 헤더, 역할 매트릭스, 비밀번호 변경 강제.

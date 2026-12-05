@@ -29,7 +29,6 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-aspectj")
 
     // Jackson (HMAC 서명 검증용 ObjectMapper)
-    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
 
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")

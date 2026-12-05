@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.scim;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
 import java.util.LinkedHashMap;
@@ -11,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 1.1 SCIM 2.0 아웃바운드 — 도메인 변경을 {@code idem_hub.scim_outbox} 행으로 바꾼다 (실제 HTTP 는 {@link ScimOutboxRelay}).

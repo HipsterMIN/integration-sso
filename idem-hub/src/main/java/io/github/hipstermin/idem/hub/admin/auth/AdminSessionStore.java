@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.admin.auth;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import java.time.Duration;
 import java.time.Instant;
@@ -9,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 관리자 세션 (Redis) — 유휴(sliding)·절대 만료, 관리자당 동시 세션 수 제한.
