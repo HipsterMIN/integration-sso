@@ -52,6 +52,7 @@ IDEM_ADMIN_TOTP_SECRET_FILE=/tmp/idem-admin-totp NODE_PATH=$(npm root -g) node s
 | `plugins/idem-plugin-mock-auth/**` | `:idem-plugin-mock-auth:test` + `:idem-hub:test` (runtimeOnly 의존) |
 | `plugins/idem-plugin-nice-oacx/**` | `:idem-plugin-nice-oacx:test` |
 | `idem-common/**`, 루트 `build.gradle.kts`·`settings.gradle.kts`·`gradle/**` | **전체** 모듈 테스트 |
+| 모듈 테스트를 하나라도 돌릴 때 | **저장소 전체를 훑는 가드**도 함께 — `:idem-common:test --tests '*GuardTest'`(JSON 사용 · 암호 경계 · Docker 빌드 입력), `:idem-hub:test --tests '*.NamingGuardTest' --tests '*.GeneralizationGuardTest'`. 다른 모듈의 소스를 읽는 테스트라 그 모듈만 바꿔도 깨진다(2.0 PR-2.0-2d-3 — gate 만 바꾼 push 가 JSON 사용 가드에 걸려 CI 에서야 드러났다). 이미 그 모듈 전체를 돌리면 따로 붙이지 않는다 |
 | `idem-hub/**`·`idem-gate/**`·`editions/idem-kr-hub/**`(또는 전체) 이고 Docker 가 있으면 | 그 모듈의 `integrationTest` 추가 (Testcontainers) — `:idem-hub:`·`:idem-gate:`·`:idem-kr-hub:integrationTest`. 1.2 PR-1.2-3b 전에는 hub 만 붙었다(gate·KR hub 의 `integrationTest` 는 훅도 CI 도 돌리지 않았다) |
 | `editions/idem-kr-portal/frontend/**` | `yarn typecheck` (yarn 있을 때) |
 | `idem-console-admin/**` | `npm run typecheck && npm test` (node_modules 있을 때) |

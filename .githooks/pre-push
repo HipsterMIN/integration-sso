@@ -11,6 +11,7 @@
 #       remote sha..local sha 의 변경 파일. 원격 브랜치가 없으면(신규 push) origin/main..local sha.
 # 매핑: 첫 경로 조각 → Gradle 프로젝트 (idem-*, plugins/idem-plugin-*).
 #       idem-common / 루트 빌드 파일 / gradle/ 변경 → 전체 테스트.
+#       모듈 테스트를 돌릴 때는 저장소 전체를 훑는 가드(idem-common 의 *GuardTest, idem-hub 의 개명·범용화 가드)도 함께.
 #       plugins/idem-plugin-mock-auth 변경 → idem-hub 도 포함(runtimeOnly 의존).
 #       editions/idem-kr-portal/frontend 변경 → yarn typecheck (yarn 있을 때). idem-console-admin 변경 → npm run typecheck (node_modules 있을 때).
 set -uo pipefail
@@ -94,13 +95,22 @@ if [[ "${SKIP_IT:-}" != "1" ]] && docker info >/dev/null 2>&1; then
     done
 fi
 
+# 저장소 전체를 훑는 가드 — 다른 모듈의 소스를 읽는 테스트라, 그 모듈만 바꿔도 깨질 수 있다. 모듈 테스트를 돌릴 때는 함께 돌린다.
+# 2.0 PR-2.0-2d-3: gate 만 바꾼 push 가 idem-common 의 JSON 사용 가드에 걸렸는데, 훅은 gate 테스트만 돌려 CI 에서야 드러났다.
+#   idem-common: *GuardTest (JSON 사용 · 암호 경계 · Docker 빌드 입력)   idem-hub: 개명 가드 · 범용화 가드
+GUARDS=()
+if [[ ${#TASKS[@]} -gt 0 ]]; then
+    printf '%s\n' "${TASKS[@]}" | grep -qx ":idem-common:test" || GUARDS+=(":idem-common:test" --tests '*GuardTest')
+    printf '%s\n' "${TASKS[@]}" | grep -qx ":idem-hub:test" || GUARDS+=(":idem-hub:test" --tests '*.NamingGuardTest' --tests '*.GeneralizationGuardTest')
+fi
+
 if [[ ${#TASKS[@]} -eq 0 && $FRONTEND -eq 0 ]]; then
     echo "[pre-push] 테스트 대상 모듈 변경 없음 (변경: $(echo "$FILES" | wc -l) 파일) — 건너뜀"
     exit 0
 fi
 
 echo "[pre-push] 범위: ${RANGES[*]}"
-echo "[pre-push] 변경 파일 $(echo "$FILES" | wc -l)개 → Gradle 태스크: ${TASKS[*]:-없음}$([[ $FRONTEND -eq 1 ]] && echo " + frontend typecheck")"
+echo "[pre-push] 변경 파일 $(echo "$FILES" | wc -l)개 → Gradle 태스크: ${TASKS[*]:-없음}$([[ ${#GUARDS[@]} -gt 0 ]] && echo " + 저장소 가드(${GUARDS[*]})")$([[ $FRONTEND -eq 1 ]] && echo " + frontend typecheck")"
 if [[ "${PREPUSH_DRY_RUN:-}" == "1" ]]; then
     echo "[pre-push] DRY RUN — 실행하지 않음"
     exit 0
@@ -109,7 +119,8 @@ fi
 STATUS=0
 if [[ ${#TASKS[@]} -gt 0 ]]; then
     # 실패한 태스크가 있어도 끝까지 돌려 전체 그림을 보여 준다
-    ./gradlew "${TASKS[@]}" --continue --no-daemon || STATUS=$?
+    # --tests 는 바로 앞 태스크에만 걸린다 — 가드는 뒤에 붙인다
+    ./gradlew "${TASKS[@]}" "${GUARDS[@]}" --continue --no-daemon || STATUS=$?
 fi
 if [[ $FRONTEND -eq 1 ]]; then
     if command -v yarn >/dev/null 2>&1 && [[ -d editions/idem-kr-portal/frontend/node_modules ]]; then

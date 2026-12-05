@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.gate.issuer.hub;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProvider;
+import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -100,7 +101,8 @@ public class HubHttpGateway implements HubGateway {
         if (!clientId.equals(text(body, "clientId"))) {
             throw new HubUnavailableException("client 조회: 물은 것과 다른 client 가 왔다");
         }
-        return Optional.of(new OidcClient(clientId, body.path("active").asBoolean(false), texts(body.path("secretHashes")),
+        JsonNode active = body.path("active");
+        return Optional.of(new OidcClient(clientId, active.isBoolean() && active.booleanValue(), texts(body.path("secretHashes")),
                 new LinkedHashSet<>(texts(body.path("redirectUris"))), text(body, "clientAuthMethod")));
     }
 
@@ -156,7 +158,7 @@ public class HubHttpGateway implements HubGateway {
         request.put("touch", touch);
         JsonNode body = call(HttpMethod.POST, "/api/internal/v1/oidc/access", request).okBody("재판정");
         if (!body.path("allowed").isBoolean()) throw new HubUnavailableException("재판정: 답을 읽을 수 없다");
-        if (body.path("allowed").asBoolean()) {
+        if (body.path("allowed").booleanValue()) {
             Map<String, Object> claims = new LinkedHashMap<>();
             JsonNode node = body.path("claims");
             if (node.isObject()) {
@@ -165,7 +167,7 @@ public class HubHttpGateway implements HubGateway {
             return AccessCheck.allowed(claims);
         }
         String denyCode = text(body, "denyCode");
-        if (body.path("temporary").asBoolean(false)) {
+        if (JsonNodes.asBoolean(body.path("temporary"), false)) {
             // 의존 시스템 장애 같은 "다시 해 보면 될 수 있는" 거부 — 로그인이 끝났다고 답하면 RP 가 세션을 버린다
             throw new HubUnavailableException("재판정: hub 가 지금은 판정하지 못한다 (" + denyCode + ")");
         }
@@ -220,12 +222,12 @@ public class HubHttpGateway implements HubGateway {
     /** 글자 값만 — 없거나 null 이거나 글자가 아니면 null */
     private static String text(JsonNode node, String field) {
         JsonNode value = node.path(field);
-        return value.isString() ? value.asString() : null;
+        return JsonNodes.isTextual(value) ? JsonNodes.asText(value) : null;
     }
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();
-        if (array.isArray()) array.forEach(node -> { if (node.isString()) values.add(node.asString()); });
+        if (array.isArray()) array.forEach(node -> { if (JsonNodes.isTextual(node)) values.add(JsonNodes.asText(node)); });
         return values;
     }
 

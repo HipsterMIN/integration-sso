@@ -150,7 +150,12 @@ class HubHttpGatewayTest {
         hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-off")).willReturn(okJson(
                 "{\"clientId\":\"svc-off\",\"active\":false,\"clientAuthMethod\":\"client_secret_basic\",\"secretHashes\":[],\"redirectUris\":[]}")));
         hub.stubFor(get(urlEqualTo(CLIENT_PATH + "nobody")).willReturn(aResponse().withStatus(404)));
+        hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-odd")).willReturn(okJson(
+                "{\"clientId\":\"svc-odd\",\"active\":\"true\",\"clientAuthMethod\":\"client_secret_basic\",\"secretHashes\":[17,null,\"" + "a".repeat(64)
+                        + "\"],\"redirectUris\":\"https://rp.example.org/cb\"}")));
 
+        // 참이라고 말한 것만 켜진 서비스다(글자 "true" 는 아니다). 글자가 아닌 해시 · 목록이 아닌 주소는 읽지 않는다
+        assertThat(gateway.findClient("svc-odd")).contains(new OidcClient("svc-odd", false, List.of("a".repeat(64)), Set.of(), OidcClient.BASIC));
         assertThat(gateway.findClient("svc-a")).contains(new OidcClient("svc-a", true, List.of("a".repeat(64), "b".repeat(64)),
                 Set.of("https://rp-a.example.org/callback", "https://rp-a.example.org/cb2"), OidcClient.POST));
         assertThat(gateway.findClient("svc-off")).contains(new OidcClient("svc-off", false, List.of(), Set.of(), OidcClient.BASIC));
