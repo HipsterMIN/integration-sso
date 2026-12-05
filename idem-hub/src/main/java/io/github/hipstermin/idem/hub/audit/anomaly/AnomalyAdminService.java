@@ -110,7 +110,14 @@ public class AnomalyAdminService {
                 a[1] + a[2] == 0 ? null : Math.round(100.0 * a[1] / (a[1] + a[2])) / 100.0)));
         List<Map<String, Object>> byDay = jdbc.query("SELECT date_trunc('day', occurred_at) AS day, rule, COUNT(*) AS n FROM idem_hub.audit_anomaly_flag "
                         + "WHERE occurred_at >= ?" + scope + " GROUP BY day, rule ORDER BY day",
-                (rs, i) -> Map.of("day", instant(rs.getTimestamp("day")), "rule", rs.getString("rule"), "n", rs.getLong("n")), args);
+                (rs, i) -> {
+                    // Map.of 는 실행(JVM)마다 순회 순서가 달라 응답의 속성 순서가 기동할 때마다 바뀌었다 — 넣은 순서로 고정한다
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("day", instant(rs.getTimestamp("day")));
+                    row.put("rule", rs.getString("rule"));
+                    row.put("n", rs.getLong("n"));
+                    return row;
+                }, args);
         Map<String, Object> cursor = new LinkedHashMap<>();
         jdbc.query("SELECT last_occurred_at, scanned_total, updated_at FROM idem_hub.audit_anomaly_cursor WHERE id = 1", rs -> {
             cursor.put("lastOccurredAt", instant(rs.getTimestamp("last_occurred_at")));

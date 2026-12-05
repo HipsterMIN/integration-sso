@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.webhook;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
 import io.github.hipstermin.idem.common.event.HandoffEvent;
@@ -17,6 +15,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 기관 Webhook 발송 핵심 서비스
@@ -509,7 +509,7 @@ public class WebhookDispatcherService {
      */
     private String buildHandoffWebhookPayload(HandoffEvent event,
                                                AgencyWebhookConfig config,
-                                               String correlationId) throws JsonProcessingException {
+                                               String correlationId) throws JacksonException {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventId",       event.getEventId());
         payload.put("eventType",     event.getEventType());
@@ -539,7 +539,7 @@ public class WebhookDispatcherService {
      */
     private String buildMemberLookupPayload(String requestId, String identifierHash,
                                              boolean exists, String instMbrId,
-                                             String correlationId) throws JsonProcessingException {
+                                             String correlationId) throws JacksonException {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("requestId",      requestId);
         payload.put("eventType",      "MEMBER_LOOKUP_RESULT");
@@ -557,7 +557,7 @@ public class WebhookDispatcherService {
      * 회원 탈퇴 통보 payload
      */
     private String buildUserLogoutPayload(String instMbrId,
-                                          String correlationId) throws JsonProcessingException {
+                                          String correlationId) throws JacksonException {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventType",     "USER_LOGOUT");
         payload.put("instMbrId",     instMbrId);
@@ -567,7 +567,7 @@ public class WebhookDispatcherService {
     }
 
     private String buildMemberWithdrawnPayload(String instMbrId,
-                                                String correlationId) throws JsonProcessingException {
+                                                String correlationId) throws JacksonException {
         Map<String, Object> payload = new LinkedHashMap<>();
         // QIM-OUTBOX-SPEC-001: MEMBER_WITHDRAWN (명칭 동일, 접두사 QIM_ 제거)
         payload.put("eventType",     "MEMBER_WITHDRAWN");
@@ -620,7 +620,7 @@ public class WebhookDispatcherService {
 
     private String buildMemberProvisionedPayload(String instMbrId,
                                                   String eventType,
-                                                  String correlationId) throws JsonProcessingException {
+                                                  String correlationId) throws JacksonException {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventType",     eventType);
         payload.put("instMbrId",     instMbrId);

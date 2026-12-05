@@ -6,11 +6,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.event.AuthEvent;
 import io.github.hipstermin.idem.common.event.HandoffEvent;
 import io.github.hipstermin.idem.common.event.SessionAdvisoryEvent;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.hub.fe.kafka.FeAdvisoryConsumer;
 import io.github.hipstermin.idem.hub.kafka.HandoffEventConsumer;
 import io.github.hipstermin.idem.hub.kafka.QsignAuthEventConsumer;
@@ -22,8 +22,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * D1-b: Kafka 없는 배포에서 idem_hub.outbox 레코드가 토픽별로 같은 프로세스의 컨슈머 진입점으로 배달되는지.
@@ -37,7 +37,7 @@ class InProcessOutboxDispatcherTest {
     @Mock FeAdvisoryConsumer     feAdvisoryConsumer;
     @Mock HandoffEventConsumer   handoffEventConsumer;
 
-    private final ObjectMapper objectMapper = Jackson2ObjectMapperBuilder.json().build();
+    private final ObjectMapper objectMapper = JsonMappers.lenient();
     private InProcessOutboxDispatcher sut;
 
     @BeforeEach

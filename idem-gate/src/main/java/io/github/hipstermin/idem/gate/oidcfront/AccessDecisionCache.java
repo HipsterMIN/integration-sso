@@ -1,12 +1,12 @@
 package io.github.hipstermin.idem.gate.oidcfront;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /** 토큰 교환 시 판정을 (client, sub) 로 캐시 — userinfo 보강이 매번 hub 를 부르지 않게. 장애 시 캐시 없음으로 취급. */
 @Slf4j

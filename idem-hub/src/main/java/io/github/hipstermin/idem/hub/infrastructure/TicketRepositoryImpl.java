@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.infrastructure;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.HandoffTicket;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
@@ -19,6 +17,8 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Handoff Ticket 저장소 구현체
@@ -67,7 +67,7 @@ public class TicketRepositoryImpl implements TicketRepository {
             + "local cur = redis.call('GET', KEYS[1]);\n"
             + "if cur == false then return '0'; end;\n"
             // state 마커가 포함되어 있는지로 현 상태 확인 (JSON.parse 회피).
-            // 값 직렬화기가 JSON(GenericJackson2Json)이면 문자열이 "…\"state\":\"ISSUED\"…" 로 이스케이프되어 저장되므로
+            // 값 직렬화기가 JSON(GenericJacksonJsonRedisSerializer)이면 문자열이 "…\"state\":\"ISSUED\"…" 로 이스케이프되어 저장되므로
             // 원문 마커(ARGV[4])와 이스케이프 마커(ARGV[5]) 둘 다 본다 — 종전에는 원문만 봐서 항상 PARSE_ERROR 였다.
             + "if string.find(cur, ARGV[4], 1, true) == nil and string.find(cur, ARGV[5], 1, true) == nil then\n"
             // ISSUED 가 아님 → 현재 state 추출하여 반환 (따옴표 앞 백슬래시는 있어도 없어도 됨)
@@ -107,7 +107,7 @@ public class TicketRepositoryImpl implements TicketRepository {
 
             log.debug("[TicketRepository] Ticket 저장 완료: ticketId={} ttl={}s",
                     ticket.getTicketId(), ttl);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[TicketRepository] Ticket 직렬화 실패: ticketId={}", ticket.getTicketId(), e);
             throw new RuntimeException("Ticket 직렬화 실패", e);
         }

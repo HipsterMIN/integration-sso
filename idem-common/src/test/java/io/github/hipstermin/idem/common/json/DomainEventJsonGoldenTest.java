@@ -2,7 +2,6 @@ package io.github.hipstermin.idem.common.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.HandoffTicket;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
@@ -17,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 도메인 이벤트 7종과 Handoff 티켓의 JSON 을 글자 그대로 못박는다 — 아웃박스 payload·Kafka 메시지·Redis 의 티켓이 이 모양이다.

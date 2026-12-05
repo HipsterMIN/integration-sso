@@ -12,7 +12,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.UserEvent;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.hub.infrastructure.QimClient;
@@ -32,6 +31,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 /** D3: Kafka 없는 설치의 상태 변경 전파 — registry 이벤트 피드를 워터마크로 폴링해 컨슈머에 넘긴다. */
 @ExtendWith(MockitoExtension.class)

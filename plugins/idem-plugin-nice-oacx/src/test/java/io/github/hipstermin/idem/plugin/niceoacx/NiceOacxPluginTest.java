@@ -50,7 +50,7 @@ class NiceOacxPluginTest {
     @DisplayName("enabled=true + 게이트웨이 빈 → NICE_PHONE 제공자(L2, EzAuth 위젯) 등록; OACX 제공자는 SDK 가 클래스패스에 있을 때만")
     void enabledWithGateway() {
         runner.withUserConfiguration(GatewayConfig.class)
-                .withBean(com.fasterxml.jackson.databind.ObjectMapper.class, com.fasterxml.jackson.databind.ObjectMapper::new)
+                .withBean(tools.jackson.databind.ObjectMapper.class, tools.jackson.databind.ObjectMapper::new)
                 .withPropertyValues("idem.plugins.nice-oacx.enabled=true")
                 .run(ctx -> {
                     assertThat(ctx).hasBean("nicePhoneIdentityVerificationProvider");
@@ -74,7 +74,7 @@ class NiceOacxPluginTest {
         runner.withPropertyValues("idem.plugins.nice-oacx.enabled=true")
                 .withBean(org.springframework.data.redis.core.StringRedisTemplate.class, () -> org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class))
                 .withBean(org.redisson.api.RedissonClient.class, () -> org.mockito.Mockito.mock(org.redisson.api.RedissonClient.class))
-                .withBean(com.fasterxml.jackson.databind.ObjectMapper.class, com.fasterxml.jackson.databind.ObjectMapper::new)
+                .withBean(tools.jackson.databind.ObjectMapper.class, tools.jackson.databind.ObjectMapper::new)
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(NicePhoneGateway.class);
                     assertThat(ctx.getBean(NicePhoneGateway.class)).isInstanceOf(NicePhoneService.class);

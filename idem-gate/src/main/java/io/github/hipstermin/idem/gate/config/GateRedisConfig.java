@@ -1,10 +1,11 @@
 package io.github.hipstermin.idem.gate.config;
 
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 /**
@@ -21,12 +22,23 @@ public class GateRedisConfig {
         RedisTemplate<String, Object> template = new RedisTemplate<>();
         template.setConnectionFactory(connectionFactory);
         StringRedisSerializer keys = new StringRedisSerializer();
-        GenericJackson2JsonRedisSerializer values = new GenericJackson2JsonRedisSerializer();
+        GenericJacksonJsonRedisSerializer values = typedJson();
         template.setKeySerializer(keys);
         template.setHashKeySerializer(keys);
         template.setValueSerializer(values);
         template.setHashValueSerializer(values);
         template.afterPropertiesSet();
         return template;
+    }
+
+    /**
+     * 값에 타입 정보({@code @class})를 넣는 JSON 직렬화기 — 1.x 의 {@code new GenericJackson2JsonRedisSerializer()} 와 같은 모양이다
+     * (문자열은 JSON 문자열 그대로, 객체는 {@code @class} 와 함께). 읽을 타입을 값이 정하므로 gate 자신이 쓴 값에만 쓴다.
+     */
+    static GenericJacksonJsonRedisSerializer typedJson() {
+        return GenericJacksonJsonRedisSerializer.builder(JsonMappers::strictBuilder)
+                .enableUnsafeDefaultTyping()
+                .enableSpringCacheNullValueSupport()
+                .build();
     }
 }

@@ -3,7 +3,6 @@ package io.github.hipstermin.idem.plugin.anyid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.spi.broker.BrokerAuthCompletion;
 import io.github.hipstermin.idem.common.spi.broker.DirectBrokerAdapter;
 import java.util.Map;
@@ -15,6 +14,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
+import tools.jackson.databind.ObjectMapper;
 
 @DisplayName("AnyIdAutoConfiguration — 플러그인 활성화·SDK 유무·기본 설정")
 class AnyIdAutoConfigurationTest {

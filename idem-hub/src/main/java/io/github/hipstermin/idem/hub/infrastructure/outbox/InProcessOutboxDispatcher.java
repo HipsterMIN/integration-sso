@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.infrastructure.outbox;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.AuthEvent;
 import io.github.hipstermin.idem.common.event.HandoffEvent;
 import io.github.hipstermin.idem.common.event.SessionAdvisoryEvent;
@@ -15,6 +14,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Kafka 없는 배포의 아웃박스 배달기 (D1-b, {@code docs/generalization-plan.md} D1).
@@ -75,7 +75,7 @@ public class InProcessOutboxDispatcher {
             }
             log.debug("[InProcessOutbox] 배달 완료: eventId={} topic={} type={}",
                     record.getEventId(), topic, record.getEventType());
-        } catch (java.io.IOException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException("outbox payload 역직렬화 실패: eventId=" + record.getEventId()
                     + " topic=" + topic + " — " + e.getMessage(), e);
         }

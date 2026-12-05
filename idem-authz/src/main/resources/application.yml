@@ -8,9 +8,11 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
-  jackson2:   # 2.0 1단계: Boot 4 에서 Jackson 2 설정은 spring.jackson2.* 다(spring.jackson.* 는 Jackson 3)
-    serialization:
-      write-dates-as-timestamps: false
+  jackson:   # 2.0 (PR-2.0-1b-3): Jackson 3. Spring Boot 가 자동 구성하는 JsonMapper 빈의 설정이다
+    use-jackson2-defaults: true   # Jackson 3 의 기본값 대신 1.x 의 동작을 잇는다 — AuthzJsonContractTest 가 지킨다
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false
     time-zone: UTC
     deserialization:
       fail-on-unknown-properties: false

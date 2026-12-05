@@ -1,11 +1,11 @@
 package io.github.hipstermin.idem.hub.broker.state;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import lombok.Builder;
 import lombok.Getter;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * IdO OIDC state 엔트리 (문서 §5-2)
@@ -45,7 +45,7 @@ public class IdoOidcStateEntry {
     public String toJson() {
         try {
             return MAPPER.writeValueAsString(this);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("IdoOidcStateEntry 직렬화 실패", e);
         }
     }
@@ -53,7 +53,7 @@ public class IdoOidcStateEntry {
     public static IdoOidcStateEntry fromJson(String json) {
         try {
             return MAPPER.readValue(json, IdoOidcStateEntry.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("IdoOidcStateEntry 역직렬화 실패: " + json, e);
         }
     }

@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.broker.keycloak.admin;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.hub.broker.keycloak.KeycloakProperties;
 import io.github.hipstermin.idem.hub.protocol.oidcrp.OidcRpProperties;
 import java.net.URI;
@@ -21,6 +19,8 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Keycloak Admin REST 최소 클라이언트 (S6) — client 프로비저닝에 필요한 호출만.

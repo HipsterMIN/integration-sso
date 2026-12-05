@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.audit.anomaly;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +8,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 비동기 점수기 — 감사 행이 DB(아웃박스)에 실린 <b>뒤</b> 커서 다음 행을 배치로 읽어 규칙을 평가하고 플래그만 남긴다.

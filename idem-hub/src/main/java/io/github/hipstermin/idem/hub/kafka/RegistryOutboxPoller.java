@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.kafka;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.UserEvent;
 import io.github.hipstermin.idem.hub.infrastructure.QimClient;
 import io.github.hipstermin.idem.hub.infrastructure.QimUserEventRecord;
@@ -16,6 +15,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * D3: Kafka 없는 설치의 사용자 상태 변경 전파 — registry 아웃박스({@code idem.registry.user.events})를 HTTP 로 폴링해

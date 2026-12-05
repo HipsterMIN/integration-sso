@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.admin;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.UserStatus;
 import io.github.hipstermin.idem.common.error.ErrorResponse;
@@ -33,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Service Profile Admin API (S2) — 기관 설정을 선언적 문서 하나로 읽고 쓴다.

@@ -7,7 +7,6 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.UserEvent;
 import io.github.hipstermin.idem.common.json.JsonContractExpectations;
 import io.github.hipstermin.idem.common.json.JsonContractProbe;
@@ -34,6 +33,7 @@ import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * gate 의 직렬화 계약 — 제품 코드가 만드는 그대로의 매퍼·직렬화기로 탐침을 돌리고, Redis 에 남는 형식(OIDC state·접근 판정 캐시)을

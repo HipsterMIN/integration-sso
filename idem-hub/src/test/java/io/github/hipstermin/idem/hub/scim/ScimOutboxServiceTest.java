@@ -8,7 +8,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /** 1.1 SCIM 아웃박스 — change → op 매핑, opt-in, 되돌이 방지, GUEST 생략. */
 @ExtendWith(MockitoExtension.class)

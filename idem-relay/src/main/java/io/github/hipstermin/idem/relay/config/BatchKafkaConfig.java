@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
-import org.springframework.kafka.support.serializer.JsonSerializer;
+import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
 
 /**
  * 배치 서비스 Kafka Producer 설정
@@ -55,7 +55,7 @@ public class BatchKafkaConfig {
 
         config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
+        config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class);
         config.put(ProducerConfig.CLIENT_ID_CONFIG, "outbox-relay-batch-producer");
 
         // ── at-least-once + 내구성 ──────────────────────────────────────────
@@ -76,7 +76,7 @@ public class BatchKafkaConfig {
         config.put("security.protocol", securityProtocol);
 
         // ── 타입 헤더 제거 (기존 ido/q-im/q-sign 설정과 동일) ──────────────
-        config.put(JsonSerializer.ADD_TYPE_INFO_HEADERS, false);
+        config.put(JacksonJsonSerializer.ADD_TYPE_INFO_HEADERS, false);
 
         return new DefaultKafkaProducerFactory<>(config);
     }

@@ -1,9 +1,5 @@
 package io.github.hipstermin.idem.hub.ai;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.json.JsonNodes;
@@ -18,6 +14,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * OpenAI 호환 Chat Completions 클라이언트 ({@code POST {baseUrl}/chat/completions}).
@@ -72,7 +72,7 @@ public class LlmClient {
             }
             log.info("[AI] LLM 응답: model={} ms={} chars={} cid={}", props.getModel(), System.currentTimeMillis() - t0, JsonNodes.asText(content).length(), correlationId);
             return JsonNodes.asText(content);
-        } catch (java.io.IOException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new PlatformException(PlatformErrorCode.AI_OUTPUT_INVALID, correlationId, "응답 JSON 해석 실패: " + e.getMessage());
         }
     }

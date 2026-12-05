@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.consent;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import java.net.URI;
@@ -22,6 +20,8 @@ import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 1.1 동의 카탈로그 — registry 내부 API({@code /api/v1/internal/consent-versions}, {@code …/users/{id}/consents}) 클라이언트.
@@ -98,7 +98,7 @@ public class ConsentRegistryClient {
         String body = exchange(uri, HttpMethod.GET, null, cid);
         try {
             return body == null || body.isBlank() ? List.of() : om.readValue(body, new TypeReference<List<ConsentItem>>() {});
-        } catch (java.io.IOException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new PlatformException(PlatformErrorCode.IDO_QIM_UNREACHABLE, cid, "registry 동의 응답 해석 실패: " + e.getMessage());
         }
     }
@@ -107,7 +107,7 @@ public class ConsentRegistryClient {
         String res = exchange(uri, method, body, cid);
         try {
             return om.readValue(res, ConsentItem.class);
-        } catch (java.io.IOException | NullPointerException e) {
+        } catch (tools.jackson.core.JacksonException | NullPointerException e) {
             throw new PlatformException(PlatformErrorCode.IDO_QIM_UNREACHABLE, cid, "registry 동의 응답 해석 실패");
         }
     }
@@ -120,7 +120,7 @@ public class ConsentRegistryClient {
         String json = null;
         if (body != null) {
             h.setContentType(MediaType.APPLICATION_JSON);
-            try { json = om.writeValueAsString(body); } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+            try { json = om.writeValueAsString(body); } catch (tools.jackson.core.JacksonException e) { throw new IllegalStateException(e); }
         }
         try {
             ResponseEntity<String> r = rest.exchange(uri, method, new HttpEntity<>(json, h), String.class);

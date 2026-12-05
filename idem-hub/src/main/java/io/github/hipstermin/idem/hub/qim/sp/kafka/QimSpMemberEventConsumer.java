@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.qim.sp.kafka;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.hub.kafka.IdempotentEventStore;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +8,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * IdO ← idem.registry.sp.member.events Kafka 컨슈머 (SP 회원 등록/전환/탈퇴 이벤트)

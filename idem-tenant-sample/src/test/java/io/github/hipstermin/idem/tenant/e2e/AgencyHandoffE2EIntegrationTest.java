@@ -2,7 +2,6 @@ package io.github.hipstermin.idem.tenant.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.tenant.e2e.MockIdoVerifyController.ScenarioOutcome;
 import java.util.Map;
@@ -20,6 +19,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Agency-Stub ↔ IdO ↔ Q-Sign ↔ Handoff 모듈 간 E2E 통합 테스트.

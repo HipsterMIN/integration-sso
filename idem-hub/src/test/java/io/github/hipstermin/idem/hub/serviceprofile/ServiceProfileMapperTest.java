@@ -2,7 +2,6 @@ package io.github.hipstermin.idem.hub.serviceprofile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.identity.MaskingRule;
 import io.github.hipstermin.idem.common.identity.SubjectScheme;
@@ -11,6 +10,7 @@ import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEnti
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 @DisplayName("ServiceProfileMapper — 컬럼 ↔ 프로파일 투영")
 class ServiceProfileMapperTest {
@@ -151,7 +151,7 @@ class ServiceProfileMapperTest {
     @Test
     @DisplayName("S8-b: JSON 의 policy.assignment 는 parse 로 살아남는다 (보조 생성자가 있으면 Jackson 이 그것을 골라 버렸다)")
     void parse_keepsAssignmentBlock() throws Exception {
-        var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+        var node = new tools.jackson.databind.ObjectMapper().readTree("""
                 {"schemaVersion":1,"service":{"code":"AG_ASGN","name":"기관"},"protocol":{"type":"DIRECT"},
                  "policy":{"minAuthLevel":"L1","assignment":{"required":true,"selfSignup":true}}}
                 """);

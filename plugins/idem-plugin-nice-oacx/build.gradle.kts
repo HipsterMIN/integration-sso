@@ -34,7 +34,7 @@ dependencies {
     compileOnly("org.springframework.boot:spring-boot-starter-data-redis")   // 토큰·세션 저장소
     compileOnly("org.redisson:redisson-spring-boot-starter:4.8.0")          // 토큰 갱신 분산 락
     compileOnly("io.github.resilience4j:resilience4j-spring-boot4:2.4.0")    // @CircuitBreaker/@Retry
-    compileOnly("com.fasterxml.jackson.core:jackson-databind")
+    compileOnly("tools.jackson.core:jackson-databind")
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
     if (oacxSdkPresent) {
@@ -46,7 +46,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework:spring-webflux")
     testImplementation("io.projectreactor.netty:reactor-netty-http")
-    testImplementation("com.fasterxml.jackson.core:jackson-databind")
+    testImplementation("tools.jackson.core:jackson-databind")
     testImplementation("org.springframework.boot:spring-boot-starter-data-redis")
     testImplementation("org.redisson:redisson-spring-boot-starter:4.8.0")
     testImplementation("io.github.resilience4j:resilience4j-spring-boot4:2.4.0")

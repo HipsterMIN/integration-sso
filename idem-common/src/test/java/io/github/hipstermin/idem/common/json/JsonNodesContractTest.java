@@ -2,7 +2,6 @@ package io.github.hipstermin.idem.common.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -10,6 +9,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
 /**
  * {@link JsonNodes} 의 계약 — 노드 종류마다 "꺼내면 무엇이 나오는가" 를 글자 단위로 고정한다.

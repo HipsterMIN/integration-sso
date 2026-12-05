@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.tenant.webhook;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.tenant.session.AgencySessionService;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +15,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * IdO → 기관 Webhook 수신 컨트롤러

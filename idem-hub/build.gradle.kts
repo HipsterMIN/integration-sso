@@ -70,7 +70,8 @@ dependencies {
 
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
-    // Tenant Profile JSON Schema 검증 (범용화 S2) — 1.5.x 는 Jackson 2 계열
+    // Service Profile JSON Schema 검증 (범용화 S2). 1.5.x 는 Jackson 2 의 트리를 받는다 — 우리 코드는 Jackson 3 이라 JSON 글자로 넘긴다
+    // (ServiceProfileValidator). 3.x 로 올리면 위반 메시지의 문구가 달라져(콘솔에 그대로 나간다) 올림은 Jackson 3 전환과 섞지 않는다
     implementation("com.networknt:json-schema-validator:1.5.9")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")   // 1.1.1 G1-4: /actuator/prometheus (종전에는 노출 설정만 있고 레지스트리가 없어 404)
@@ -148,7 +149,7 @@ dependencies {
     testFixturesApi("org.springframework.boot:spring-boot-starter-webmvc-test")   // 2.0: @AutoConfigureMockMvc
     testFixturesApi("org.springframework.boot:spring-boot-resttestclient")        // 2.0: TestRestTemplate
     testFixturesImplementation("org.springframework.boot:spring-boot-restclient")
-    testFixturesImplementation("com.fasterxml.jackson.core:jackson-databind")     // 2.0: 웹 스타터가 더는 Jackson 2 를 끌고 오지 않는다
+    testFixturesImplementation("tools.jackson.core:jackson-databind")
     testFixturesApi("org.testcontainers:testcontainers-postgresql")
     testFixturesApi("org.testcontainers:testcontainers-junit-jupiter")
     testFixturesApi("org.wiremock:wiremock-standalone:3.10.0")

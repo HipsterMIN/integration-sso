@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.hub.serviceprofile;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import com.networknt.schema.InputFormat;
 import com.networknt.schema.JsonSchema;
 import com.networknt.schema.JsonSchemaFactory;
 import com.networknt.schema.SpecVersion;
@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Service Profile 검증기 — JSON Schema(S2) + 의미 규칙(S4: 속성 카탈로그·스킴).
@@ -46,7 +47,9 @@ public class ServiceProfileValidator {
 
     /** 위반 메시지 목록(스키마 + 의미 검증). 비어 있으면 유효. */
     public List<String> violations(JsonNode profile) {
-        Set<ValidationMessage> messages = schema.validate(profile);
+        // 스키마 검증기(json-schema-validator 1.5)는 Jackson 2 의 트리를 받는다 — 우리 트리는 Jackson 3 이라 JSON 글자로 넘겨 그쪽이 읽게 한다.
+        // 검증기를 3.x 로 올리면 위반 메시지의 문구가 달라진다(콘솔에 그대로 나가는 글자다) — 올림은 따로 한다
+        Set<ValidationMessage> messages = schema.validate(profile.toString(), InputFormat.JSON);
         List<String> out = new ArrayList<>(messages.stream().map(ValidationMessage::getMessage).sorted().toList());
         if (out.isEmpty()) out.addAll(semanticViolations(profile));
         return out;

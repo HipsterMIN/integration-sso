@@ -225,7 +225,7 @@ public class QAuthzClient {
     }
 
     /** 이벤트 피드 응답을 읽는다(읽기 전용) — 시각은 ISO, authz 가 필드를 더해도 버린다. */
-    private static final com.fasterxml.jackson.databind.ObjectMapper eventFeedMapper = JsonMappers.lenient();
+    private static final tools.jackson.databind.ObjectMapper eventFeedMapper = JsonMappers.lenient();
 
     /** 1.1 SCIM: 사용자의 유효 할당 Service 코드 목록 — {@code GET /users/{id}/assignments}. authz 비활성이면 빈 목록, 장애는 예외. */
     @SuppressWarnings("unchecked")

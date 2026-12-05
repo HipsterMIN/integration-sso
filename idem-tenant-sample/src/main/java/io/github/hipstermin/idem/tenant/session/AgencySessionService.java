@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.tenant.session;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.HandoffPayload;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +17,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 기관 로컬 세션 서비스 (DB 기반 완전 구현)

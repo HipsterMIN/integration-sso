@@ -9,7 +9,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.spi.identity.IdentityVerificationException;
 import io.github.hipstermin.idem.plugin.niceoacx.dto.NiceResultApiResponse;
 import io.github.hipstermin.idem.plugin.niceoacx.dto.NiceUrlApiResponse;
@@ -28,6 +27,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import tools.jackson.databind.ObjectMapper;
 
 /** S5a — 플러그인으로 옮긴 NICE 서비스: registry 등록·감사는 코어가 하므로 여기서는 API 흐름·복호화·오류 코드만 본다. */
 @ExtendWith(MockitoExtension.class)

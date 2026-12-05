@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.plugin.anyid.sdk;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.plugin.anyid.AnyIdProperties;
@@ -12,6 +10,8 @@ import kr.or.anyid.auth.AnyidAuth;
 import kr.or.anyid.util.AnyidCertRef;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ResourceLoader;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Any-ID 설치형 SDK ssob 복호화 — {@link SsobDecryptor} 기본 구현

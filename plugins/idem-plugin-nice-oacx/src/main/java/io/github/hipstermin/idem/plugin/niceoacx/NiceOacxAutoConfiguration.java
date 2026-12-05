@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.plugin.niceoacx;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.spi.identity.IdentityVerificationProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RedissonClient;
@@ -14,6 +13,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.web.reactive.function.client.WebClient;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * NICE/OACX 플러그인 자동 구성 (S5a — 본작업).

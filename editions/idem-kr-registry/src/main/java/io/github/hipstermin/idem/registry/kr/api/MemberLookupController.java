@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.registry.kr.api;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.registry.crypto.CiCryptoService;
 import io.github.hipstermin.idem.registry.crypto.PiiMaskingService;
@@ -15,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Q-IM 내부 Member Lookup API (IdO → Q-IM)

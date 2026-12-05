@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.audit;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -13,6 +11,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 플랫폼 전역 감사 로그 발행기 (IdO 전담)
@@ -247,7 +247,7 @@ public class AuditLogPublisher {
         if (metadata == null || metadata.isEmpty()) return null;
         try {
             return objectMapper.writeValueAsString(metadata);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[AuditLogPublisher] metadata 직렬화 실패: {}", e.getMessage());
             return null;
         }

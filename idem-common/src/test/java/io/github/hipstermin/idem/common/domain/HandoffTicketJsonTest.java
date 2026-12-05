@@ -2,11 +2,11 @@ package io.github.hipstermin.idem.common.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * HandoffTicket JSON 왕복 — TicketRepositoryImpl 이 Redis 에 JSON 으로 저장한 티켓을 다시 읽는 경로.

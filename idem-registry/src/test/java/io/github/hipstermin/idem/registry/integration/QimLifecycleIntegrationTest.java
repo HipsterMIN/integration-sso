@@ -72,7 +72,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         // Guardian (P3-05 V6)
         GuardianConsentServiceImpl.class,
         PiiMaskingService.class,
-        com.fasterxml.jackson.databind.ObjectMapper.class
+        tools.jackson.databind.ObjectMapper.class
 })
 @DisabledIfEnvironmentVariable(named = "DOCKER_UNAVAILABLE", matches = "true")
 @DisplayName("Q-IM 회원 생명주기 E2E 통합 테스트 (Testcontainers PostgreSQL)")

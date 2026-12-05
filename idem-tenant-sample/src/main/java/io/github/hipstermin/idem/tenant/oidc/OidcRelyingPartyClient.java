@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.tenant.oidc;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import java.math.BigInteger;
@@ -30,6 +28,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 표준 OIDC Relying Party — 기관이 Idem 에 붙을 때 필요한 전부를 라이브러리 없이 보여 주는 참조 구현 (S6 PR-2).

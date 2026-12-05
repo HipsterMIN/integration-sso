@@ -12,10 +12,9 @@ dependencies {
     api("org.springframework.boot:spring-boot-starter-webmvc")
     api("org.springframework.boot:spring-boot-starter-validation")
     api("org.springframework.boot:spring-boot-starter-kafka")
-    // 2.0 1단계: Boot 4 의 기본은 Jackson 3 이다 — Jackson 2 ObjectMapper 자동 구성(spring.jackson2.*)을 되살린다. 2단계(Jackson 3 이행)에서 지운다
-    api("org.springframework.boot:spring-boot-jackson2")
-    api("com.fasterxml.jackson.core:jackson-databind")
-    api("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
+    // 2.0 (PR-2.0-1b-3): JSON 은 Jackson 3(tools.jackson) — 웹 스타터가 가져오지만 JsonMappers·JsonNodes 가 공개 API 라 명시한다.
+    // 애너테이션(com.fasterxml.jackson.annotation)은 Jackson 3 도 같은 아티팩트를 쓴다
+    api("tools.jackson.core:jackson-databind")
     // 2.0 PR-2.0-1b: HttpClientJson 이 WebClient 의 JSON 코덱을 고정한다 — 코덱 클래스가 reactor 타입을 쓴다. WebClient 를 쓰는 모듈(KR hub·NICE 플러그인)만 런타임에 갖는다
     compileOnly("io.projectreactor:reactor-core")
     testImplementation("io.projectreactor:reactor-core")   // HttpClientJsonContractTest 가 코덱을 직접 돌린다

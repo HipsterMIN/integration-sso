@@ -2,8 +2,6 @@ package io.github.hipstermin.idem.hub.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.hub.domain.AgencyMeta;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
@@ -23,6 +21,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * S2 범용화 — Service Profile 로 기관을 온보딩하고, 프로파일과 낱개 컬럼이 항상 일치하는지 검증한다.
@@ -203,7 +203,7 @@ class ServiceProfileIntegrationTest extends IntegrationTestBase {
         // Tenant 목록에 V22 시드 DEFAULT 가 있다
         ResponseEntity<String> list = restTemplate.exchange(url("/api/v1/admin/tenants"), HttpMethod.GET, new HttpEntity<>(adminHeaders(restTemplate, url(""))), String.class);
         assertThat(list.getStatusCode().value()).isEqualTo(200);
-        assertThat(json(list).findValuesAsText("code")).contains("DEFAULT");
+        assertThat(json(list).findValuesAsString("code")).contains("DEFAULT");
 
         // 새 Tenant 생성
         HttpHeaders h = new HttpHeaders();

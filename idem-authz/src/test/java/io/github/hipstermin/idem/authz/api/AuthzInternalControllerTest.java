@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.authz.application.AuthzService;
 import io.github.hipstermin.idem.authz.domain.AssignmentStatus;
 import io.github.hipstermin.idem.authz.domain.AuthzUserRoleEntity;
@@ -26,6 +25,7 @@ import org.mockito.Mockito;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 컨트롤러 슬라이스 테스트 — standalone 구성으로 인터셉터/DB 없이 검증.

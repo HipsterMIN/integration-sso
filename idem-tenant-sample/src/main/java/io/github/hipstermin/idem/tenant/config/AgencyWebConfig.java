@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.tenant.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -8,11 +7,12 @@ import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Agency-Stub 웹 설정
@@ -41,9 +41,9 @@ public class AgencyWebConfig implements WebMvcConfigurer {
      * connect 3s / read 5s
      */
     @Bean("idoRestTemplate")
-    public RestTemplate idoRestTemplate(ObjectMapper objectMapper) {
-        MappingJackson2HttpMessageConverter converter =
-                new MappingJackson2HttpMessageConverter(objectMapper);
+    public RestTemplate idoRestTemplate(JsonMapper objectMapper) {
+        JacksonJsonHttpMessageConverter converter =
+                new JacksonJsonHttpMessageConverter(objectMapper);
 
         return new RestTemplateBuilder()
                 .connectTimeout(Duration.ofMillis(connectTimeoutMs))
@@ -57,7 +57,7 @@ public class AgencyWebConfig implements WebMvcConfigurer {
      */
     @Bean
     @Primary
-    public ObjectMapper objectMapper() {
+    public JsonMapper objectMapper() {
         return JsonMappers.lenient();
     }
 

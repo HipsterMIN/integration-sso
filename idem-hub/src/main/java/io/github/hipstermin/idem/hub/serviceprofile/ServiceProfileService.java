@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.serviceprofile;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
@@ -17,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Service Profile 서비스 (S2) — 기관 설정의 단일 쓰기 경로.

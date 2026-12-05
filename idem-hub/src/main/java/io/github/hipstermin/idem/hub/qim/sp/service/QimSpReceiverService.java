@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.hub.qim.sp.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.util.ApiKeyHashUtil;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
@@ -20,6 +18,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Q-IM SP 수신 API 핵심 서비스
@@ -369,7 +369,7 @@ public class QimSpReceiverService {
                     eventId, eventType, qimUserId, instMbrId,
                     payloadJson, TOPIC_QIM_USER_EVENTS);
 
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("[QIM-SP] Outbox 직렬화 실패 eventType={} cause={}", eventType, e.getMessage());
         } catch (Exception e) {
             log.error("[QIM-SP] Outbox 적재 실패 eventType={} cause={}", eventType, e.getMessage());
@@ -403,7 +403,7 @@ public class QimSpReceiverService {
     private <T> QimSpResponse<T> deserializeResponse(String json) {
         try {
             return objectMapper.readValue(json, QimSpResponse.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[QIM-SP] 저장된 응답 역직렬화 실패 — 재처리: {}", e.getMessage());
             return null;
         }
@@ -412,7 +412,7 @@ public class QimSpReceiverService {
     private String serializeResponse(Object response) {
         try {
             return objectMapper.writeValueAsString(response);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("[QIM-SP] 응답 직렬화 실패: {}", e.getMessage());
             return "{}";
         }

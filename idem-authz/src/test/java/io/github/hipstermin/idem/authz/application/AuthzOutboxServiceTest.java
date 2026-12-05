@@ -3,7 +3,6 @@ package io.github.hipstermin.idem.authz.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.authz.infrastructure.AuthzOutboxEntity;
 import io.github.hipstermin.idem.authz.infrastructure.AuthzOutboxRepository;
 import io.github.hipstermin.idem.common.event.AuthorizationEvent;
@@ -14,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
 class AuthzOutboxServiceTest {

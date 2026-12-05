@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.hub.broker.provider.ProviderConfig;
 import java.time.Duration;
@@ -11,10 +10,11 @@ import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
-import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
+import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * IdO Redis 설정
@@ -39,8 +39,8 @@ public class RedisConfig {
 
         ObjectMapper om = JsonMappers.strict();
 
-        GenericJackson2JsonRedisSerializer jsonSerializer =
-                new GenericJackson2JsonRedisSerializer(om);
+        GenericJacksonJsonRedisSerializer jsonSerializer =
+                new GenericJacksonJsonRedisSerializer(om);
 
         template.setKeySerializer(new StringRedisSerializer());
         template.setValueSerializer(jsonSerializer);
@@ -65,7 +65,7 @@ public class RedisConfig {
                                 .fromSerializer(new StringRedisSerializer()))
                 .serializeValuesWith(
                         RedisSerializationContext.SerializationPair
-                                .fromSerializer(new GenericJackson2JsonRedisSerializer(om)))
+                                .fromSerializer(new GenericJacksonJsonRedisSerializer(om)))
                 .disableCachingNullValues()
                 .entryTtl(Duration.ofMinutes(5));
 
@@ -81,7 +81,7 @@ public class RedisConfig {
         RedisCacheConfiguration providerConfigCfg = defaultCfg
                 .serializeValuesWith(
                         RedisSerializationContext.SerializationPair
-                                .fromSerializer(new Jackson2JsonRedisSerializer<>(om, ProviderConfig.class)))
+                                .fromSerializer(new JacksonJsonRedisSerializer<>(om, ProviderConfig.class)))
                 .entryTtl(Duration.ofMinutes(60));
 
         return RedisCacheManager.builder(factory)

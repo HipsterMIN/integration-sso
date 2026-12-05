@@ -1,8 +1,5 @@
 package io.github.hipstermin.idem.hub.ai;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.json.JsonNodes;
@@ -18,6 +15,9 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 1.1 AI 운영 보조 — 관리 콘솔의 세 가지 보조: 자연어 → 프로파일 초안(스키마 검증 필수), 감사 요약, 장애 요약.
@@ -107,7 +107,7 @@ public class AiAssistantService {
         JsonNode draft;
         try {
             draft = objectMapper.readTree(json);
-        } catch (java.io.IOException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new PlatformException(PlatformErrorCode.AI_OUTPUT_INVALID, cid, "JSON 해석 실패: " + e.getMessage());
         }
         if (!draft.isObject()) throw new PlatformException(PlatformErrorCode.AI_OUTPUT_INVALID, cid, "JSON 객체가 아닙니다");
@@ -201,7 +201,7 @@ public class AiAssistantService {
 
     private String toJson(Object o) {
         try { return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(o); }
-        catch (java.io.IOException e) { throw new IllegalStateException(e); }
+        catch (tools.jackson.core.JacksonException e) { throw new IllegalStateException(e); }
     }
 
     private void audit(String action, AdminPrincipal admin, String cid, String agencyCode, Map<String, Object> meta) {

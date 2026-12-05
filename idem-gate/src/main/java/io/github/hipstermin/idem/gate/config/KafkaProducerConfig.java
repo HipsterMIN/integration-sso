@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.gate.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.common.messaging.KafkaOptional;
 import java.util.HashMap;
@@ -14,7 +13,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
-import org.springframework.kafka.support.serializer.JsonSerializer;
+import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Q-Sign Kafka Producer 설정
@@ -66,7 +66,7 @@ public class KafkaProducerConfig {
         props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         props.put(ProducerConfig.CLIENT_ID_CONFIG, clientId);
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class);
         // exactly-once 필수 조합
         props.put(ProducerConfig.ACKS_CONFIG, "all");
         props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, "true");
@@ -77,13 +77,13 @@ public class KafkaProducerConfig {
         props.put(ProducerConfig.LINGER_MS_CONFIG, "5");
         props.put(ProducerConfig.BUFFER_MEMORY_CONFIG, "33554432");
         props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
-        // 타입 헤더 비활성 (JsonDeserializer 와 독립적 구조)
-        props.put(JsonSerializer.ADD_TYPE_INFO_HEADERS, false);
+        // 타입 헤더 비활성 (JacksonJsonDeserializer 와 독립적 구조)
+        props.put(JacksonJsonSerializer.ADD_TYPE_INFO_HEADERS, false);
         return props;
     }
 
-    private JsonSerializer<Object> jsonSerializer() {
-        ObjectMapper om = JsonMappers.strict();
-        return new JsonSerializer<>(om);
+    private JacksonJsonSerializer<Object> jsonSerializer() {
+        JsonMapper om = JsonMappers.strict();
+        return new JacksonJsonSerializer<>(om);
     }
 }

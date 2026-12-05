@@ -1,7 +1,5 @@
 package io.github.hipstermin.idem.plugin.niceoacx;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.spi.identity.IdentityVerificationException;
 import io.github.hipstermin.idem.plugin.niceoacx.NiceAuthSessionStore.NiceAuthSession;
 import io.github.hipstermin.idem.plugin.niceoacx.NiceTokenStore.NiceTokenSnapshot;
@@ -16,6 +14,8 @@ import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * NICE 휴대폰 본인인증 — 토큰 관리·URL 발급·결과 복호화 ({@link NicePhoneGateway} 구현, S5a).

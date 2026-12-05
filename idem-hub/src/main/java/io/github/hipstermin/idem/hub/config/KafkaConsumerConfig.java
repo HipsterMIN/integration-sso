@@ -1,6 +1,5 @@
 package io.github.hipstermin.idem.hub.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.hipstermin.idem.common.event.AuthEvent;
 import io.github.hipstermin.idem.common.event.SessionAdvisoryEvent;
 import io.github.hipstermin.idem.common.event.UserEvent;
@@ -23,8 +22,9 @@ import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
 import org.springframework.kafka.support.serializer.ErrorHandlingDeserializer;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
-import org.springframework.kafka.support.serializer.JsonSerializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * IdO Kafka Consumer / Producer 설정
@@ -179,7 +179,7 @@ public class KafkaConsumerConfig {
     // ── Q-IM 회원 이벤트 컨슈머 팩토리 (idem.registry.user.events / QIM-OUTBOX-SPEC-001) ──
     //    QimSpMemberEventConsumer 가 BIZ/PERSONAL_MEMBER_CONVERTED/REGISTERED/WITHDRAWN 처리
     //    payload 는 QimSpReceiverService 가 Map<String,Object> 구조로 INSERT했으므로
-    //    String → 컨슈머 내에서 ObjectMapper 역직렬화 (JsonDeserializer 타입 불일치 방지)
+    //    String → 컨슈머 내에서 ObjectMapper 역직렬화 (JacksonJsonDeserializer 타입 불일치 방지)
 
     @Bean("qimMemberConsumerFactory")
     public ConsumerFactory<String, String> qimMemberConsumerFactory() {
@@ -269,7 +269,7 @@ public class KafkaConsumerConfig {
         props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         props.put(ProducerConfig.CLIENT_ID_CONFIG, "idem-hub-producer");
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class);
         props.put(ProducerConfig.ACKS_CONFIG, "all");
         props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, "true");
         props.put(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, "5");
@@ -277,13 +277,13 @@ public class KafkaConsumerConfig {
         props.put(ProducerConfig.BATCH_SIZE_CONFIG, "16384");
         props.put(ProducerConfig.LINGER_MS_CONFIG, "5");
         props.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
-        props.put(JsonSerializer.ADD_TYPE_INFO_HEADERS, false);
+        props.put(JacksonJsonSerializer.ADD_TYPE_INFO_HEADERS, false);
 
-        ObjectMapper om = JsonMappers.strict();
+        JsonMapper om = JsonMappers.strict();
 
         DefaultKafkaProducerFactory<String, Object> factory =
                 new DefaultKafkaProducerFactory<>(props,
-                        new StringSerializer(), new JsonSerializer<>(om));
+                        new StringSerializer(), new JacksonJsonSerializer<>(om));
         factory.setTransactionIdPrefix("ido-tx-");
         return factory;
     }
@@ -407,8 +407,8 @@ public class KafkaConsumerConfig {
     }
 
     private <T> ErrorHandlingDeserializer<T> errorHandlingDeserializer(Class<T> targetType) {
-        ObjectMapper om = JsonMappers.lenient();
-        JsonDeserializer<T> delegate = new JsonDeserializer<>(targetType, om);
+        JsonMapper om = JsonMappers.lenient();
+        JacksonJsonDeserializer<T> delegate = new JacksonJsonDeserializer<>(targetType, om);
         delegate.addTrustedPackages("io.github.hipstermin.idem.*");
         delegate.setUseTypeMapperForKey(false);
         return new ErrorHandlingDeserializer<>(delegate);
