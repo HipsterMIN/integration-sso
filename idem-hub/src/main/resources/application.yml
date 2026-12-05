@@ -385,6 +385,13 @@ idem.hub:
   # §16.4.1 Clock Skew 허용
   clock-skew-tolerance-minutes: 5
 
+  # ── 2.0 자체 발급 엔진(gate)의 로그인 위임 (PR-2.0-2d-2, docs/oidc-issuer-design.md §4) ──────
+  # issuer = gate 의 공개 주소(경로 없이). 로그인 프런트는 표준 OIDC 로그인의 결과를 {issuer}/oidc/login/callback 으로 돌려보낸다.
+  # gate 의 idem.gate.issuer.issuer 와 같은 값이어야 한다 — 둘 다 IDEM_PUBLIC_URL_GATE 에서 온다(새 입력값 없음).
+  # 이 주소는 gate 가 요청에 실어 보내지 않는다: 로그인 결과가 갈 곳을 요청 본문이 정하게 두지 않는다.
+  oidc:
+    issuer: ${IDEM_PUBLIC_URL_GATE:http://localhost:8081}
+
   # ── 1.1 코어 로그인 프런트 (GET /api/v1/handoff/login) ─────────────────────
   # 브라우저가 이 hub 로 돌아올 절대 URL 의 베이스 — 리버스 프록시 뒤에서는 바깥 주소(IDEM_PUBLIC_URL_HUB)
   public-url: ${IDEM_PUBLIC_URL_HUB:http://localhost:8083}

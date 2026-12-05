@@ -24,6 +24,8 @@ import io.github.hipstermin.idem.hub.handoff.HandoffService;
 import io.github.hipstermin.idem.hub.handoff.validate.CallbackUrlValidator;
 import io.github.hipstermin.idem.hub.identity.spi.IdentityLoginService;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyMetaRepository;
+import io.github.hipstermin.idem.hub.oidc.login.OidcLoginOutcome;
+import io.github.hipstermin.idem.hub.oidc.login.OidcLoginService;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfileService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -77,6 +79,16 @@ import org.springframework.web.util.UriComponentsBuilder;
  *     → 302 callback?ticketId=…[&amp;state=…]  /  정책 거부는 302 callback?error=E-IDO-120&amp;error_description=…[&amp;state=…]
  * </pre>
  *
+ * <p><b>2.0 (PR-2.0-2d-2) — 표준 OIDC 로그인도 이 프런트를 지난다.</b> 진입과 마지막 걸음만 다르다:
+ * <pre>
+ *   gate(자체 발급 엔진)가 내부 API 로 로그인 요청을 등록 → 브라우저가 GET …/login/oidc?req=   ①′
+ *     · 세션이 조건(prompt · max_age · 인증 수준)에 맞으면 화면 없이, 아니면 ②③ 으로 (다시) 인증
+ *   → (동의 ③′ 는 같다)
+ *   → 정책 평가 → 결과를 1회용 코드에 묶어 302 {gate}/oidc/login/callback?tx=&amp;code=           ④′
+ *     · 거절(정책 · 동의 거부 · prompt=none 인데 화면이 필요)도 코드로 돌려준다 — gate 는 주소로 오는 오류를 믿지 않는다
+ * </pre>
+ * 로그인 · 동의 · 세션은 Handoff 와 같은 것이다 — 한 번 로그인하면 두 방식의 서비스를 다 쓴다(SSO).
+ *
  * <p>기관 API 키는 어디에도 없다 — 발급은 hub 안에서 FE 세션(로그인 사실)과 화이트리스트로 정당화된다. 기관은 종전대로
  * 서버 간 {@code POST /api/v1/handoff/verify} 만 한다. 진입 상태는 Redis 에만 있어 쿼리로 콜백·기관을 바꿀 수 없다.
  */
@@ -101,6 +113,7 @@ public class HandoffLoginController {
     private final ServiceProfileService serviceProfileService;
     private final ConsentRegistryClient consentClient;
     private final AuditLogPublisher auditLogPublisher;
+    private final OidcLoginService oidcLogin;
     private final String publicUrl;
     private final List<String> brokerProviders;
 
@@ -115,6 +128,7 @@ public class HandoffLoginController {
                                   ServiceProfileService serviceProfileService,
                                   ConsentRegistryClient consentClient,
                                   AuditLogPublisher auditLogPublisher,
+                                  OidcLoginService oidcLogin,
                                   @Value("${idem.hub.public-url:http://localhost:8083}") String publicUrl,
                                   @Value("${idem.hub.handoff.login.broker-providers:}") String brokerProviders) {
         this.store = store;
@@ -128,6 +142,7 @@ public class HandoffLoginController {
         this.serviceProfileService = serviceProfileService;
         this.consentClient = consentClient;
         this.auditLogPublisher = auditLogPublisher;
+        this.oidcLogin = oidcLogin;
         this.publicUrl = publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl;
         this.brokerProviders = Arrays.stream(brokerProviders.split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
@@ -184,10 +199,10 @@ public class HandoffLoginController {
         // 이미 로그인돼 있으면 바로 발급
         Optional<FeSession> existing = currentSession(request);
         if (existing.isPresent()) {
-            return complete(req.toBuilder().providerCode("SESSION").build(), existing.get(), cid);
+            return complete(req.toBuilder().providerCode("SESSION").build(), existing.get(), cid, request);
         }
 
-        List<LoginPages.ProviderLink> links = providerLinks(req.requestId());
+        List<LoginPages.ProviderLink> links = providerLinks(req.requestId(), true);
         if (provider != null && !provider.isBlank()) {
             return start(req, provider.trim(), cid);
         }
@@ -199,6 +214,44 @@ public class HandoffLoginController {
                     "이 설치본에 사용할 수 있는 인증 방법이 없습니다 (본인인증 제공자 플러그인 또는 브로커 설정).", cid);
         }
         return html(HttpStatus.OK, LoginPages.chooser(agency.get().getOfficialName(), links));
+    }
+
+    // ── ①′ 표준 OIDC 진입 (2.0 PR-2.0-2d-2) ─────────────────────────────────────
+
+    /**
+     * gate(자체 발급 엔진)가 등록한 로그인 요청으로 들어온다. 서비스 · 돌아갈 곳 · 조건은 전부 등록된 요청에 있고 주소에는 요청의 id 뿐이다 —
+     * 주소를 고쳐 다른 서비스나 다른 콜백으로 바꿀 수 없다. Handoff 진입으로 만든 요청의 id 로는 이 문이 열리지 않는다.
+     */
+    @GetMapping("/oidc")
+    public ResponseEntity<String> oidcEntry(@RequestParam(PARAM_REQ) String requestId, HttpServletRequest request) {
+        Optional<HandoffLoginRequest> found = store.find(requestId).filter(HandoffLoginRequest::usesOidc);
+        if (found.isEmpty()) {
+            return expiredPage(null);
+        }
+        HandoffLoginRequest req = found.get();
+        String cid = req.correlationId();
+        CorrelationIdHolder.set(cid);
+
+        // 살아 있는 세션이 조건에 맞으면 화면 없이 넘어간다(SSO). 조건: prompt=login · max_age · 인증 수준
+        Optional<FeSession> existing = currentSession(request);
+        if (existing.isPresent() && oidcLogin.satisfies(req, existing.get())) {
+            return complete(req, existing.get(), cid, request);
+        }
+        if (req.oidc().promptNone()) {
+            // 화면을 보일 수 없다 — 왜 화면이 필요한지를 오류로 돌려준다
+            return redirect(oidcLogin.refuse(req, oidcLogin.errorWhenSilent(req, existing), null, cid));
+        }
+        List<LoginPages.ProviderLink> links = providerLinks(req.requestId(), false);
+        if (links.size() == 1) {
+            return start(req, links.get(0).code(), cid);
+        }
+        if (links.isEmpty()) {
+            return errorPage(HttpStatus.SERVICE_UNAVAILABLE, "E-IDO-109",
+                    "이 설치본에 사용할 수 있는 인증 방법이 없습니다 (본인인증 제공자 플러그인).", cid);
+        }
+        String serviceName = agencyMetaRepository.findByCode(req.agencyCode()).map(AgencyMeta::getOfficialName).orElse(req.agencyCode());
+        log.info("[HandoffLogin] OIDC 진입 → 인증 수단 선택: req={} service={} cid={}", req.requestId(), req.agencyCode(), cid);
+        return html(HttpStatus.OK, LoginPages.chooser(serviceName, links));
     }
 
     // ── ② 제공자 시작 ─────────────────────────────────────────────────────────
@@ -218,6 +271,10 @@ public class HandoffLoginController {
         String continueUrl = publicUrl + "/api/v1/handoff/login/continue?" + PARAM_REQ + "=" + req.requestId();
 
         if (provider.startsWith(HandoffLoginRequest.BROKER_PREFIX)) {
+            if (req.usesOidc()) {
+                // 2.0: 브로커(외부 IdP 중계)가 만든 세션에는 인증 수단이 남지 않는다 — 토큰의 amr 을 채울 수 없다(설계 문서 §6.7)
+                return errorPage(HttpStatus.BAD_REQUEST, "E-IDO-109", "표준 OIDC 로그인에는 브로커 인증 수단을 쓸 수 없습니다.", cid);
+            }
             String name = provider.substring(HandoffLoginRequest.BROKER_PREFIX.length());
             if (!brokerProviders.contains(name)) {
                 return errorPage(HttpStatus.BAD_REQUEST, "E-IDO-109", "허용되지 않은 브로커 제공자입니다: " + name, cid);
@@ -266,8 +323,8 @@ public class HandoffLoginController {
         CorrelationIdHolder.set(cid);
 
         Optional<FeSession> session = currentSession(request);
-        if (session.isPresent()) {
-            return complete(req, session.get(), cid);
+        if (session.isPresent() && (!req.usesOidc() || oidcLogin.satisfies(req, session.get()))) {
+            return complete(req, session.get(), cid, request);
         }
         if (req.isBrokerProvider()) {
             // 브로커 콜백이 쿠키를 심었어야 한다 — 없으면 로그인이 완료되지 않은 것
@@ -286,12 +343,27 @@ public class HandoffLoginController {
             log.warn("[HandoffLogin] 인증 실패: req={} provider={} code={} cid={}", req.requestId(), req.providerCode(), e.getErrorCode(), cid);
             return errorPage(e.getErrorCode().getHttpStatus(), e.getErrorCode().getCode(), "본인인증에 실패했습니다.", cid);
         }
-        FeSession fe = feSessionService.create(done.qimUserId(), done.identity().txId(),
-                done.identity().level() != null ? done.identity().level().name() : req.requestedLevel(), null);
-        response.addHeader(HttpHeaders.SET_COOKIE, FeSessionCookie.build(fe.getFeSessionId()).toString());
+        String level = done.identity().level() != null ? done.identity().level().name() : req.requestedLevel();
+        FeSession fe = null;
+        if (session.isPresent()) {
+            // 여기까지 왔다면 표준 OIDC 의 재인증이다(세션이 조건에 맞지 않았다). 같은 사람이면 세션을 잇고(sid 유지 · 인증 시각 갱신),
+            // 다른 사람이 인증했거나 이어 쓸 수 없는 세션이면 그 세션을 끝내고 새로 만든다 — 앞 사람의 세션을 이어 쓰지 않는다
+            FeSession old = session.get();
+            if (old.getSid() != null && done.qimUserId().equals(old.getQimUserId())) {
+                fe = feSessionService.reauthenticated(old.getFeSessionId(), done.identity().txId(), level, req.providerCode()).orElse(null);
+            }
+            if (fe == null) {
+                feSessionService.expire(old.getFeSessionId());
+            }
+        }
+        if (fe == null) {
+            // 2.0: 인증 수단을 세션에 남긴다 — 이 세션을 다른 서비스가 이어 쓸 때(SSO)도 어떤 수단으로 인증했는지 안다
+            fe = feSessionService.create(done.qimUserId(), done.identity().txId(), level, null, null, null, req.providerCode());
+            response.addHeader(HttpHeaders.SET_COOKIE, FeSessionCookie.build(fe.getFeSessionId()).toString());
+        }
         log.info("[HandoffLogin] 로그인 완료 → FE 세션: req={} provider={} newUser={} cid={}",
                 req.requestId(), req.providerCode(), done.newUser(), cid);
-        return complete(req, fe, cid);
+        return complete(req, fe, cid, request);
     }
 
     // ── ③′ 동의 (1.1 동의 카탈로그, 플랜 §5 #8) ──────────────────────────────────
@@ -323,13 +395,16 @@ public class HandoffLoginController {
         try {
             missing = missingConsents(req, fe, cid);
         } catch (PlatformException e) {
-            return consentUnavailable(req, e, cid);
+            return consentUnavailable(req, e, cid, true);
         }
 
         if (decline != null && !decline.isBlank()) {
             store.delete(req.requestId());
             auditConsent(AUDIT_CONSENT_DECLINED, req, fe, missing, AdminAuthFilter.clientIp(request), cid);
             log.info("[HandoffLogin] 동의 거부 → 콜백: req={} service={} cid={}", req.requestId(), req.agencyCode(), cid);
+            if (req.usesOidc()) {
+                return proceed(oidcLogin.refuse(req, OidcLoginOutcome.ACCESS_DENIED, PlatformErrorCode.IDO_CONSENT_DECLINED, cid));
+            }
             Map<String, String> q = new LinkedHashMap<>();
             q.put("error", PlatformErrorCode.IDO_CONSENT_DECLINED.getCode());
             q.put("error_description", PlatformErrorCode.IDO_CONSENT_DECLINED.getDefaultMessage());
@@ -356,7 +431,7 @@ public class HandoffLoginController {
             auditConsent(AUDIT_CONSENT_AGREED, req, fe, toRecord, ip, cid);
         }
         log.info("[HandoffLogin] 동의 기록 → 발급: req={} service={} agreed={} cid={}", req.requestId(), req.agencyCode(), toRecord.size(), cid);
-        return issue(req, fe, cid);
+        return issue(req, fe, cid, ip, true);
     }
 
     /**
@@ -378,7 +453,9 @@ public class HandoffLoginController {
     private ResponseEntity<String> consentPage(HandoffLoginRequest req, List<ConsentItem> missing, String error) {
         String serviceName = agencyMetaRepository.findByCode(req.agencyCode()).map(AgencyMeta::getOfficialName).orElse(req.agencyCode());
         String action = publicUrl + "/api/v1/handoff/login/consent";
-        allowCallbackFormAction(req.callbackUrl());
+        if (!req.usesOidc()) {
+            allowCallbackFormAction(req.callbackUrl());   // 표준 OIDC 는 form 제출 뒤 중간 화면으로 사슬을 끊는다(LoginPages.proceed) — 출처를 더하지 않는다
+        }
         return html(HttpStatus.OK, LoginPages.consent(serviceName, action, req.requestId(), missing, error));
     }
 
@@ -395,9 +472,16 @@ public class HandoffLoginController {
         if (updated != null) response.setHeader("Content-Security-Policy", updated);
     }
 
-    /** 동의 상태를 확인할 수 없으면 발급하지 않는다(fail-secure) — 콜백으로 보내지도 않는다 */
-    private ResponseEntity<String> consentUnavailable(HandoffLoginRequest req, PlatformException e, String cid) {
+    /**
+     * 동의 상태를 확인할 수 없으면 발급하지 않는다(fail-secure). Handoff 는 콜백으로 보내지도 않는다(오류 화면).
+     * 표준 OIDC 는 RP 에 "잠시 뒤 다시" 로 돌려준다 — {@code prompt=none} 처럼 화면을 보일 수 없는 요청도 답을 받아야 한다.
+     */
+    private ResponseEntity<String> consentUnavailable(HandoffLoginRequest req, PlatformException e, String cid, boolean afterFormPost) {
         log.warn("[HandoffLogin] 동의 확인 실패: req={} service={} code={} cid={}", req.requestId(), req.agencyCode(), e.getErrorCode().getCode(), cid);
+        if (req.usesOidc()) {
+            String back = oidcLogin.refuse(req, OidcLoginOutcome.TEMPORARILY_UNAVAILABLE, e.getErrorCode(), cid);
+            return afterFormPost ? proceed(back) : redirect(back);
+        }
         return errorPage(e.getErrorCode().getHttpStatus(), e.getErrorCode().getCode(),
                 "동의 상태를 확인할 수 없어 로그인을 진행할 수 없습니다. 잠시 후 다시 시도하세요.", cid);
     }
@@ -425,21 +509,33 @@ public class HandoffLoginController {
     // ── ④ 발급 → 콜백 ─────────────────────────────────────────────────────────
 
     /** 발급 전 동의 관문 — 필수 미동의 항목이 있으면 동의 화면(요청 상태는 유지), 아니면 발급 */
-    private ResponseEntity<String> complete(HandoffLoginRequest req, FeSession fe, String cid) {
+    private ResponseEntity<String> complete(HandoffLoginRequest req, FeSession fe, String cid, HttpServletRequest request) {
         List<ConsentItem> missing;
         try {
             missing = missingConsents(req, fe, cid);
         } catch (PlatformException e) {
-            return consentUnavailable(req, e, cid);
+            return consentUnavailable(req, e, cid, false);
         }
         if (missing.stream().anyMatch(ConsentItem::required)) {
+            if (req.usesOidc() && req.oidc().promptNone()) {
+                return redirect(oidcLogin.refuse(req, OidcLoginOutcome.CONSENT_REQUIRED, null, cid));   // 화면을 보일 수 없다
+            }
             log.info("[HandoffLogin] 동의 필요: req={} service={} missing={} cid={}", req.requestId(), req.agencyCode(), missing.size(), cid);
             return consentPage(req, missing, null);
         }
-        return issue(req, fe, cid);
+        return issue(req, fe, cid, AdminAuthFilter.clientIp(request), false);
     }
 
-    private ResponseEntity<String> issue(HandoffLoginRequest req, FeSession fe, String cid) {
+    /**
+     * 마지막 걸음 — 결과를 요청한 쪽으로 돌려보낸다. Handoff: 티켓을 만들어 기관 콜백으로. 표준 OIDC: 정책을 평가한 결과를 1회용 코드에 묶어 gate 콜백으로.
+     *
+     * @param afterFormPost 동의 화면의 form 제출에서 왔는가 — 표준 OIDC 는 그때 302 대신 중간 화면으로 넘긴다({@link LoginPages#proceed})
+     */
+    private ResponseEntity<String> issue(HandoffLoginRequest req, FeSession fe, String cid, String sourceIp, boolean afterFormPost) {
+        if (req.usesOidc()) {
+            String back = oidcLogin.approve(req, fe, sourceIp, cid);
+            return afterFormPost ? proceed(back) : redirect(back);
+        }
         store.delete(req.requestId());   // 1회 — 새로고침으로 두 번 발급하지 않는다
         AuthResult.AuthLevel level = AuthResult.AuthLevel.parseOrDefault(fe.getAuthLevel(), AuthResult.AuthLevel.L1);
         String providerCode = req.providerCode() == null ? "SESSION"
@@ -476,13 +572,14 @@ public class HandoffLoginController {
         return id == null ? Optional.empty() : feSessionService.findById(id);
     }
 
-    private List<LoginPages.ProviderLink> providerLinks(String requestId) {
+    /** @param brokers 브로커(외부 IdP 중계)도 넣는가 — 표준 OIDC 로그인에는 넣지 않는다 */
+    private List<LoginPages.ProviderLink> providerLinks(String requestId, boolean brokers) {
         List<LoginPages.ProviderLink> links = new ArrayList<>();
         String base = publicUrl + "/api/v1/handoff/login/start?" + PARAM_REQ + "=" + requestId + "&provider=";
         for (IdentityVerificationProvider p : providerRegistry.all()) {
             links.add(new LoginPages.ProviderLink(p.code(), p.code() + " (" + p.level() + ")", base + p.code()));
         }
-        for (String b : brokerProviders) {
+        for (String b : brokers ? brokerProviders : List.<String>of()) {
             String code = HandoffLoginRequest.BROKER_PREFIX + b;
             links.add(new LoginPages.ProviderLink(code, b, base + code));
         }
@@ -501,6 +598,11 @@ public class HandoffLoginController {
         h.setLocation(URI.create(url));
         h.setCacheControl("no-store");
         return ResponseEntity.status(HttpStatus.FOUND).headers(h).build();
+    }
+
+    /** form 제출 뒤 다른 출처로 — 302 가 아니라 중간 화면으로 넘긴다({@link LoginPages#proceed}) */
+    private static ResponseEntity<String> proceed(String url) {
+        return html(HttpStatus.OK, LoginPages.proceed(url));
     }
 
     private static ResponseEntity<String> html(HttpStatus status, String body) {

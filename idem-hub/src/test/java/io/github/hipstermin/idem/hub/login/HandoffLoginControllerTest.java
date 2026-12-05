@@ -68,6 +68,7 @@ class HandoffLoginControllerTest {
     @Mock ServiceProfileService serviceProfileService;
     @Mock ConsentRegistryClient consentClient;
     @Mock AuditLogPublisher auditLogPublisher;
+    @Mock io.github.hipstermin.idem.hub.oidc.login.OidcLoginService oidcLogin;
 
     /** 메모리 저장소 — Redis 없이 동작 */
     private final Map<String, HandoffLoginRequest> mem = new HashMap<>();
@@ -90,7 +91,7 @@ class HandoffLoginControllerTest {
 
         sut = new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), registry,
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, "http://hub.test/", "");
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test/", "");
     }
 
     private void agency(IntegrationType type, boolean active) {
@@ -171,7 +172,7 @@ class HandoffLoginControllerTest {
     void entry_chooser() {
         sut = new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), registry,
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, "http://hub.test", "keycloak");
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test", "keycloak");
         agency(IntegrationType.DIRECT, true);
         ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
         assertThat(r.getStatusCode().value()).isEqualTo(200);
@@ -184,7 +185,7 @@ class HandoffLoginControllerTest {
     void start_broker() {
         sut = new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), registry,
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, "http://hub.test", "keycloak");
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test", "keycloak");
         agency(IntegrationType.DIRECT, true);
         sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
         String req = mem.keySet().iterator().next();
@@ -224,7 +225,7 @@ class HandoffLoginControllerTest {
                 "MOCK", AuthResult.AuthLevel.L1, Instant.now(), Map.of(), SubjectScheme.EXTERNAL_SUB);
         given(identityLoginService.complete(eq("MOCK"), eq("tx-1"), any(), anyString()))
                 .willReturn(new IdentityLoginService.Completed(identity, "u1", true));
-        given(feSessionService.create("u1", "tx-1", "L1", null)).willReturn(fe("L1"));
+        given(feSessionService.create("u1", "tx-1", "L1", null, null, null, "MOCK")).willReturn(fe("L1"));
         given(handoffService.issue(any())).willReturn(HandoffTicket.builder().ticketId("t-123").agencyCode(AG).qimUserId("u1").build());
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -274,7 +275,7 @@ class HandoffLoginControllerTest {
                 null, AuthResult.AuthLevel.L1, Instant.now(), Map.of(), SubjectScheme.EXTERNAL_SUB);
         given(identityLoginService.complete(eq("MOCK"), eq("tx-1"), any(), anyString()))
                 .willReturn(new IdentityLoginService.Completed(identity, "u1", false));
-        given(feSessionService.create("u1", "tx-1", "L1", null)).willReturn(fe("L1"));
+        given(feSessionService.create("u1", "tx-1", "L1", null, null, null, "MOCK")).willReturn(fe("L1"));
         given(handoffService.issue(any())).willThrow(new PlatformException(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED, "cid"));
 
         ResponseEntity<String> r = sut.resume(req, Map.of("req", req), new MockHttpServletRequest(), new MockHttpServletResponse());
@@ -301,7 +302,7 @@ class HandoffLoginControllerTest {
     void resume_brokerWithoutCookie() {
         sut = new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), registry,
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, "http://hub.test", "keycloak");
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test", "keycloak");
         agency(IntegrationType.DIRECT, true);
         sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
         String req = mem.keySet().iterator().next();

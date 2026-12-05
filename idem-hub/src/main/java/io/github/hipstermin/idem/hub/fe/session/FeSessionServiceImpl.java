@@ -30,6 +30,8 @@ public class FeSessionServiceImpl implements FeSessionService {
     /** S6 PR-2: Keycloak sid → feSessionId, Keycloak sub → feSessionId 집합 (SLO·Back-Channel Logout 역인덱스) */
     private static final String IDP_SID_PREFIX  = "idem:fe:idp-sid:";
     private static final String IDP_SUB_PREFIX  = "idem:fe:idp-sub:";
+    /** 2.0: sid → feSessionId. 세션이 사는 동안만 있다 */
+    private static final String SID_PREFIX      = "idem:fe:sid:";
 
     private final RedisTemplate<String, Object> redisTemplate;
 
@@ -53,7 +55,14 @@ public class FeSessionServiceImpl implements FeSessionService {
     @Override
     public FeSession create(String qimUserId, String authResultId, String authLevel, String returnUrl,
                             String idpSub, String idpSid) {
+        return create(qimUserId, authResultId, authLevel, returnUrl, idpSub, idpSid, null);
+    }
+
+    @Override
+    public FeSession create(String qimUserId, String authResultId, String authLevel, String returnUrl,
+                            String idpSub, String idpSid, String providerCode) {
         String sessionId = generateSessionId();
+        String sid       = CryptoProviders.current().randomToken(24);   // 192비트 — 쿠키 값과는 다른 값이다
         Instant now      = Instant.now();
 
         FeSession session = FeSession.builder()
@@ -67,6 +76,9 @@ public class FeSessionServiceImpl implements FeSessionService {
                 .returnUrl(returnUrl)
                 .idpSub(idpSub)
                 .idpSid(idpSid)
+                .sid(sid)
+                .providerCode(providerCode)
+                .authTime(now)
                 .advisoryFlag(false)
                 .build();
 
@@ -77,6 +89,9 @@ public class FeSessionServiceImpl implements FeSessionService {
         String userSetKey = USER_SET_PREFIX + qimUserId;
         redisTemplate.opsForSet().add(userSetKey, sessionId);
         redisTemplate.expire(userSetKey, Duration.ofMinutes(absoluteTimeoutMinutes));
+
+        // 2.0: sid 역인덱스 — 재판정·로그아웃이 sid 로 세션을 찾는다
+        redisTemplate.opsForValue().set(SID_PREFIX + sid, sessionId, Duration.ofMinutes(absoluteTimeoutMinutes));
 
         // S6 PR-2: IdP 세션 역인덱스 — sid 는 1:1, sub 는 집합
         if (idpSid != null && !idpSid.isBlank()) {
@@ -118,20 +133,7 @@ public class FeSessionServiceImpl implements FeSessionService {
             throw new NoSuchElementException("FE 세션 없음: " + feSessionId);
         }
 
-        FeSession old     = castSession(raw);
-        FeSession updated = FeSession.builder()
-                .feSessionId(old.getFeSessionId())
-                .qimUserId(old.getQimUserId())
-                .authResultId(old.getAuthResultId())
-                .authLevel(old.getAuthLevel())
-                .idpSub(old.getIdpSub())
-                .idpSid(old.getIdpSid())
-                .createdAt(old.getCreatedAt())
-                .lastActivityAt(Instant.now())
-                .absoluteExpiresAt(old.getAbsoluteExpiresAt())
-                .returnUrl(old.getReturnUrl())
-                .advisoryFlag(old.isAdvisoryFlag())
-                .build();
+        FeSession updated = castSession(raw).toBuilder().lastActivityAt(Instant.now()).build();
 
         redisTemplate.opsForValue().set(key, updated, Duration.ofMinutes(slidingTtlMinutes));
         return updated;
@@ -148,6 +150,7 @@ public class FeSessionServiceImpl implements FeSessionService {
             String userSetKey = USER_SET_PREFIX + session.getQimUserId();
             redisTemplate.opsForSet().remove(userSetKey, feSessionId);
             if (session.getIdpSid() != null) redisTemplate.delete(IDP_SID_PREFIX + session.getIdpSid());
+            if (session.getSid() != null) redisTemplate.delete(SID_PREFIX + session.getSid());
             if (session.getIdpSub() != null) redisTemplate.opsForSet().remove(IDP_SUB_PREFIX + session.getIdpSub(), feSessionId);
         }
         redisTemplate.delete(key);
@@ -181,6 +184,49 @@ public class FeSessionServiceImpl implements FeSessionService {
         return count;
     }
 
+    // ── 2.0: 재인증 · sid 조회 ─────────────────────────────────────────────
+
+    @Override
+    public Optional<FeSession> reauthenticated(String feSessionId, String authResultId, String authLevel, String providerCode) {
+        String key = KEY_PREFIX + feSessionId;
+        Object raw = redisTemplate.opsForValue().get(key);
+        if (raw == null) return Optional.empty();
+        FeSession old = castSession(raw);
+        if (old.isAbsoluteExpired()) {
+            expire(feSessionId);
+            return Optional.empty();
+        }
+        Instant now = Instant.now();
+        FeSession updated = old.toBuilder()
+                .authResultId(authResultId)
+                .authLevel(authLevel)
+                .providerCode(providerCode)
+                .authTime(now)
+                .lastActivityAt(now)
+                .build();
+        redisTemplate.opsForValue().set(key, updated, Duration.ofSeconds(slidingTtlSeconds(updated)));
+        log.info("[FeSession] 재인증 feSessionId={} authLevel={} provider={}", feSessionId, authLevel, providerCode);
+        return Optional.of(updated);
+    }
+
+    @Override
+    public Optional<FeSession> findBySid(String sid) {
+        if (sid == null || sid.isBlank()) return Optional.empty();
+        Object feId = redisTemplate.opsForValue().get(SID_PREFIX + sid);
+        if (feId == null) return Optional.empty();
+        // 인덱스는 절대 만료까지 남는다 — 유휴로 끝난 세션은 여기서 걸러진다. 값의 sid 도 맞는지 본다(인덱스만 믿지 않는다)
+        return findById(feId.toString()).filter(s -> sid.equals(s.getSid()));
+    }
+
+    /** 활동이 있었을 때의 TTL — 유휴 한도만큼, 다만 절대 만료를 넘지 않는다 */
+    private long slidingTtlSeconds(FeSession session) {
+        long ttl = slidingTtlMinutes * 60;
+        if (session.getAbsoluteExpiresAt() != null) {
+            ttl = Math.min(ttl, Duration.between(Instant.now(), session.getAbsoluteExpiresAt()).getSeconds());
+        }
+        return Math.max(1, ttl);
+    }
+
     // ── returnUrl 화이트리스트 검증 (§12.6) ──────────────────────────────
 
     @Override
@@ -206,19 +252,7 @@ public class FeSessionServiceImpl implements FeSessionService {
             Instant cap = old.getCreatedAt().plus(Duration.ofMinutes(absoluteMinutes));
             if (absoluteExpiresAt == null || cap.isBefore(absoluteExpiresAt)) absoluteExpiresAt = cap;
         }
-        FeSession updated = FeSession.builder()
-                .feSessionId(old.getFeSessionId())
-                .qimUserId(old.getQimUserId())
-                .authResultId(old.getAuthResultId())
-                .authLevel(old.getAuthLevel())
-                .idpSub(old.getIdpSub())
-                .idpSid(old.getIdpSid())
-                .createdAt(old.getCreatedAt())
-                .lastActivityAt(old.getLastActivityAt())
-                .absoluteExpiresAt(absoluteExpiresAt)
-                .returnUrl(old.getReturnUrl())
-                .advisoryFlag(old.isAdvisoryFlag())
-                .build();
+        FeSession updated = old.toBuilder().absoluteExpiresAt(absoluteExpiresAt).build();
 
         // 유휴(sliding) TTL — 짧아질 때만
         Long currentTtlSec = redisTemplate.getExpire(key);
@@ -268,8 +302,13 @@ public class FeSessionServiceImpl implements FeSessionService {
         }
 
         int count = 0;
-        for (Object sid : sessionIds) {
-            redisTemplate.delete(KEY_PREFIX + sid.toString());
+        for (Object id : sessionIds) {
+            Object raw = redisTemplate.opsForValue().get(KEY_PREFIX + id.toString());
+            if (raw != null) {
+                String sid = castSession(raw).getSid();
+                if (sid != null) redisTemplate.delete(SID_PREFIX + sid);      // 2.0: sid 로도 더는 찾아지지 않는다
+            }
+            redisTemplate.delete(KEY_PREFIX + id.toString());
             count++;
         }
         redisTemplate.delete(userSetKey);
@@ -313,8 +352,9 @@ public class FeSessionServiceImpl implements FeSessionService {
         return CryptoProviders.current().randomToken(32);   // 256-bit 엔트로피
     }
 
+    /** Redis 에서 읽은 값 → 세션. 직렬화기가 타입을 싣지 않아 보통 Map 으로 돌아온다 — <b>필드를 더하면 여기에도 더한다</b>(테스트가 지킨다). */
     @SuppressWarnings("unchecked")
-    private FeSession castSession(Object raw) {
+    static FeSession castSession(Object raw) {
         if (raw instanceof FeSession session) return session;
         // LinkedHashMap (Jackson 역직렬화 fallback) 처리
         if (raw instanceof Map<?,?> map) {
@@ -330,18 +370,21 @@ public class FeSessionServiceImpl implements FeSessionService {
                     .lastActivityAt(parseInstant(m.get("lastActivityAt")))
                     .absoluteExpiresAt(parseInstant(m.get("absoluteExpiresAt")))
                     .returnUrl(str(m, "returnUrl"))
+                    .sid(str(m, "sid"))
+                    .providerCode(str(m, "providerCode"))
+                    .authTime(parseInstant(m.get("authTime")))
                     .advisoryFlag(Boolean.TRUE.equals(m.get("advisoryFlag")))
                     .build();
         }
         throw new IllegalStateException("Redis 역직렬화 실패: " + raw.getClass());
     }
 
-    private String str(Map<String, Object> m, String key) {
+    private static String str(Map<String, Object> m, String key) {
         Object v = m.get(key);
         return v != null ? v.toString() : null;
     }
 
-    private Instant parseInstant(Object v) {
+    private static Instant parseInstant(Object v) {
         if (v == null) return null;
         if (v instanceof Instant i) return i;
         return Instant.parse(v.toString());
