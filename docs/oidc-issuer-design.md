@@ -1,0 +1,345 @@
+# 자체 발급 엔진 설계 (2.0 · PR-2.0-2a)
+
+> **상태**: 설계 + 시제품 측정(2026-12-05). 구현은 §9 의 PR 순서대로다  
+> **근거**: `wiki/adr/ADR-016-own-oidc-provider.md`(결정), `docs/post-1.0-plan.md` §0.2·§6 #2~#4(순서)  
+> **대상 독자**: 이 단계의 구현 PR 을 쓰는 사람·검토하는 사람. 설치·운영 문서는 2.0 동결 때 다시 쓴다(D15)
+
+## 0. 요약
+
+- **gate 가 OIDC Provider 가 된다.** Spring Security 7.2 의 authorization server 를 gate 에 올린다. 프로토콜 처리(인가 코드·PKCE·토큰·JWKS·introspect·revoke·RP-Initiated Logout·Discovery)는 프레임워크가 하고, 우리는 연결부만 짠다.
+- **로그인은 hub 로그인 프런트 하나다.** gate 는 브라우저 세션을 갖지 않는다. 인가 요청마다 hub 를 한 번 다녀오고, hub 가 정책을 지난 로그인 결과를 1회용 코드로 돌려준다 — **정책이 인가 코드 앞에 온다.**
+- **시제품으로 확인했다**(§8): 본체 930줄, 끝-끝 흐름 9개 통과, 실제 gate 를 띄워 기존 경로가 그대로임을 확인. 프레임워크에서 알게 된 것이 여섯이고 넷은 함정이다 — 그중 하나는 **등록되지 않은 redirect_uri 가 통과하는** 설정 실수였다.
+- **ADR-016 의 미결 여섯을 정했다**(§6): 저장소는 PostgreSQL 에 **토큰 값 없이 해시만**, `sub` 는 서비스별 가명(기본), 세션은 hub 의 것 하나, 서명 키는 KMS 로 봉인한 gate 의 키 레지스트리, 이용자용 아이디·비밀번호는 hub 의 인증 수단 하나, 외부 OIDC·소셜은 2.0 에서 하지 않는다.
+- **구현은 PR 여덟**(§9). 시제품이 보여 준 것: 프레임워크 연결부는 작다. 일의 대부분은 hub 쪽 연결, 설치본·시험의 전환, 삭제다.
+- **확인하지 못한 것**(§11): hub 쪽은 대역(stub)이었다. PostgreSQL 저장소·키 봉인·다중 인스턴스·성능·OpenID 적합성 시험은 구현 PR 의 몫이다.
+
+## 1. 범위
+
+**한다** — gate 의 발급 엔진, 표준 경로의 로그인 위임, client = 서비스 프로파일, 서명 키, 인가 상태 저장소, 로그아웃(RP-Initiated + Back-Channel Logout **송신**), 이용자용 아이디·비밀번호 인증 수단, Keycloak 제거.
+
+**하지 않는다(2.0)** — SAML(2.1, D13) · 외부 OIDC·소셜 인증 수단(§6.7) · 동적 client 등록 · PAR · device flow · `client_credentials`·token exchange · DPoP·mTLS · `response_mode=form_post` · `offline_access` · 1.x 에서의 이관·호환(D14 — issuer 와 경로가 바뀐다).
+
+## 2. 구조
+
+```
+ 기관 RP ──① /oauth2/authorize──▶ gate (발급 엔진) ──② 로그인 요청 등록(내부 API)──▶ hub
+    ▲                                │                                              │
+    │                                └──③ 302 ───────────────▶ hub 로그인 프런트 ◀──┘
+    │                                                           인증 수단 · 동의 · FE 세션 · 정책(PolicyEngine)
+    │                                ┌──④ 302 callback?tx&code ─────────┘
+    │                                ▼
+    └──⑥ redirect_uri?code&state── gate ──⑤ 1회용 코드 → 로그인 결과(내부 API)──▶ hub
+ RP ──⑦ /oauth2/token──▶ gate (ID 토큰·액세스 토큰·refresh 토큰)        registry(사람) · authz(할당)
+```
+
+| 무엇 | 1.2 (Keycloak) | 2.0 |
+|---|---|---|
+| 발급(코드·토큰·JWKS·Discovery) | Keycloak. gate 는 프록시 | **gate** — Spring Security authorization server |
+| 로그인 화면·인증 수단 | Keycloak 화면(아이디·비밀번호) | **hub 로그인 프런트**(Handoff 와 같은 것) |
+| 세션 | Keycloak 세션 + hub FE 세션 | **hub FE 세션 하나**. gate 는 세션이 없다 |
+| 정책 | 토큰이 나온 **뒤** gate 가 hub 에 묻고, 거부면 회수 | 코드가 나가기 **전** hub 가 판정 |
+| client | Keycloak client `idem-svc-{code}`(hub 가 프로비저닝) | **서비스 프로파일 그 자체**(프로비저닝·`E-IDO-122` 없음) |
+| client secret | Keycloak 안 | hub 가 만들고 해시로 보관 |
+| 서명 키 | Keycloak 안 | gate 의 키 레지스트리 — KMS 봉인, 서명은 `CryptoProvider` |
+| 사용자 저장소 | Keycloak 계정 → registry 에 `(sub, providerCode)` 로 따로 등록 | registry 하나(인증 수단이 무엇이든 같은 사람) |
+| Back-Channel Logout 송신 | Keycloak | **gate**(직접 구현 — 프레임워크에 없다) |
+
+gate 가 새로 갖는 것: Spring Security(발급 엔드포인트에만), KMS 접근(서명 키 봉인), 표 셋(§6.1·§6.4·§3.5). hub 가 새로 갖는 것: OIDC 로그인 요청·결과 내부 API, client secret 보관, 아이디·비밀번호 인증 수단.
+
+## 3. 흐름
+
+### 3.1 인가 코드 (정상)
+
+1. RP 가 `GET {gate}/oauth2/authorize?response_type=code&client_id&redirect_uri&scope=openid …&state&nonce&code_challenge&code_challenge_method=S256` 로 보낸다.
+2. gate(프레임워크의 사전 검증): client 가 있는가, `redirect_uri` 가 등록된 것과 **글자까지 같은가**, scope, PKCE. 여기서 떨어지면 hub 로 가지 않는다(§3.3).
+3. gate 는 이 브라우저가 로그인했는지 모른다. 인가 요청을 Redis 에 `tx` 로 저장하고(10분), `tx` 를 쿠키(`HttpOnly`·`Secure`·`SameSite=Lax`)로 심고, hub 에 로그인 요청을 등록한다(내부 API). 브라우저를 hub 가 준 주소로 보낸다.
+4. hub 로그인 프런트: FE 세션이 있으면 바로 다음으로, 없으면 인증 수단 선택 → 인증. 그다음 동의(빠진 항목만), **정책 평가**(`PolicyEngine.evaluate` — Handoff 발급과 같은 호출). 통과하면 로그인 결과를 1회용 코드(60초)로 묶어 `{gate}/oidc/login/callback?tx&code` 로 돌려보낸다.
+5. gate 콜백: 주소의 `tx` 와 쿠키의 `tx` 가 같은지 본다. 코드를 내부 API 로 로그인 결과와 바꾼다(한 번만). 결과를 `tx` 에 붙이고 저장해 둔 인가 요청 주소로 다시 보낸다.
+6. gate: 이 요청 **한 번에만** 이용자가 인증된 것으로 본다(`tx` 는 꺼내는 순간 지운다). 로그인 결과가 이 client 의 서비스 것인지 한 번 더 보고, 인가 코드를 내준다(60초).
+7. RP 가 `POST {gate}/oauth2/token`(client 인증 + `code` + `code_verifier`)으로 토큰을 받는다.
+
+ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `sid`(§6.3) `auth_time` `acr`(인증 수준 L1~L3) `amr`(인증 수단 코드) `idem_service`. 이용자 정보는 전부 hub 의 로그인 결과에서 온다 — gate 는 사람을 모른다.
+
+### 3.2 SSO · `prompt` · `max_age`
+
+- **SSO**: 두 번째 서비스의 인가 요청도 hub 를 다녀온다. FE 세션이 살아 있으면 hub 는 화면 없이 바로 결과를 돌려준다(정책·동의는 서비스마다 다시 본다).
+- **`prompt=none`**: 프레임워크는 인증되지 않은 요청에 곧바로 `login_required` 를 낸다. gate 는 세션을 모르므로 그 오류를 가로채 hub 에 `prompt=none` 으로 다녀온다. hub 는 세션이 없으면 `login_required`, 동의가 빠졌으면 `consent_required`, 인증 수준이 모자라면 `interaction_required` 를 돌려주고 gate 가 그대로 RP 에 전한다.
+- **`prompt=login`·`max_age`·`acr_values`**: 프레임워크는 다루지 않는다. gate 가 hub 에 넘기고 hub 가 재인증을 판단한다(`auth_time` 이 `max_age` 보다 오래됐으면 다시 인증).
+
+### 3.3 거부·오류
+
+| 경우 | 응답 |
+|---|---|
+| 모르는 client, 등록되지 않은 `redirect_uri` | **400 화면**. 어디로도 돌려보내지 않는다 |
+| scope·PKCE·`response_type` 오류 | `redirect_uri?error=invalid_scope` 등 + `state` |
+| 정책 거부(점검·인증 수준·허용 인증 수단·사용자 상태·할당) | 코드가 나가지 않는다. `redirect_uri?error=access_denied&error_description=E-IDO-1xx …&state` — `error_description` 의 첫 낱말이 Idem 오류 코드다(1.2 와 같은 규칙) |
+| 동의 거부 | `error=access_denied`(`E-IDO-125`) |
+| hub 에 닿지 않음 | `error=temporarily_unavailable`(닫힌 쪽으로 실패) |
+| 다른 브라우저의 `tx`, 재사용된 코드 | 400 |
+
+### 3.4 토큰 · refresh · userinfo
+
+- 액세스 토큰은 JWT(RS256, 5분), refresh 토큰은 불투명 문자열이고 **쓸 때마다 바뀐다**(회전).
+- **refresh 와 userinfo 는 hub 에 다시 묻는다**(`POST /api/internal/v1/oidc-rp/access` — 지금 있는 API, 키만 Keycloak `sub` 에서 플랫폼 ID 로). 그 사이 세션이 끝났거나 사용자가 막혔거나 할당이 풀렸으면 `invalid_grant`. 판정은 지금처럼 Redis 에 짧게 둔다.
+- userinfo 는 `sub` 와 `idem_*`(서비스·상태·식별자·역할·할당·세션 정책 — Handoff 검증 응답과 같은 어휘)를 준다.
+- 이미 나간 액세스 토큰은 만료(5분)까지 유효하다. introspect 는 폐기를 바로 반영한다.
+
+### 3.5 로그아웃
+
+세션(`sid`)이 끝나는 길은 셋이고, gate 가 하는 일은 같다 — ① 그 `sid` 의 인가 상태를 모두 폐기, ② 그 `sid` 로 토큰을 받아 간 **모든 client** 에 Back-Channel Logout 송신.
+
+| 시작 | 경로 |
+|---|---|
+| RP (`GET {gate}/connect/logout?id_token_hint&post_logout_redirect_uri&state`) | gate 가 ①② 를 하고 hub 에 세션 종료를 알린다(FE 세션 무효화 — 지금 있는 `…/session/idp-logout`). 그 뒤 `post_logout_redirect_uri` 로 |
+| 이용자(포털의 로그아웃 — hub `SloServiceImpl`) | hub 가 gate 의 `POST /api/v1/internal/session/logout`(지금 있는 API)을 부른다. 지금은 Keycloak 세션을 끊고, 2.0 에서는 ①② 를 한다. hub 의 재시도 큐(`slo_idp_logout_retry`)는 그대로 쓴다 |
+| 관리자·정책(계정 잠금·탈퇴) | hub 가 그 사용자의 세션마다 위와 같이 |
+
+**Back-Channel Logout 송신**(OpenID Connect Back-Channel Logout 1.0): 로그아웃 토큰은 RS256·`typ=logout+jwt`·`events`·`sid`·`sub`·`jti`, `nonce` 없음, 수명 2분. 배달은 표(`idem_gate.backchannel_logout_delivery`)에 넣고 릴레이가 보낸다 — 실패하면 간격을 늘려 다시(30초 → 2분 → 10분 → 1시간, 24시간 뒤 포기하고 감사에 남긴다). 서비스마다 `sub` 가 다르므로 토큰은 client 마다 따로 만든다.
+
+## 4. gate ↔ hub 내부 API
+
+전부 지금의 내부 서명(`X-Internal-Sig` — HMAC-SHA256, ±60초)을 쓴다.
+
+| 방향 | API | 내용 |
+|---|---|---|
+| gate → hub | `GET /api/internal/v1/oidc/clients/{clientId}` **신규** | 프로파일에서 온 client: 서비스 코드·활성 여부·`redirectUris`·`postLogoutRedirectUris`·`backchannelLogoutUri`·`clientAuthMethod`·secret 해시(§6.5)·세션 정책. gate 가 짧게(30초) 캐시한다 |
+| gate → hub | `POST /api/internal/v1/oidc/login-requests` **신규** | `{tx, clientId, prompt, maxAge, acrValues}` → `{loginUrl}`. hub 는 Handoff 의 로그인 요청과 같은 저장소(Redis 10분)에 넣는다 |
+| 브라우저 | hub 로그인 프런트 → `{gate}/oidc/login/callback?tx&code` 또는 `&error` | 결과는 주소에 싣지 않는다 |
+| gate → hub | `POST /api/internal/v1/oidc/login-results` **신규** | `{tx, code}` → 로그인 결과(한 번만): 플랫폼 ID·`sub`·서비스·인증 수준·인증 수단·`auth_time`·`sid`·역할·상태 |
+| gate → hub | `POST /api/internal/v1/oidc-rp/access` 기존 | refresh·userinfo 의 재판정. 입력의 Keycloak `sub` 를 플랫폼 ID 로 바꾼다 |
+| gate → hub | `POST /api/internal/v1/session/idp-logout` 기존 | RP 가 시작한 로그아웃을 hub 에 알린다 |
+| hub → gate | `POST /api/v1/internal/session/logout` 기존 | 세션 종료. Keycloak 호출 대신 §3.5 의 ①② |
+
+**hub 로그인 프런트의 변화**: `HandoffLoginController` 는 "로그인 → 동의 → 정책 → 결과 전달" 가운데 마지막만 Handoff 전용이다(티켓을 만들어 기관 콜백으로). 결과 전달을 전략 둘로 나눈다 — Handoff(티켓, 기관의 `callbackWhitelist`), OIDC(1회용 결과 코드, gate 의 콜백 고정 주소). 지금은 OIDC_RP 프로파일이 이 프런트에 들어오면 오류 화면이다(`usesHandoff()` 가 거짓) — OIDC 진입은 gate 가 등록한 요청으로만 열린다.
+
+## 5. 프레임워크가 하는 일과 우리가 만드는 것
+
+| 항목 | Spring Security 7.2 | 우리 코드 |
+|---|---|---|
+| 인가 엔드포인트 | 요청 검증, 코드 발급 | 로그인 위임(진입점·콜백·`tx`), `prompt=none` 우회, 오류 전달 |
+| 토큰 엔드포인트 | client 인증, 코드·refresh 교환, 회전 | claim(`sid`·`acr`·`amr`·`idem_service`), refresh 재판정 |
+| JWT | claim 조립, `auth_time` | **서명**(`JwtEncoder` 구현 — `CryptoProvider` 에 맡긴다), 키 레지스트리 |
+| JWKS | 엔드포인트 | 공개키만 내는 `JWKSource` |
+| client | `RegisteredClientRepository` 인터페이스 | 프로파일에서 읽는 구현. 고정 규칙(코드 + PKCE S256 만, 동의 화면 없음)은 기관이 못 바꾼다 |
+| 인가 상태 | `OAuth2AuthorizationService` 인터페이스 | PostgreSQL 구현(§6.1). 프레임워크의 JDBC 구현은 쓰지 않는다 |
+| userinfo | 엔드포인트, 액세스 토큰 검증 | 응답 내용(`idem_*`), 재판정 |
+| RP-Initiated Logout | `id_token_hint`·`post_logout_redirect_uri` 검증 | 세션 종료(§3.5) |
+| Back-Channel Logout 송신 | **없다** | 전부 |
+| Discovery | 문서 생성 | 지원하는 것만 남기기(§6.8) |
+| introspect·revoke | 전부 | — |
+
+## 6. 결정 — ADR-016 의 미결 항목
+
+### 6.1 인가 상태의 저장소: PostgreSQL, 토큰 값은 저장하지 않는다
+
+- **PostgreSQL(`idem_gate`)에 둔다.** refresh 토큰은 세션만큼 살아야 하고, 백업·복구 절차 안에 있어야 한다. Redis 가 비면 전원이 다시 로그인하는 구조("버전 올림 = 전원 재로그인")를 다시 만들지 않는다. Redis 에는 `tx`(10분)만 둔다.
+- **토큰 값을 저장하지 않는다.** 코드·액세스 토큰·refresh 토큰·ID 토큰 모두 SHA-256 해시로만 찾는다. DB 나 백업이 새도 쓸 수 있는 토큰이 나오지 않는다. 프레임워크의 JDBC 구현은 값을 평문으로 둔다 — 그래서 쓰지 않는다.
+- **주체는 우리 필드로 둔다.** 프레임워크의 JDBC 구현은 `Authentication` 객체를 타입 정보가 든 JSON 으로 직렬화한다(허용 목록 관리가 필요한 다형 역직렬화). 우리는 로그인 결과의 필드(플랫폼 ID·`sub`·`sid`·서비스·인증 수준·인증 수단·`auth_time`·역할)를 열로 두고 읽을 때 다시 만든다.
+- 시제품으로 확인한 가정: **프레임워크는 "찾을 때 낸 그 토큰" 말고는 값을 요구하지 않는다.** 코드 교환·refresh 회전·introspect·revoke·logout·userinfo 가 해시만 남긴 저장소로 통과했다(§8).
+- 만료된 행은 스케줄러가 지운다(ShedLock — relay 가 쓰는 것과 같다). refresh 토큰이 회전된 뒤 **옛 값이 다시 오면** 그 인가 상태 전체를 폐기하고 감사에 남긴다(탈취 신호 — 프레임워크는 그냥 `invalid_grant` 만 낸다).
+
+표 초안(`idem_gate`, Flyway V7): `oidc_authorization`(id, client_id, service_code, principal_name, user_id, sid, auth_level, provider_code, auth_time, roles, scopes, 인가 요청의 redirect_uri·state·nonce·code_challenge, 토큰 종류마다 hash·issued_at·expires_at·invalidated, ID 토큰 claim, 이전 refresh 해시) — 인덱스는 해시 넷과 `sid`.
+
+### 6.2 `sub`: 서비스별 가명이 기본
+
+- `sub` 는 프로파일의 `identity.subjectScheme` 을 따른다 — **파생 스킴만**. 기본은 `PAIRWISE_HMAC`(서비스별 가명, 지금의 기관향 기본값), 명시하면 `PLATFORM_ID`(플랫폼 ID 그대로 — 서비스끼리 같은 값을 받는다).
+- 저장 스킴(`EMAIL`·`PHONE`·`EXTERNAL_SUB`)을 고른 서비스도 `sub` 는 `PAIRWISE_HMAC` 이다. OIDC 의 `sub` 는 바뀌거나 다른 사람에게 다시 쓰이면 안 된다. 고른 값은 지금처럼 `idem_subject`·`idem_subject_scheme` 으로 나간다.
+- Discovery 의 `subject_types_supported` 는 `["pairwise","public"]`.
+- 플랫폼 ID 는 ID 토큰에 싣지 않는다. userinfo 의 `idem_user_id` 는 지금처럼 준다(1.2 와 같다 — 뺄지는 §11).
+
+### 6.3 세션 · `sid` · 수명
+
+- **세션은 hub 의 FE 세션 하나다.** 유휴 30분·절대 8시간(프로파일의 `policy.session` 이 서비스별로 조인다 — 지금과 같다). gate 는 세션을 만들지 않는다.
+- `sid` 는 FE 세션마다 붙는 별도의 난수다. 세션 쿠키의 값이 아니다. FE 세션의 `idpSub`·`idpSid`(Keycloak 세션 연결)는 없어진다.
+- 수명: 인가 코드 60초 · 액세스 토큰 5분 · ID 토큰 30분(프레임워크 고정값 — 바꾸려면 `exp` 를 덮어쓴다) · refresh 토큰은 세션의 절대 수명까지. refresh 때마다 hub 가 세션이 살아 있는지 본다 — **세션이 끝나면 토큰도 끝난다.** `offline_access` 는 없다.
+
+### 6.4 서명 키
+
+- **gate 가 키 레지스트리를 갖는다**(`idem_gate.signing_key`: kid·알고리즘·공개키·KMS 로 봉인한 개인키·상태·시각). hub 의 `KeyVersionRegistry`(Handoff 키)와 같은 방식이다.
+- **봉인은 KMS 가 한다.** `KmsClient`(지금 hub 에만 있다 — `local`·NHN·Vault)를 idem-common 으로 옮겨 gate 도 쓴다. 설치본의 KMS 환경변수는 두 앱이 같은 것을 받는다.
+- **서명 연산은 `CryptoProvider` 가 한다.** `JwtEncoder` 를 직접 구현해 JWT 를 조립하고 서명만 맡긴다. Nimbus 는 개인키를 보지 않는다 — KCMVP 모듈로 바꾸는 지점이 하나다.
+- 알고리즘은 RS256 으로 시작한다(OIDC 가 요구하는 기본값). 키마다 알고리즘을 적어 두어 PS256·ES256 을 더할 수 있게 한다 — KCMVP 검증 대상과의 관계는 질의 대상이다(ADR-016).
+- 회전: 새 키를 JWKS 에 먼저 올리고(예고), 그다음 서명에 쓰고, 옛 키는 그 키로 서명한 토큰이 다 만료될 때까지 JWKS 에 둔다. 여러 인스턴스가 같은 표를 본다.
+
+### 6.5 client 와 secret
+
+- `client_id` 는 서비스 코드다. Keycloak 의 `idem-svc-` 접두는 없어진다.
+- secret 은 hub 가 만들고(무작위 32바이트), **해시만** 보관한다(`idem_hub.oidc_client_secret`). 발급·회전 응답에서 한 번만 보인다(지금과 같다). 무작위 고엔트로피 값이라 느린 해시가 필요 없다 — SHA-256, 상수 시간 비교.
+- 회전할 때 옛 secret 을 잠깐 함께 받는다(겹침 기간 — 기본 24시간, 0 이면 즉시 폐기).
+- gate 는 해시만 받는다. 인증 방식은 프로파일의 `clientAuthMethod` 하나(`client_secret_basic` 또는 `client_secret_post`).
+
+### 6.6 이용자용 아이디·비밀번호 인증 수단
+
+- **hub 의 인증 수단 하나로 만든다** — `IdentityVerificationProvider` 구현, 코드 `LOCAL_PASSWORD`, 코어에 둔다(플러그인이 아니다). 인증 수준은 비밀번호만 L1, TOTP 까지 L2.
+- 계정은 hub 에 둔다(`idem_hub.local_account` + 비밀번호 이력). registry 는 지금처럼 비밀번호를 갖지 않는다. registry 와는 다른 인증 수단처럼 잇는다 — `subjectKey` = 계정 ID, 스킴 `EXTERNAL_SUB`.
+- **관리자 인증 모듈(ADR-015)과 나누는 것**: 비밀번호 해시(PBKDF2-HMAC-SHA256 310,000회), 비밀번호 정책, 잠금(5회 → 15분), TOTP 와 재사용 방지, 비밀 봉인. 한 패키지로 뽑아 둘이 쓴다. **나누지 않는 것**: 계정 표, 세션, 역할.
+- 계정 관리는 콘솔에서 한다(만들기·임시 비밀번호·잠금 해제·TOTP 초기화 — 관리자 계정 화면과 같은 모양). 첫 로그인에서 비밀번호를 바꾼다. 비밀번호 화면은 hub 로그인 프런트(`LoginPages`)에 더한다.
+- 하지 않는 것: 이용자 스스로 가입, 이메일로 비밀번호 찾기(보낼 수단이 없다), 간편인증으로 가입한 회원과 계정을 잇는 일.
+
+### 6.7 외부 OIDC·소셜 인증 수단: 2.0 에서 하지 않는다
+
+Keycloak 의 중계 로그인과 소셜 자리표시자는 Keycloak 과 함께 없어진다. 카카오·네이버 같은 표준 OIDC 사업자를 hub 의 인증 수단으로 직접 붙이는 일은 **2.1 후보**로 넘긴다 — 설치한 곳이 없어 요구가 없고(D14), 인증 수단 SPI 가 있어 나중에 플러그인 하나로 더할 수 있다. **사용자 확인이 필요한 결정이다**(§11).
+
+### 6.8 Discovery 와 약속
+
+issuer 는 gate 의 공개 주소 그대로다(`/realms/idem` 이 없어진다). 엔드포인트는 프레임워크의 기본 경로다.
+
+| 항목 | 값 |
+|---|---|
+| 엔드포인트 | `/oauth2/authorize` · `/oauth2/token` · `/oauth2/jwks` · `/userinfo` · `/oauth2/introspect` · `/oauth2/revoke` · `/connect/logout` · `/.well-known/openid-configuration` |
+| `response_types_supported` | `code` |
+| `response_modes_supported` | `query` |
+| `grant_types_supported` | `authorization_code` · `refresh_token` |
+| `code_challenge_methods_supported` | `S256`(필수) |
+| `token_endpoint_auth_methods_supported` | `client_secret_basic` · `client_secret_post` |
+| `id_token_signing_alg_values_supported` | `RS256` |
+| `subject_types_supported` | `pairwise` · `public` |
+| `scopes_supported` | `openid` · `profile` |
+| 로그아웃 | `end_session_endpoint`, `backchannel_logout_supported`·`backchannel_logout_session_supported` = true, front-channel 없음 |
+
+**1.2 의 Discovery 에서 빠지는 것**: `form_post`(프레임워크에 없다) · `email` scope 와 `email`·`name` 계열 claim(Keycloak 의 사용자 프로필에 기대던 것 — Idem 에는 출처가 없다. 프로파일의 `identity.attributes` 를 claim 으로 내는 일은 §11) · `identity_provider` claim(`amr` 로 바뀐다).
+
+**프레임워크의 기본 Discovery 는 쓰지 않는 것까지 광고한다** — `private_key_jwt`·`tls_client_auth`·DPoP·`client_credentials`·token exchange. 문서를 줄이고, 줄인 것이 실제로도 거부되는지 테스트로 고정한다(시제품: `client_credentials` → `unauthorized_client`).
+
+## 7. 보안
+
+- **보안 체인은 둘이다.** 발급 엔드포인트만 잡는 체인과, 나머지 전부를 종전대로 통과시키는 체인. 뒤의 것은 **항상** 있어야 한다 — Spring Security 를 클래스패스에 올리기만 하면 gate 의 모든 경로가 401 이 된다(§8). gate 의 기존 보호(내부 서명·보안 헤더 필터)는 그대로 맡는다.
+- **redirect_uri 검증을 끄지 않는다.** 인가 요청 검증기를 더하는 설정은 기본 검증기를 **대체**한다(§8). 기본 검증기 뒤에 붙이고, 등록되지 않은 `redirect_uri` 가 400 임을 테스트로 고정한다.
+- **로그인 결과는 한 번만, 같은 브라우저에서만, 그 서비스에만 쓴다.** `tx` 쿠키와 주소의 `tx` 대조, 꺼내는 순간 삭제, 저장해 둔 인가 요청과 지금 요청의 대조, 결과의 서비스 코드와 client 의 대조.
+- **정책이 발급 앞에 온다.** 거부된 요청에는 코드가 없다. refresh·userinfo 는 다시 묻는다. hub 에 닿지 않으면 닫힌 쪽으로 실패한다.
+- **쉬는 데이터**: 토큰은 해시만(§6.1), 개인키는 KMS 봉인(§6.4), client secret 은 해시만(§6.5), 비밀번호는 PBKDF2(§6.6).
+- **레이트리밋**: 지금의 `/realms/*` IP 제한을 새 경로로 옮긴다. 토큰 엔드포인트의 client 인증 실패는 client 별로도 센다.
+- **감사**: 로그인·동의·정책은 hub 에서 일어나므로 지금의 감사에 그대로 남는다. gate 의 사건(코드·토큰 발급, refresh 거부, 폐기, 로그아웃, Back-Channel 배달 실패, refresh 재사용)은 hub 의 감사로 보낸다 — 감사 기록은 한 곳이다.
+- **지금 있는 구멍 하나를 먼저 막는다**: gate 의 `POST /api/v1/auth/oidc` 는 내부 서명도 ID 토큰 서명 검증도 없이 "인증 성공" 기록(`auth_result`)을 만든다. 부르는 곳이 없는 경로다. 첫 구현 PR 에서 지운다(§9).
+
+## 8. 시제품 결과
+
+gate 모듈에 시제품을 올려 쟀다(저장소에는 넣지 않았다). hub 는 대역(인터페이스 하나의 메모리 구현), RP 의 로그아웃 수신부는 WireMock.
+
+| | |
+|---|---|
+| 본체 | 18개 파일 930줄 — 보안 구성 246, 해시 저장소 146, 나머지는 60줄 이하 |
+| 흐름 테스트 | 366줄, 9개 — 실제 HTTP 로 한 걸음씩 |
+| 실제 gate 기동 | PostgreSQL·Redis 에 붙여 기동, 기존 경로와 새 경로를 함께 확인 |
+
+**통과한 흐름**
+
+| # | 흐름 | 확인한 것 |
+|---|---|---|
+| 1 | Discovery | 줄인 문서, 뺀 것(`client_credentials`)이 실제로 거부됨, 틀린 secret 은 401 |
+| 2 | 기존 경로 | 인증 없이 통과, 보안 헤더·쿠키가 새로 붙지 않음 |
+| 3 | 코드 + PKCE 끝-끝 | hub 왕복, ID 토큰 서명을 JWKS 로 검증(JDK 만으로), claim, userinfo, refresh 회전, introspect, revoke, **저장소에 토큰 글자가 없음** |
+| 4 | 정책 거부 | 코드 없이 `access_denied` + `E-IDO-120` + `state` |
+| 5 | `prompt=none` | hub 로 다녀와 세션이 없으면 `login_required`, 있으면 코드 |
+| 6 | 잘못된 요청 | 모르는 client·미등록 `redirect_uri` 는 400(hub 로 가지 않음), scope·PKCE 오류는 RP 로, implicit 은 400 |
+| 7 | 로그인 결과의 결합 | 다른 브라우저 400, 재사용은 다시 hub 로, 다른 서비스의 결과는 `access_denied` |
+| 8 | refresh 재판정 | 그 사이 막힌 사용자는 `invalid_grant`, userinfo 도 거부 |
+| 9 | 로그아웃 | hub 통지, 같은 세션의 client 둘에 Back-Channel Logout, 로그아웃 토큰의 서명·`typ`·`events`·`sid`, 서비스마다 다른 `sub` |
+
+**알게 된 것**
+
+| # | 무엇 | 뜻 |
+|---|---|---|
+| 1 | Spring Security 를 올리기만 하면 gate 의 **모든 경로가 401**(헬스 제외) | "나머지는 통과" 체인이 항상 있어야 한다. 기존 단위 테스트 142건은 이것을 잡지 못한다(전체 컨텍스트로 띄우는 테스트가 없다) — 가드 테스트를 넣는다 |
+| 2 | 인가 요청 검증기 설정(`authorizationCodeRequestAuthenticationValidator`)은 기본 검증기를 **대체**한다 | 시제품 첫 판에서 **등록되지 않은 `redirect_uri` 가 로그인까지 통과했다.** 테스트가 잡았다. 기본 검증기 뒤에 붙인다 |
+| 3 | ID 토큰의 `auth_time` 은 주체의 `FactorGrantedAuthority` 발급 시각에서 온다. 없으면 토큰 엔드포인트가 **500** | 주체에 인증 수단과 시각을 실어야 한다. refresh 때는 앞선 ID 토큰의 `auth_time` 을 `Date` 로 꺼낸다 — 저장소가 타입을 되돌려야 한다 |
+| 4 | 프레임워크의 기본 Discovery 가 지원하지 않을 것까지 광고한다 | §6.8 |
+| 5 | `prompt=none` 을 프레임워크가 먼저 끊는다 | 오류 처리기에서 hub 로 우회한다(§3.2) |
+| 6 | 프레임워크에 `form_post`·`max_age`·`acr_values` 처리가 없다 | 약속에서 빼거나 hub 로 넘긴다 |
+
+**시제품이 하지 않은 것**: hub 쪽 전부(로그인 프런트 연결·내부 API·client secret) · PostgreSQL 저장소(메모리에서 "행에 들어갈 것만" 남기는 방식으로 확인) · KMS 봉인과 키 회전(기동할 때 만든 키 하나) · Redis `tx` · Back-Channel 재시도 · 아이디·비밀번호 인증 수단 · 다중 인스턴스 · 성능.
+
+## 9. 구현 순서
+
+main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로로 돌고 있다. 그래서 **새 엔진을 옆에 짓고(끈 채로), 전환하고, 지운다.**
+
+| PR | 내용 | 크기 |
+|---|---|---|
+| 2b 기반 | gate 의 무인증 `POST /api/v1/auth/oidc` 제거 · `KmsClient` 를 idem-common 으로(동작 보존) · gate 에 Spring Security + "나머지는 통과" 체인 + 기존 경로 가드 테스트 | 중 |
+| 2c 발급 엔진 | 발급 체인(기본은 끔) · 프로파일 client · 키 레지스트리(KMS 봉인·JWKS·회전) · `JwtEncoder` · 저장소(PostgreSQL·해시, Flyway) · Discovery 계약 테스트 · 흐름 테스트(hub 대역) | 대 |
+| 2d 로그인 위임 | hub: OIDC 로그인 요청·결과 API, 로그인 프런트의 결과 전달 전략, `sid`, client API 와 secret 보관·회전(관리 API·콘솔). gate: 내부 API 호출, `tx` 를 Redis 로 | 대 |
+| 2e 로그아웃 | 세션 종료 세 경로, Back-Channel Logout 송신·재시도, refresh 재사용 탐지, gate 사건의 감사 전달, 레이트리밋 이전 | 중 |
+| 2f 아이디·비밀번호 | 공통 모듈 추출, `LOCAL_PASSWORD` 인증 수단과 화면, 계정 관리 API·콘솔 화면 | 대 |
+| 2g 전환 | 설치본(compose·Helm)·스모크·k6·tenant-sample RP·프로브·캡처 스크립트를 새 issuer 로. 발급 체인 기본 켬 | 대 |
+| 2h Keycloak 제거 | gate `keycloak`(1,565줄)·`oidcfront` 의 프록시 쪽, hub `broker/keycloak`(1,436줄)·`OidcRpClientProvisioner`, 설치본의 Keycloak 서비스·`KC_*`·realm 파일 두 벌·서비스 계정 비밀, 스크립트, docs-lint 의 K·R 규칙, CI 단계, 문서 | 대(대부분 삭제) |
+| 2i 적합성 | OpenID 적합성 시험 리허설과 거기서 나온 수리 | 미정 |
+
+2f 는 2d 뒤면 언제든 할 수 있다. 2g 는 2c~2f 가 모두 있어야 한다(Keycloak 의 아이디·비밀번호 로그인을 대신할 것이 필요하다).
+
+**공수**: 플랜의 "6~10주"는 재지 않은 값이었다. 시제품이 알려 준 것은 비율이다 — 프레임워크 연결부(2c 의 gate 쪽)는 작고 위험이 낮다. 큰 것은 hub 연결(2d), 화면이 있는 2f, 그리고 전환과 삭제(2g·2h — Keycloak 을 언급하는 파일이 설치·스크립트·CI 50개, 테스트 33개, 문서 128개)다. 주 단위 숫자는 여전히 재지 못했다.
+
+## 10. 시험
+
+- **계약 테스트**(제품 테스트로 남긴다): Discovery 문서, 시제품의 흐름 9개, 미등록 `redirect_uri` 400, 기존 경로 무변화, 뺀 기능의 거부.
+- **통합 테스트**(Testcontainers): 저장소(해시 조회·회전·재사용 탐지·만료 정리), 키 레지스트리(봉인·회전 중 검증), hub 로그인 위임(로그인 → 동의 → 정책 → 결과).
+- **실스택**: 설치본 스모크·단일 로그아웃 프로브·tenant-sample RP 끝-끝을 새 issuer 로 다시 쓴다(2g).
+- **OpenID 적합성 시험**(conformance suite): Basic OP · Config OP · RP-Initiated Logout · Back-Channel Logout 프로필을 리허설한다(2i). 샌드박스에서 돌릴 수 있는지는 확인하지 못했다.
+- **4차 적대적 점검**: 2.0 동결 전(플랜 §6 #6).
+
+## 11. 확인하지 못한 것 · 열린 질문
+
+**사용자 확인이 필요한 것**
+1. **외부 OIDC·소셜 인증 수단을 2.0 에서 뺀다**(§6.7 — 권고).
+2. **`sub` 의 기본값을 서비스별 가명으로 한다**(§6.2 — 권고. 지금의 기관향 기본값과 같다).
+3. Kafka 를 켠 구성(플랜 §8 — 이 단계와 무관하게 남아 있다).
+
+**구현하면서 정할 것**
+- 프로파일의 `identity.attributes`(Handoff 페이로드의 속성 선택)를 OIDC claim 으로 내는 방법과 scope 의 대응. 2.0 의 첫 판은 `sub` 와 `idem_*` 만 낸다.
+- userinfo 의 `idem_user_id`(플랫폼 ID)를 계속 줄지. `PAIRWISE_HMAC` 을 고른 서비스에는 가명의 뜻이 없어진다.
+- 로그인 프런트의 주소 이름(`/api/v1/handoff/login` 이 OIDC 에도 쓰인다) — 5단계 개명 때 함께.
+
+**확인하지 못한 것**
+- hub 쪽 설계는 코드를 읽고 쓴 것이다. 시제품에서는 대역이었다.
+- 다중 인스턴스(Helm 의 복제)에서의 동작 — `tx` 와 키 레지스트리를 공유 저장소에 두는 것으로 설계했고 돌려 보지 않았다.
+- 성능. 토큰 엔드포인트가 요청마다 DB 에 쓴다. 1.1 의 k6 시나리오 12(OIDC 토큰 교환)를 다시 잰다.
+- KCMVP 검증 대상 알고리즘과 RS256 의 관계(ADR-016 — 사무국·평가기관 질의).
+- 적합성 시험을 어디서 돌릴지.
+
+## 부록 — 시제품의 뼈대
+
+구현 PR 이 그대로 시작할 수 있도록 함정이 있던 자리만 남긴다.
+
+```java
+// 체인 둘 — 발급 엔드포인트만 / 나머지는 종전대로
+@Bean @Order(1)
+SecurityFilterChain issuerChain(HttpSecurity http, …) throws Exception {
+    OAuth2AuthorizationServerConfigurer as = new OAuth2AuthorizationServerConfigurer();
+    http.securityMatcher(as.getEndpointsMatcher())
+        .with(as, server -> server
+            .authorizationEndpoint(a -> a
+                // 이 설정은 기본 검증기(redirect_uri·scope)를 대체한다 — 반드시 기본 검증기 뒤에 붙인다
+                .authorizationCodeRequestAuthenticationValidator(
+                    new OAuth2AuthorizationCodeRequestAuthenticationValidator().andThen(ctx -> afterLogin(ctx)))
+                .errorResponseHandler(…))          // login_required(prompt=none) → hub 로, hub 의 오류 → RP 로
+            .oidc(oidc -> oidc
+                .providerConfigurationEndpoint(p -> p.providerConfigurationCustomizer(…))   // 지원하는 것만
+                .userInfoEndpoint(u -> u.userInfoMapper(…))
+                .logoutEndpoint(l -> l.logoutResponseHandler(…))))
+        .authorizeHttpRequests(a -> a.anyRequest().authenticated())
+        .oauth2ResourceServer(rs -> rs.jwt(Customizer.withDefaults()))                     // userinfo 의 액세스 토큰
+        .securityContext(sc -> sc.securityContextRepository(new LoginTxContextRepository(txs)))   // tx 가 가리키는 로그인 결과 — 이 요청 한 번
+        .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .requestCache(r -> r.disable()).csrf(c -> c.disable())
+        .exceptionHandling(e -> e.authenticationEntryPoint(hubLoginDelegation));          // 인증되지 않은 인가 요청 → hub
+    return http.build();
+}
+
+@Bean @Order(2)
+SecurityFilterChain everythingElse(HttpSecurity http) throws Exception {
+    http.securityMatcher("/**").authorizeHttpRequests(a -> a.anyRequest().permitAll())
+        .csrf(c -> c.disable()).headers(h -> h.disable()).logout(l -> l.disable()).requestCache(r -> r.disable())
+        .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+    return http.build();
+}
+
+// 주체 — auth_time 이 여기서 나온다(없으면 토큰 엔드포인트 500). 이름 = 이 서비스에 내줄 sub
+super(List.of(new SimpleGrantedAuthority("ROLE_USER"),
+        FactorGrantedAuthority.withFactor(login.providerCode()).issuedAt(Instant.ofEpochSecond(login.authTime())).build()));
+
+// 서명 — JWT 를 직접 조립하고 서명만 CryptoProvider 에. JWKS 에는 공개키만
+String signingInput = b64(json(header)) + "." + b64(json(claims));        // 시각(Instant·Date)은 초 단위 숫자로
+String token = signingInput + "." + b64(crypto.sign("SHA256withRSA", privateKey, signingInput.getBytes(US_ASCII)));
+
+// 저장소 — 값을 모르는 토큰은 자리표시("{h}" + 해시)로 되살리고, 저장할 때 해시를 그대로 되돌려 쓴다
+String value = kind.equals(presentedKind) ? presentedValue : "{h}" + row.hash();
+```

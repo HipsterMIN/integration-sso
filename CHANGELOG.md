@@ -6,6 +6,17 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2a — 자체 발급 엔진 설계 (2026-12-05, 플랜 §6 #2 — 문서만)
+
+- **무엇**: gate 를 OIDC Provider 로 만드는 설계(`docs/oidc-issuer-design.md`). 제품 코드는 바뀌지 않는다.
+- **시제품으로 쟀다**(저장소에는 넣지 않았다): gate 에 Spring Security 7.2 의 authorization server 를 올리고 hub 는 대역으로 두었다. 본체 930줄, 끝-끝 흐름 9개 통과 — 코드 + PKCE, ID 토큰 서명(`CryptoProvider`)과 JWKS 검증, userinfo, refresh 회전과 재판정, introspect·revoke, 정책 거부(코드가 나가지 않는다), `prompt=none`, 잘못된 요청, 로그인 결과의 1회용·브라우저 결합, RP-Initiated Logout 과 Back-Channel Logout 송신. PostgreSQL·Redis 에 붙인 실제 gate 를 띄워 기존 경로가 그대로임을 확인했다.
+- **시제품이 찾은 함정**: ① Spring Security 를 클래스패스에 올리기만 하면 gate 의 **모든 경로가 401** — "나머지는 통과" 체인이 항상 있어야 한다. ② 인가 요청 검증기 설정은 기본 검증기를 **대체**한다 — 첫 판에서 **등록되지 않은 `redirect_uri` 가 로그인까지 통과**했고 흐름 테스트가 잡았다. ③ ID 토큰의 `auth_time` 은 주체의 `FactorGrantedAuthority` 에서 온다(없으면 토큰 엔드포인트 500). ④ 프레임워크의 기본 Discovery 가 지원하지 않을 것까지 광고한다.
+- **정한 것**(ADR-016 의 미결): 인가 상태는 PostgreSQL 에 두고 **토큰 값은 저장하지 않는다**(해시로만 찾는다 — 프레임워크의 흐름이 그 저장소로 도는 것을 시제품으로 확인) · `sub` 는 서비스별 가명이 기본 · 세션은 hub 의 FE 세션 하나, gate 는 세션이 없다 · 서명 키는 KMS 로 봉인한 gate 의 키 레지스트리 · 이용자용 아이디·비밀번호는 hub 의 인증 수단(`LOCAL_PASSWORD`)이고 관리자 인증 모듈과 해시·정책·잠금·TOTP 를 나눈다.
+- **사용자 확인 대기**: 외부 OIDC·소셜 인증 수단을 2.0 에서 빼는 것, `sub` 의 기본값(둘 다 AI 권고).
+- **조사에서 나온 기존 결함**: gate `POST /api/v1/auth/oidc` 가 내부 서명도 ID 토큰 서명 검증도 없이 "인증 성공" 기록을 만든다. 부르는 곳이 없는 경로다. 다음 PR(2b)에서 지운다.
+- **구현 순서**: PR 여덟 — 기반 → 발급 엔진(끈 채로) → 로그인 위임 → 로그아웃 → 아이디·비밀번호 → 전환 → Keycloak 제거 → 적합성 시험(플랜 §6 분할표).
+- **확인하지 못한 것**: hub 쪽은 대역이었다. PostgreSQL 저장소·KMS 봉인·다중 인스턴스·성능·OpenID 적합성 시험은 구현 PR 의 몫이다. 공수는 주 단위로 재지 못했다.
+
 ### 2.0 · PR-2.0-1b-3 — Jackson 3 전환: `com.fasterxml.jackson` → `tools.jackson`, 공존 장치 제거 (2026-12-05, 플랜 §6 #1)
 
 - **무엇**: 제품과 테스트의 JSON 라이브러리를 **Jackson 3.1.8** 로 옮겼다. 1a 에서 세운 Jackson 2 공존 장치를 걷어냈다. 이로써 플랜 §6 #1(Spring Boot 4 + Jackson 3)이 끝났다. 192 파일 — 제품 Java 98 · 테스트 Java 81 · yml 6 · 빌드 파일 5 · `lombok.config` · `spring.factories`.
