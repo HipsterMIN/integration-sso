@@ -6,6 +6,18 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2c-1 — KMS 클라이언트를 idem-common 으로: gate 도 쓸 수 있게 (2026-12-05, 플랜 §6 #2)
+
+- **무엇**: hub 의 `hub.crypto.kms` — `KmsClient` 와 구현 다섯(로컬 마스터 키 · Vault · NHN · NoOp · 개발용 Local, 1,464줄) — 를 idem-common 의 `common.crypto.kms` 로 옮겼다. **동작은 그대로다.** gate 가 서명 키를 봉인할 때 같은 것을 쓴다(`docs/oidc-issuer-design.md` §6.4). gate 쪽 연결은 2c-2 다.
+- **설정 키**: `idem.hub.kms.*` → `idem.kms.*`. **환경변수는 그대로다**(`IDEM_HUB_KMS_*` · `VAULT_*`) — 설치본(compose · Helm) · `install.env` · 스크립트는 바뀌지 않는다. 키 이름은 앱과 무관하게 두고, 어느 환경변수에서 값을 받을지는 앱의 `application.yml` 이 정한다.
+- **등록 방식**: hub 의 컴포넌트 스캔 대신 `@Import(KmsClientConfiguration.class)`(`HubKmsConfig`). 자동 구성으로 만들지 않았다 — idem-common 을 쓰는 다른 앱(registry · authz · relay · tenant-sample)에는 KMS 빈이 생기지 않는다.
+- **함께 옮긴 것**: 테스트 3종 41건(hub → idem-common), 운영 가드가 보는 우회 스위치의 키 이름(`FailSecureBootGuard`), hub 테스트 설정 두 벌, 운영 매뉴얼과 Helm 주석의 키 이름.
+- **건드리지 않은 것**: Flyway V31 의 주석(적용된 마이그레이션은 체크섬 때문에 손대지 않는다), 과거 분석 문서의 인용.
+- **구 이름**: 1.0 이전 접두로 쓴 KMS 키는 호환 계층(`LegacyNames`)이 `idem.kms.*` 로 옮긴다(별칭 한 줄, 테스트로 고정). 1.x 의 `idem.hub.kms.*` 를 **속성으로 직접** 준 설정(`-D` · 외부 yml)은 더는 읽지 않는다 — 환경변수로 받는 설치본은 영향이 없고, 2.0 은 새 설치만 지원한다(D14).
+- **실스택 리허설**(샌드박스, 새 설치 — 설치본 기본값인 `IDEM_HUB_KMS_PROVIDER=local`): hub 로그에 `common.crypto.kms.LocalMasterKeyKmsClient` 활성. 스모크 **76 ✅**(웹훅 서명 비밀 회전 — KMS 봉인 저장 · 지문 일치 포함), 단일 로그아웃 13/13, 중계 로그인 7/7.
+- **검증**: idem-common 517(476 + 41) · hub 단위 694(735 − 41) · hub 통합 67 · KR hub 35 + 7 — 실패 0. 전체 건수는 2b 와 같은 1,994 다(옮기기만 했다).
+- **확인하지 못한 것**: Vault · NHN 구현은 실제 서버에 붙여 보지 않았다(전에도 단위 테스트뿐이다 — `VaultKmsClientTest` 는 그대로 통과).
+
 ### 2.0 · PR-2.0-2b — 발급 엔진의 기반: gate 의 무인증 경로 제거 · Spring Security 와 "나머지는 통과" 체인 (2026-12-05, 플랜 §6 #2)
 
 - **보안 — gate `POST /api/v1/auth/oidc` 제거**: 내부 서명(`X-Internal-Sig`)도 ID 토큰 서명 검증도 없이, 요청 본문의 `sub` 만 읽어 "인증 성공" 기록(`auth_result`)과 인증 완료 이벤트를 만들던 경로다. 부르는 곳이 없었다(제품·스크립트·k6 모두). 2026-05 의 준비 분석(`docs/analysis/sso-im-readiness/02_authentication_flow.md` F2.3)이 지적한 뒤 남아 있던 것이다. 컨트롤러 메서드·요청 DTO·서비스 메서드와 그 테스트 11건을 지웠다. 같은 자리의 `broker-input`(내부 서명 필수)과 조회는 그대로다.

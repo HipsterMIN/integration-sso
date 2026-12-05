@@ -1,4 +1,4 @@
-package io.github.hipstermin.idem.hub.crypto.kms;
+package io.github.hipstermin.idem.common.crypto.kms;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

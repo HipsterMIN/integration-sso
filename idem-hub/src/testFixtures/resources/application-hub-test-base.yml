@@ -51,10 +51,6 @@ idem.hub:
   # Sprint γ-3 / F3.3 후속 — 슬라이스 테스트에서는 Handoff 폴백 키 미주입 허용
   ticket:
     allow-empty-fallback-keys: true
-  # Sprint α-1 / F5.1 — LocalKmsClient 는 idem.hub.kms.enabled=false 를 명시해야 활성화된다(matchIfMissing=false).
-  # 테스트용 application.yml 이 main 의 application.yml 을 가리므로 main 기본값(enabled=false)이 적용되지 않는다.
-  kms:
-    enabled: false
   # AuthProperties 는 record(기본값 없음) — idem.hub.auth.* 가 비어 있으면 AuthWebClientConfig 가 NPE 로 기동 실패한다.
   # main application.yml 의 기본값과 동일하게 채운다(자격 증명은 빈 값).
   auth:
@@ -98,6 +94,11 @@ logging:
 
 # S5a: 단위 테스트 컨텍스트는 벤더 플러그인 없이(코어 에디션) 기동한다
 idem:
+  # Sprint α-1 / F5.1 — LocalKmsClient 는 idem.kms.enabled=false 를 명시해야 활성화된다(matchIfMissing=false).
+  # 테스트용 application.yml 이 main 의 application.yml 을 가리므로 main 기본값(enabled=false)이 적용되지 않는다.
+  kms:
+    enabled: false
+
   plugins:
     nice-oacx:
       enabled: false

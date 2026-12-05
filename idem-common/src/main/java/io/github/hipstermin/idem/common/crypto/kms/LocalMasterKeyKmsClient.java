@@ -1,4 +1,4 @@
-package io.github.hipstermin.idem.hub.crypto.kms;
+package io.github.hipstermin.idem.common.crypto.kms;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import jakarta.annotation.PostConstruct;
@@ -26,9 +26,9 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-@Primary   // 일반 KMS(NoOp/Local/Nhn/Vault/LocalMasterKey)는 idem.hub.kms.provider 로 상호배타 활성 — 단일 KmsClient 주입의 정본
+@Primary   // 일반 KMS(NoOp/Local/Nhn/Vault/LocalMasterKey)는 idem.kms.provider 로 상호배타 활성 — 단일 KmsClient 주입의 정본
 // 1.0.1: @ConditionalOnProperty(name={"enabled","provider"}, havingValue="true,local") 는 두 속성이 각각 "true,local" 와 같아야 해 절대 참이 되지 않았다
-@ConditionalOnExpression("'${idem.hub.kms.enabled:false}' == 'true' && '${idem.hub.kms.provider:}' == 'local'")
+@ConditionalOnExpression("'${idem.kms.enabled:false}' == 'true' && '${idem.kms.provider:}' == 'local'")
 public class LocalMasterKeyKmsClient implements KmsClient {
 
     static final String PREFIX = "local:v1:";
@@ -38,8 +38,8 @@ public class LocalMasterKeyKmsClient implements KmsClient {
     private final byte[] masterKey;
     private final boolean acceptLegacyPlaintext;
 
-    public LocalMasterKeyKmsClient(@Value("${idem.hub.kms.local.master-key:}") String masterKeyBase64,
-                                   @Value("${idem.hub.kms.local.accept-legacy-plaintext:true}") boolean acceptLegacyPlaintext) {
+    public LocalMasterKeyKmsClient(@Value("${idem.kms.local.master-key:}") String masterKeyBase64,
+                                   @Value("${idem.kms.local.accept-legacy-plaintext:true}") boolean acceptLegacyPlaintext) {
         this.masterKey = parseMasterKey(masterKeyBase64);
         this.acceptLegacyPlaintext = acceptLegacyPlaintext;
     }
@@ -47,7 +47,7 @@ public class LocalMasterKeyKmsClient implements KmsClient {
     /** 부팅 가드 — 마스터 키가 없거나 32바이트가 아니면 기동 거부(D2 fail-secure) */
     static byte[] parseMasterKey(String base64) {
         if (base64 == null || base64.isBlank()) {
-            throw new IllegalStateException("[KMS-Local] idem.hub.kms.provider=local 인데 마스터 키가 없습니다 — IDEM_HUB_KMS_MASTER_KEY(base64 32바이트, openssl rand -base64 32) 를 설정하세요");
+            throw new IllegalStateException("[KMS-Local] idem.kms.provider=local 인데 마스터 키가 없습니다 — IDEM_HUB_KMS_MASTER_KEY(base64 32바이트, openssl rand -base64 32) 를 설정하세요");
         }
         byte[] key;
         try {
@@ -87,7 +87,7 @@ public class LocalMasterKeyKmsClient implements KmsClient {
         }
         if (!encryptedKeyBase64.startsWith(PREFIX)) {
             if (!acceptLegacyPlaintext) {
-                throw new KmsDecryptException("봉인되지 않은(1.0 KMS Off) 키 재료 — idem.hub.kms.local.accept-legacy-plaintext=false", null);
+                throw new KmsDecryptException("봉인되지 않은(1.0 KMS Off) 키 재료 — idem.kms.local.accept-legacy-plaintext=false", null);
             }
             log.warn("[KMS-Local] 봉인되지 않은 키 재료(1.0 설치본 KMS Off 시절)를 읽습니다 — 다음 키 회전부터는 봉인되어 저장됩니다");
             try {

@@ -19,6 +19,7 @@ class LegacyNamesTest {
         assertThat(LegacyNames.mapKey("ido.ticket.aes-key")).isEqualTo("idem.hub.ticket.aes-key");
         assertThat(LegacyNames.mapKey("ido.qim.base-url")).isEqualTo("idem.hub.registry.base-url");
         assertThat(LegacyNames.mapKey("ido.q-authz.internal-api-key")).isEqualTo("idem.hub.authz.internal-api-key");
+        assertThat(LegacyNames.mapKey("ido.kms.enabled")).isEqualTo("idem.kms.enabled");                     // 2.0 PR-2.0-2c-1
         assertThat(LegacyNames.mapKey("ido.qsign.base-url")).isEqualTo("idem.hub.gate.base-url");
         assertThat(LegacyNames.mapKey("ido.qim-events.poll.enabled")).isEqualTo("idem.hub.registry-events.poll.enabled");
         assertThat(LegacyNames.mapKey("ido.qim-outbox.relay.enabled")).isEqualTo("idem.hub.registry-outbox.relay.enabled");

@@ -209,7 +209,7 @@ openssl rand -hex 32      # IDEM_REGISTRY_DI_SECRET / IDEM_REGISTRY_INTERNAL_API
 | `IDEM_HUB_CAST_ALLOW_GENERATED_KEYS` | CAST 서명키 임시 생성 |
 | `IDEM_HUB_REGISTRY_ALLOW_EMPTY_AES_KEY` | registry 공유키 없이 기동 (복호화는 실패) |
 | `IDEM_HUB_AUTHZ_ALLOW_EMPTY_API_KEY` | authz 키 없이 기동 |
-| `idem.hub.kms.local.allow-in-prod`, `idem.hub.kms.vault.allow-empty-token` | KMS 우회 |
+| `idem.kms.local.allow-in-prod`, `idem.kms.vault.allow-empty-token` | KMS 우회 |
 | `IDEM_PLUGINS_MOCK_AUTH_ENABLED` | 무검증 Mock 본인확인 — 플러그인 자체가 `!prod & !stage` 프로파일에서만 로드된다 |
 
 prod/stage 에서 **반드시 true** 여야 하는 것: `IDEM_HUB_AUDIT_DB_ENABLED`, `IDEM_HUB_AUDIT_WAL_ENABLED`(1.1), `IDEM_HUB_SECURITY_HEADERS_ENABLED`, `IDEM_HUB_AUTH_RL_ENABLED`, `IDEM_HUB_RATE_LIMIT_ENABLED`, `IDEM_HUB_REDISSON_ENABLED`, `IDEM_HUB_AUTHZ_ENABLED`(1.1).
@@ -472,7 +472,7 @@ IdO는 단계적 롤아웃을 위해 다수의 Feature Flag를 가진다. 모두
 
 ## 8. KMS (Vault) 운영
 
-`idem.hub.kms.*` 설정. 컨테이너: `vault` (`infra/docker/docker-compose.yml`).
+`idem.kms.*` 설정. 컨테이너: `vault` (`infra/docker/docker-compose.yml`).
 
 ### 8.1 Vault 초기 설정 (개발 환경)
 
@@ -492,7 +492,7 @@ vault write -f transit/keys/idem-handoff-key
 - `VAULT_AUTH_METHOD=approle` — 자체 호스팅
 - `VAULT_AUTH_METHOD=kubernetes` — **K8s 운영 권장** (Pod ServiceAccount)
 
-`idem.hub.kms.vault.allow-empty-token=false` (기본) 이므로 토큰 미설정 시
+`idem.kms.vault.allow-empty-token=false` (기본) 이므로 토큰 미설정 시
 부팅 차단된다.
 
 ### 8.3 헬스 체크
@@ -741,7 +741,7 @@ docker logs idem-registry --tail=200 | grep -E "validate|empty|required|fail"
 ### 16.3 Vault 다운 → 트래픽 차단
 
 readiness probe FAIL 로 K8s가 자동으로 endpoint에서 제외한다. 단,
-`idem.hub.kms.enabled=false` 로 임시 우회 가능. **운영 우회는 보안 사고이므로
+`idem.kms.enabled=false` 로 임시 우회 가능. **운영 우회는 보안 사고이므로
 승인 절차 + 사후 키 재발급 필요**.
 
 ### 16.4 NICE/OACX 외부 점검

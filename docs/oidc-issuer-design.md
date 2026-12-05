@@ -156,7 +156,7 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 ### 6.4 서명 키
 
 - **gate 가 키 레지스트리를 갖는다**(`idem_gate.signing_key`: kid·알고리즘·공개키·KMS 로 봉인한 개인키·상태·시각). hub 의 `KeyVersionRegistry`(Handoff 키)와 같은 방식이다.
-- **봉인은 KMS 가 한다.** `KmsClient`(지금 hub 에만 있다 — `local`·NHN·Vault)를 idem-common 으로 옮겨 gate 도 쓴다. 설치본의 KMS 환경변수는 두 앱이 같은 것을 받는다.
+- **봉인은 KMS 가 한다.** `KmsClient`(`local`·NHN·Vault)는 idem-common 에 있다(2c-1 에서 hub 에서 옮겼다 — 설정 키 `idem.kms.*`). gate 는 `@Import(KmsClientConfiguration.class)` 로 쓰고, 제 `application.yml` 에서 환경변수를 잇는다.
 - **서명 연산은 `CryptoProvider` 가 한다.** `JwtEncoder` 를 직접 구현해 JWT 를 조립하고 서명만 맡긴다. Nimbus 는 개인키를 보지 않는다 — KCMVP 모듈로 바꾸는 지점이 하나다.
 - 알고리즘은 RS256 으로 시작한다(OIDC 가 요구하는 기본값). 키마다 알고리즘을 적어 두어 PS256·ES256 을 더할 수 있게 한다 — KCMVP 검증 대상과의 관계는 질의 대상이다(ADR-016).
 - 회전: 새 키를 JWKS 에 먼저 올리고(예고), 그다음 서명에 쓰고, 옛 키는 그 키로 서명한 토큰이 다 만료될 때까지 JWKS 에 둔다. 여러 인스턴스가 같은 표를 본다.
@@ -256,7 +256,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 | PR | 내용 | 크기 |
 |---|---|---|
 | 2b 기반 | gate 의 무인증 `POST /api/v1/auth/oidc` 제거 · gate 에 Spring Security + "나머지는 통과" 체인 + 기존 경로 가드 테스트 · 기본 사용자 제외 | 중 |
-| 2c 발급 엔진 | `KmsClient` 를 idem-common 으로(설정 접두를 매개변수로 — 2b 에서 넘어왔다) · 발급 체인(기본은 끔) · 프로파일 client · 키 레지스트리(KMS 봉인·JWKS·회전) · `JwtEncoder` · 저장소(PostgreSQL·해시, Flyway) · Discovery 계약 테스트 · 흐름 테스트(hub 대역) | 대 |
+| 2c 발급 엔진 | **2c-1** `KmsClient` 를 idem-common 으로(설정 키 `idem.kms.*`, 환경변수는 그대로 — 2b 에서 넘어왔다) · **2c-2** 발급 체인(기본은 끔) · 프로파일 client · 키 레지스트리(KMS 봉인·JWKS·회전) · `JwtEncoder` · 저장소(PostgreSQL·해시, Flyway) · Discovery 계약 테스트 · 흐름 테스트(hub 대역) | 대 |
 | 2d 로그인 위임 | hub: OIDC 로그인 요청·결과 API, 로그인 프런트의 결과 전달 전략, `sid`, client API 와 secret 보관·회전(관리 API·콘솔). gate: 내부 API 호출, `tx` 를 Redis 로 | 대 |
 | 2e 로그아웃 | 세션 종료 세 경로, Back-Channel Logout 송신·재시도, refresh 재사용 탐지, gate 사건의 감사 전달, 레이트리밋 이전 | 중 |
 | 2f 아이디·비밀번호 | 공통 모듈 추출, `LOCAL_PASSWORD` 인증 수단과 화면, 계정 관리 API·콘솔 화면 | 대 |
