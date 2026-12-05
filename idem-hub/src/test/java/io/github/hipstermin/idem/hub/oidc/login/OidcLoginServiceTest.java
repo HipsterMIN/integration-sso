@@ -253,6 +253,7 @@ class OidcLoginServiceTest {
                 new OidcLoginOutcome.Login("qim-1", "di-ag1", SVC, "L2", "MOCK", authTime, "sid-1")));
         verify(requests).delete("req-1");
         verify(sessionPolicy).applyForService("fe-1", SVC, "cid-1");
+        verify(sessions).markOidcLogin("fe-1");                  // 이 세션의 sid 가 gate 로 나간다 — 끝나면 gate 에 알릴 세션이다
         ArgumentCaptor<AuditLogPublisher.AuditEntry> entry = ArgumentCaptor.forClass(AuditLogPublisher.AuditEntry.class);
         verify(audit).publish(entry.capture());
         assertThat(entry.getValue().eventAction()).isEqualTo("OIDC_LOGIN_APPROVED");
@@ -276,6 +277,7 @@ class OidcLoginServiceTest {
         assertThat(outcome.getValue().error()).isEqualTo("access_denied");
         assertThat(outcome.getValue().errorDescription()).startsWith("E-IDO-120 ");
         verify(sessionPolicy, never()).applyForService(anyString(), anyString(), anyString());
+        verify(sessions, never()).markOidcLogin(anyString());    // 거부한 로그인으로는 sid 가 나가지 않는다
         ArgumentCaptor<AuditLogPublisher.AuditEntry> entry = ArgumentCaptor.forClass(AuditLogPublisher.AuditEntry.class);
         verify(audit).publish(entry.capture());
         assertThat(entry.getValue().eventAction()).isEqualTo("OIDC_LOGIN_DENIED");

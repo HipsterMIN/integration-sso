@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.gateslim;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import io.github.hipstermin.idem.gate.api.InternalSigVerifier;
 import io.github.hipstermin.idem.gate.config.GateSecurityConfig;
 import io.github.hipstermin.idem.gate.issuer.HubStub;
 import io.github.hipstermin.idem.gate.issuer.IssuerSecurityConfiguration;
@@ -14,6 +15,7 @@ import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
 import io.github.hipstermin.idem.gate.issuer.login.InMemoryLoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.OidcLoginCallbackController;
+import io.github.hipstermin.idem.gate.issuer.session.IssuerSessionEndController;
 import jakarta.servlet.http.HttpSessionEvent;
 import jakarta.servlet.http.HttpSessionListener;
 import java.time.Clock;
@@ -34,7 +36,8 @@ import org.springframework.web.client.RestTemplate;
  */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@Import({GateSecurityConfig.class, IssuerSecurityConfiguration.class, OidcLoginCallbackController.class})
+@Import({GateSecurityConfig.class, IssuerSecurityConfiguration.class, OidcLoginCallbackController.class, IssuerSessionEndController.class,
+        InternalSigVerifier.class})
 public class SlimIssuerGate {
 
     @Bean

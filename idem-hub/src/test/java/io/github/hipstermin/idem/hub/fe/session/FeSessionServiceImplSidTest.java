@@ -17,7 +17,7 @@ class FeSessionServiceImplSidTest {
 
     @BeforeEach
     void setUp() {
-        sut = new FeSessionServiceImpl(redis.template());
+        sut = new FeSessionServiceImpl(redis.template(), event -> { });
         ReflectionTestUtils.setField(sut, "slidingTtlMinutes", 30L);
         ReflectionTestUtils.setField(sut, "absoluteTimeoutMinutes", 480L);
     }

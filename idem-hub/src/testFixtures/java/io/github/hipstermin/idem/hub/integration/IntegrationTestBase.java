@@ -55,6 +55,9 @@ public abstract class IntegrationTestBase {
                     .withUsername("idem")
                     .withPassword("idem")
                     .withInitScript("integration/init-schema.sql")
+                    // 캐시된 Spring 컨텍스트마다 풀(최대 20)이 하나씩 남는다 — 컨텍스트가 11개째가 되자 기본 한도(100)를 넘어
+                    // "too many clients already" 로 기동이 실패했다(2.0 PR-2.0-2e-1). 한도는 테스트 클래스 수가 정할 값이 아니다.
+                    .withCommand("postgres", "-c", "max_connections=400")
                     .waitingFor(Wait.forListeningPort());
 
     // ── Redis 컨테이너 ────────────────────────────────────────────────────────

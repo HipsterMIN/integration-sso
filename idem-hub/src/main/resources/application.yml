@@ -391,6 +391,13 @@ idem.hub:
   # 이 주소는 gate 가 요청에 실어 보내지 않는다: 로그인 결과가 갈 곳을 요청 본문이 정하게 두지 않는다.
   oidc:
     issuer: ${IDEM_PUBLIC_URL_GATE:http://localhost:8081}
+    # 2.0 (PR-2.0-2e-1): 표준 OIDC 로그인이 나간 세션이 끝나면 gate 에 알린다 — gate 가 그 sid 의 코드 · 토큰을 폐기한다.
+    # 세션이 끝나는 자리에서는 큐(idem_hub.oidc_session_end)에 줄만 넣고, 릴레이가 gate 를 부른다(실패하면 10초 · 2^n 뒤 다시, max-attempts 번).
+    # 표준 OIDC 로그인이 없으면 큐에 들어가는 것이 없다.
+    session-end:
+      enabled: true
+      interval-ms: 5000
+      max-attempts: 10
 
   # ── 1.1 코어 로그인 프런트 (GET /api/v1/handoff/login) ─────────────────────
   # 브라우저가 이 hub 로 돌아올 절대 URL 의 베이스 — 리버스 프록시 뒤에서는 바깥 주소(IDEM_PUBLIC_URL_HUB)

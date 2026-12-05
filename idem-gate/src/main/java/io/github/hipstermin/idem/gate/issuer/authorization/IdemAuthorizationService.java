@@ -98,8 +98,27 @@ public class IdemAuthorizationService implements OAuth2AuthorizationService {
         }
         String hash = AuthorizationMapping.hash(token);
         AuthorizationRow row = store.findByTokenHash(hash, kind);
-        if (row == null) return null;
+        if (row == null) {
+            // refresh 토큰으로 찾는 것은 토큰 요청(refresh grant)뿐이다 — introspect · revoke 는 종류 없이 찾는다
+            if (kind == TokenKind.REFRESH) revokeIfConsumed(hash);
+            return null;
+        }
         return AuthorizationMapping.toAuthorization(row, kind != null ? kind : row.kindOf(hash), token);
+    }
+
+    /**
+     * 회전으로 물러난 refresh 토큰이 토큰 요청에 다시 왔다(2.0 PR-2.0-2e-1, 설계 문서 §6.1) — 토큰이 새어 나갔다는 신호다.
+     * 누가 진짜인지 알 수 없으므로 그 인가 상태 전체를 폐기한다: 지금 살아 있는 refresh 토큰과 액세스 토큰도 끝난다.
+     * 이용자는 그 서비스에 다시 로그인해야 한다(세션이 살아 있으면 화면 없이 된다). 요청은 종전대로 {@code invalid_grant} 다.
+     */
+    private void revokeIfConsumed(String refreshHash) {
+        String authorizationId = store.findAuthorizationIdByConsumedRefreshHash(refreshHash);
+        if (authorizationId == null) return;
+        boolean revoked = store.revokeById(authorizationId, clock.instant()) > 0;
+        AuthorizationRow row = store.findById(authorizationId);
+        // 토큰도 해시도 sid 도 찍지 않는다
+        log.warn("물러난 refresh 토큰이 다시 왔다 — 탈취 신호로 보고 인가 상태를 폐기한다 (id={}, client={}, 이번에 폐기={})",
+                authorizationId, row == null ? "-" : row.clientId(), revoked);
     }
 
     /**

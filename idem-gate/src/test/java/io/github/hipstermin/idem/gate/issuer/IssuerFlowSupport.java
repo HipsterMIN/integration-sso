@@ -106,8 +106,14 @@ final class IssuerFlowSupport {
     }
 
     static Resp postJson(String base, String path, String json) throws Exception {
-        return resp(HTTP.send(HttpRequest.newBuilder(URI.create(local(base, path))).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json)).build(), HttpResponse.BodyHandlers.ofString()));
+        return postJson(base, path, json, Map.of());
+    }
+
+    static Resp postJson(String base, String path, String json, Map<String, String> headers) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(local(base, path))).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json));
+        headers.forEach(request::header);
+        return resp(HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString()));
     }
 
     private static String local(String base, String url) {

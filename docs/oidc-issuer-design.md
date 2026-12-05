@@ -92,8 +92,15 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 | 시작 | 경로 |
 |---|---|
 | RP (`GET {gate}/connect/logout?id_token_hint&post_logout_redirect_uri&state`) | gate 가 ①② 를 하고 hub 에 세션 종료를 알린다(FE 세션 무효화 — 지금 있는 `…/session/idp-logout`). 그 뒤 `post_logout_redirect_uri` 로 |
-| 이용자(포털의 로그아웃 — hub `SloServiceImpl`) | hub 가 gate 의 `POST /api/v1/internal/session/logout`(지금 있는 API)을 부른다. 지금은 Keycloak 세션을 끊고, 2.0 에서는 ①② 를 한다. hub 의 재시도 큐(`slo_idp_logout_retry`)는 그대로 쓴다 |
+| 이용자(포털의 로그아웃 — hub `SloServiceImpl`) | hub 가 gate 에 세션 종료를 알린다(`POST /api/v1/internal/oidc/session-end` — 2e-1). gate 는 ①② 를 한다(① 은 2e-1, ② 는 2e-2) |
 | 관리자·정책(계정 잠금·탈퇴) | hub 가 그 사용자의 세션마다 위와 같이 |
+
+**hub 가 gate 에 알리는 방법**(2e-1): 세션을 끝내는 자리는 전부 `FeSessionService` 를 지난다 — 로그아웃 · 단일 로그아웃 · 다른 사람의 재인증 · 동시 세션 상한 · 일괄 무효화 · IdP 의 종료 통지. 거기서 사건(`FeSessionEnded`)이 나고, 듣는 쪽이 큐(`idem_hub.oidc_session_end`)에 줄을 넣고 릴레이를 깨운다. 릴레이가 gate 를 부른다(전용 스레드 하나 — hub 의 다른 주기 작업이 같이 쓰는 스케줄러 스레드에서 gate 를 기다리지 않는다. 줄마다 트랜잭션, `SKIP LOCKED`, 실패하면 20초부터 두 배씩, 10번째에도 안 되면 포기하고 감사에). 세션이 끝나는 자리는 gate 를 기다리지 않는다.
+
+- 알리는 것은 **표준 OIDC 로그인이 나간 세션**뿐이다. 승인할 때 표시(`idem:fe:oidc:{세션}`)를 적고 세션이 끝날 때 지우면서 읽는다. 표시는 세션 값과 따로 둔다 — 세션 값은 여러 요청이 통째로 다시 쓰므로 안에 두면 서로 덮어쓴다. Handoff 로만 쓴 세션은 gate 가 모른다.
+- **수명이 다한 세션은 알리지 않는다.** 토큰은 다음 갱신의 재판정에서 끝난다. RP 에 로그아웃을 알리는 것은 누군가 세션을 끝냈을 때의 일이다.
+- 통지는 적어도 한 번이고 gate 는 몇 번을 받아도 같다. 통지가 닿지 않아도 토큰은 재판정에서 끝난다 — 통지가 더하는 것은 "그 전에, hub 에 묻지 않는 introspect 에서도, 교환 전의 코드도" 와 RP 에 알리는 일(2e-2)이다.
+- 초안은 종전 API(`POST /api/v1/internal/session/logout`)와 종전 재시도 큐(`slo_idp_logout_retry`)를 다시 쓰기로 했다. 그 둘의 `sub` · `sid` 는 Keycloak 의 것이다. 뜻이 다른 값을 같은 길에 싣지 않고 새 API 와 새 큐를 뒀다. 종전 것은 Keycloak 과 함께 지운다(2h).
 
 **Back-Channel Logout 송신**(OpenID Connect Back-Channel Logout 1.0): 로그아웃 토큰은 RS256·`typ=logout+jwt`·`events`·`sid`·`sub`·`jti`, `nonce` 없음, 수명 2분. 배달은 표(`idem_gate.backchannel_logout_delivery`)에 넣고 릴레이가 보낸다 — 실패하면 간격을 늘려 다시(30초 → 2분 → 10분 → 1시간, 24시간 뒤 포기하고 감사에 남긴다). 서비스마다 `sub` 가 다르므로 토큰은 client 마다 따로 만든다.
 
@@ -109,7 +116,7 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 | gate → hub | `POST /api/internal/v1/oidc/login-results` **신규** | `{tx, code}` → 로그인 결과(한 번만): 플랫폼 ID·`sub`·서비스·인증 수준·인증 수단·`auth_time`·`sid`. **2d-2 에서 했다** — 역할·상태는 여기에 싣지 않는다(토큰에 들어가지 않는다. userinfo 때 재판정이 준다). 모르는 코드 · 쓴 코드 · 다른 `tx` 의 코드는 404 |
 | gate → hub | `POST /api/internal/v1/oidc/access` **신규**(2d-2) | refresh·userinfo 의 재판정 — `{clientId, userId, sid, touch}` → `{allowed, denyCode, temporary, claims}`. 기존 `…/oidc-rp/access`(Keycloak 의 `sub` 로 묻는다)는 Keycloak 길이 쓰므로 고치지 않고 새로 뒀다 — Keycloak 과 함께 지운다(2h). `touch` 는 세션의 유휴 시간을 미루는가(refresh 는 미루고 userinfo 는 아니다), `temporary` 는 다시 해 보면 될 수 있는 거부인가(의존 장애 — gate 는 이것을 `invalid_grant` 로 답하지 않는다) |
 | gate → hub | `POST /api/internal/v1/session/idp-logout` 기존 | RP 가 시작한 로그아웃을 hub 에 알린다 |
-| hub → gate | `POST /api/v1/internal/session/logout` 기존 | 세션 종료. Keycloak 호출 대신 §3.5 의 ①② |
+| hub → gate | `POST /api/v1/internal/oidc/session-end` **신규**(2e-1) | 세션 종료 — `{sid, reason}` → `{revoked}`. gate 는 §3.5 의 ①② 를 한다. 서명이 틀리면 401, `sid` 의 꼴이 다르면 400. 몇 번을 불러도 같다. 종전의 `…/internal/session/logout`(Keycloak 세션을 끊는다)은 Keycloak 길이 쓰므로 그대로 두고 Keycloak 과 함께 지운다(2h) |
 
 **gate 가 hub 의 답을 읽는 규칙**(2d-3): hub 가 말한 것만 그렇게 읽는다 — client 없음은 404, 모르는 코드는 404, 재판정의 거부는 `allowed=false` 이고 `temporary` 가 아닌 것. 그 밖의 전부(연결 실패 · 시간 초과 · 서명 거절 · 다른 4xx · 5xx · 읽을 수 없는 답 · 빠진 항목 · 물은 것과 다른 client)는 "hub 에 닿지 않음" 이다. 닿지 않으면 코드도 토큰도 내주지 않는다: 인가 요청은 `temporarily_unavailable` 로 RP 에(client 를 확인할 수 없을 때는 503 — 돌려보낼 곳을 믿을 수 없다), 토큰 · userinfo 는 503 이고 토큰은 그대로 남는다. gate 의 호출은 연결 3초 · 읽기 5초를 기다린다(gate 가 종전에 쓰던 HTTP 클라이언트).
 
@@ -139,12 +146,12 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 - **토큰 값을 저장하지 않는다.** 코드·액세스 토큰·refresh 토큰·ID 토큰 모두 SHA-256 해시로만 찾는다. DB 나 백업이 새도 쓸 수 있는 토큰이 나오지 않는다. 프레임워크의 JDBC 구현은 값을 평문으로 둔다 — 그래서 쓰지 않는다.
 - **주체는 우리 필드로 둔다.** 프레임워크의 JDBC 구현은 `Authentication` 객체를 타입 정보가 든 JSON 으로 직렬화한다(허용 목록 관리가 필요한 다형 역직렬화). 우리는 로그인 결과의 필드(플랫폼 ID·`sub`·`sid`·서비스·인증 수준·인증 수단·`auth_time`)를 열로 두고 읽을 때 다시 만든다. 역할은 두지 않는다 — refresh·userinfo 때 hub 에 다시 묻는 값이다(§3.4).
 - 시제품으로 확인한 가정: **프레임워크는 "찾을 때 낸 그 토큰" 말고는 값을 요구하지 않는다.** 코드 교환·refresh 회전·introspect·revoke·logout·userinfo 가 해시만 남긴 저장소로 통과했다(§8).
-- 만료된 행은 스케줄러가 지운다(묶음으로, `SKIP LOCKED` — 여러 인스턴스가 같이 돌아도 서로의 줄을 건너뛴다. 삭제는 몇 번을 해도 같아서 ShedLock 은 쓰지 않았다). refresh 토큰이 회전된 뒤 **옛 값이 다시 오면** 그 인가 상태 전체를 폐기하고 감사에 남긴다(탈취 신호 — 프레임워크는 그냥 `invalid_grant` 만 낸다).
+- 만료된 행은 스케줄러가 지운다(묶음으로, `SKIP LOCKED` — 여러 인스턴스가 같이 돌아도 서로의 줄을 건너뛴다. 삭제는 몇 번을 해도 같아서 ShedLock 은 쓰지 않았다). refresh 토큰이 회전된 뒤 **옛 값이 다시 오면** 그 인가 상태 전체를 폐기하고 감사에 남긴다(탈취 신호 — 프레임워크는 그냥 `invalid_grant` 만 낸다). **구현(2e-1)**: 토큰 요청(refresh grant)에 온 것만 재사용으로 본다 — introspect · revoke 에 넣은 것은 아니다. 봐주는 시간은 없다: 같은 refresh 토큰을 두 번 보내는 RP(응답을 못 받아 다시 보내거나, 한 세션의 요청 둘이 같은 토큰으로 갱신)는 그 로그인을 잃고, 세션이 살아 있으면 화면 없이 다시 된다. 같은 세션의 다른 로그인은 그대로다. 감사로 보내는 것은 2e-4 이고 지금은 WARN 로그다.
 - **동시 사용은 행 버전으로 막는다**(구현하면서 더했다). 프레임워크는 읽고 → 고치고 → 저장하며 잠그지 않는다 — 같은 코드가 동시에 두 번 오면 둘 다 토큰을 만든다. 읽을 때의 버전을 저장할 때 대조해, 코드 하나에서 토큰 묶음은 하나 · refresh 토큰 하나에서 다음 토큰은 하나만 나오게 하고, 폐기(revoke·세션 종료)를 그 전에 읽어 간 요청이 덮어쓰지 못하게 한다. 진 쪽은 `invalid_grant` 다.
 
 표(`idem_gate`, Flyway V8 — 2c-3): `oidc_authorization`(id, version, registered_client_id, client_id, 주체: principal_name·user_id·service_code·sid·auth_level·provider_code·auth_time, 인가 요청에서 남기는 것: authorization_uri·redirect_uri·scope·nonce·PKCE — `state` 와 그 밖의 매개변수는 두지 않는다, 토큰 종류마다 hash·issued_at·expires_at·invalidated, 액세스 토큰과 ID 토큰의 claim(JSONB), expires_at) — 인덱스는 해시 넷(유일)과 `sid`·`expires_at`. `oidc_refresh_consumed`(회전으로 물러난 refresh 토큰의 해시 전부 — 초안의 "이전 해시 하나" 를 바꿨다: 직전 것만 두면 한쪽이 두 번 앞서간 뒤의 재사용을 알아채지 못한다).
 
-- **구현(2c-3)**: `gate.issuer.authorization` — `IdemAuthorizationService`(프레임워크의 `OAuth2AuthorizationService`). 줄에서 되살린 토큰에는 값 대신 자리표시를 넣고, claim 은 프레임워크가 타입으로 꺼내는 것(`iat`·`exp`·`nbf`·`auth_time`)만 되돌린다. 테스트는 프레임워크의 실제 처리기를 저장소 위에서 돌린다 — 같은 것을 메모리 대역과 실제 PostgreSQL 에. 세션(`sid`) 일괄 폐기와 물러난 토큰 조회는 만들어 두었고, 로그아웃·재사용 처리에 잇는 것은 2e 다.
+- **구현(2c-3)**: `gate.issuer.authorization` — `IdemAuthorizationService`(프레임워크의 `OAuth2AuthorizationService`). 줄에서 되살린 토큰에는 값 대신 자리표시를 넣고, claim 은 프레임워크가 타입으로 꺼내는 것(`iat`·`exp`·`nbf`·`auth_time`)만 되돌린다. 테스트는 프레임워크의 실제 처리기를 저장소 위에서 돌린다 — 같은 것을 메모리 대역과 실제 PostgreSQL 에. 세션(`sid`) 일괄 폐기와 물러난 토큰 조회는 만들어 두었고, 2e-1 에서 세션 종료 통지와 재사용 처리에 이었다.
 
 ### 6.2 `sub`: 서비스별 가명이 기본
 
@@ -274,7 +281,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 | 2b 기반 | gate 의 무인증 `POST /api/v1/auth/oidc` 제거 · gate 에 Spring Security + "나머지는 통과" 체인 + 기존 경로 가드 테스트 · 기본 사용자 제외 | 중 |
 | 2c 발급 엔진 | **2c-1** `KmsClient` 를 idem-common 으로(설정 키 `idem.kms.*`, 환경변수는 그대로 — 2b 에서 넘어왔다) · **2c-2** 서명 키 레지스트리와 `JwtEncoder` · **2c-3** 인가 상태 저장소 · **2c-4** 발급 체인(기본은 끔) · 프로파일 client · 키 레지스트리(KMS 봉인·JWKS·회전) · `JwtEncoder` · 저장소(PostgreSQL·해시, Flyway) · Discovery 계약 테스트 · 흐름 테스트(hub 대역) | 대 |
 | 2d 로그인 위임 | **2d-1** hub: client API 와 secret 보관·회전(관리 API. 콘솔은 2g) · **2d-2** hub: OIDC 로그인 요청·결과 API, 로그인 프런트의 결과 전달 전략, `sid` · **2d-3** gate: 내부 API 호출, `tx` 를 Redis 로, 실제 스택에서 끝-끝 | 대 |
-| 2e 로그아웃 | 세션 종료 세 경로, Back-Channel Logout 송신·재시도, refresh 재사용 탐지, gate 사건의 감사 전달, 레이트리밋 이전 | 중 |
+| 2e 로그아웃 | **2e-1** hub 의 세션 종료를 gate 에 알리기(인가 상태 폐기) · refresh 재사용 탐지 · **2e-2** Back-Channel Logout 송신·재시도 · **2e-3** RP 가 시작하는 로그아웃 · **2e-4** gate 사건의 감사 전달, 레이트리밋 이전 | 중 |
 | 2f 아이디·비밀번호 | 공통 모듈 추출, `LOCAL_PASSWORD` 인증 수단과 화면, 계정 관리 API·콘솔 화면 | 대 |
 | 2g 전환 | 설치본(compose·Helm)·스모크·k6·tenant-sample RP·프로브·캡처 스크립트를 새 issuer 로. 발급 체인 기본 켬 | 대 |
 | 2h Keycloak 제거 | gate `keycloak`(1,565줄)·`oidcfront` 의 프록시 쪽, hub `broker/keycloak`(1,436줄)·`OidcRpClientProvisioner`, 설치본의 Keycloak 서비스·`KC_*`·realm 파일 두 벌·서비스 계정 비밀, 스크립트, docs-lint 의 K·R 규칙, CI 단계, 문서 | 대(대부분 삭제) |
@@ -314,7 +321,10 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **재판정은 기억하지 않는다**(2d-3): refresh · userinfo 마다 hub 를 한 번 부른다. 세션이 끝난 것이 다음 요청에 바로 보이게 하려는 것이다(1.2 는 판정을 잠깐 기억했다). 그 값은 성능 측정(2g 의 k6)에서 다시 본다.
 - **Redis 가 내려갔을 때**(2d-3): 새 로그인은 시작도 마무리도 되지 않는다(`temporarily_unavailable` · 503). 이미 나간 토큰의 갱신과 userinfo 는 된다 — 인가 상태는 PostgreSQL 에 있다. hub 의 세션도 Redis 에 있다 — 같은 Redis 가 내려가면 hub 의 재판정이 오류(5xx)로 끝나고, gate 는 그것을 "닿지 않음" 으로 읽어 503 으로 답한다(`invalid_grant` 가 아니므로 RP 가 세션을 버리지 않는다). 이 마지막 것은 코드를 읽어 확인했고 실제로 내려 보지는 않았다.
 - **code 를 다시 내면 그 code 로 나간 토큰도 끝난다**(프레임워크의 동작 — 2d-3 의 리허설에서 봤다). RP 가 같은 code 를 두 번 내는 버그가 있으면 로그인이 풀린다. RFC 6749 §4.1.2 가 권하는 동작이라 그대로 둔다.
-- **로그아웃의 `id_token_hint`**(2e): 프레임워크는 저장된 마지막 ID 토큰과 글자가 같아야 받는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 것을 내는 RP 는 거절된다. 서명과 `sid` 로 받는 길을 둔다.
+- **refresh 토큰을 두 번 보내는 RP**(2e-1): 재사용 탐지에 봐주는 시간이 없다(§6.1). 흔한 RP 라이브러리는 한 세션의 요청 둘이 같은 refresh 토큰으로 동시에 갱신하는 것을 막지 않는다 — 그러면 한쪽이 `invalid_grant` 를 받고, 늦게 온 쪽이 재사용으로 읽히면 이긴 쪽의 토큰도 끝난다. 이용자에게는 화면 없는 재로그인 한 번이다. 연동 가이드에 "갱신은 세션마다 하나씩" 을 적는다(2g). 봐주는 시간을 둘지는 적합성 시험과 기관 연동에서 다시 본다.
+- **세션 종료 통지가 닿지 않는 경우**(2e-1): ① 세션을 끝낸 쪽의 DB 트랜잭션이 되돌려졌다(큐의 줄이 같이 사라진다 — 세션은 Redis 에서 이미 끝났다) ② 릴레이가 10번째에도 실패해 포기했다(감사에 남는다 — 다시 보내는 관리 기능은 없다) ③ 유휴 시간이 다해 Redis 가 세션을 지웠다(알리지 않기로 한 경우다). 셋 다 토큰은 다음 재판정에서 끝난다. ①② 에서는 RP 가 로그아웃 통지(2e-2)를 받지 못한다.
+- **일괄 무효화의 사유**(2e-1): `FeSessionService.invalidateByQimUserId` 의 사유는 부르는 쪽이 정한 글자다(사건 이름 · `MANDATORY_SECURITY`). 탈퇴 처리(`QimSpReceiverService`)는 그 자리에 상관관계 ID 를 넣는다(종전부터). 그 값이 통지의 까닭으로 간다. 까닭의 어휘를 정리할지는 감사 전달(2e-4)에서 함께 본다.
+- **로그아웃의 `id_token_hint`**(2e-3): 프레임워크는 저장된 마지막 ID 토큰과 글자가 같아야 받는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 것을 내는 RP 는 거절된다. 서명과 `sid` 로 받는 길을 둔다.
 - **Discovery 의 주소**(2g): `/.well-known/openid-configuration` 은 지금 Keycloak 프런트(`OidcFrontController`)가 답한다. 발급 엔진을 켜면 같은 주소를 새 엔진이 가져간다(2c-4 에서 확인했다 — Keycloak 프런트의 문서는 `/realms/{realm}/…` 에 남는다).
 
 **확인하지 못한 것**

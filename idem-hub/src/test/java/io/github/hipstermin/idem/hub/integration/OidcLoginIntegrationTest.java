@@ -190,6 +190,10 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
         assertThat(again.path("sid").asString()).isEqualTo(sid);
         assertThat(Instant.parse(again.path("authTime").asString())).isEqualTo(authTime);
 
+        // 이 세션의 sid 가 gate 로 나갔다는 표시가 생긴다(세션 값과 따로) — 세션이 끝나면 gate 에 알릴 세션이다(2e-1)
+        String feSessionId = feSessionService.findBySid(sid).orElseThrow().getFeSessionId();
+        assertThat(stringRedis.hasKey("idem:fe:oidc:" + feSessionId)).isTrue();
+
         assertThat(auditCount("OIDC_LOGIN_APPROVED", USER)).as("감사: 로그인 두 번").isEqualTo(2);
     }
 
