@@ -6,6 +6,31 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2c-2 — 발급 엔진의 서명 키: KMS 로 봉인한 키 레지스트리 · 회전 · JWT 인코더 (2026-12-05, 플랜 §6 #2)
+
+- **무엇**: gate 가 토큰을 서명할 키를 갖는다. **발급 엔드포인트는 아직 없다** — 이 PR 은 키와 서명기까지다. 전부 `idem.gate.issuer.enabled`(기본 false) 뒤에 있어, 켜지 않은 gate 는 종전과 같다(표 하나가 생길 뿐이다).
+- **키 레지스트리**(`idem_gate.signing_key`, Flyway V7): 개인키는 KMS 로 봉인한 값만 둔다(2c-1 의 `KmsClient`). 공개키는 X.509 DER. kid 는 공개키의 JWK thumbprint(RFC 7638)라 인스턴스마다 같다. 상태는 셋 — `PENDING`(예고: JWKS 에만) · `ACTIVE`(서명) · `RETIRED`(검증용으로 JWKS 에 남음).
+- **회전**: 서명 키를 90일 쓴 뒤 다음 키를 예고(24시간) → 전환 → 물린 키는 24시간 더 JWKS 에 → 삭제. 값은 `idem.gate.issuer.keys.{rotation,announce,retire,refresh}`. 첫 기동에서는 키가 없으므로 하나를 만든다.
+- **여러 인스턴스**: "ACTIVE 하나 · PENDING 하나" 는 부분 유일 인덱스가, 전환은 예고 키의 행 잠금이 지킨다. 동시에 뜬 인스턴스가 저마다 키를 만들어 넣지 못하고, 늦게 온 쪽이 방금 올라간 키를 물리지 못한다. **실제 PostgreSQL 에서 스레드 둘로 확인했다**(동시 전환 20회 · 동시 첫 기동 5회 — 메모리 대역으로는 볼 수 없는 것). 다른 인스턴스의 전환은 다음 주기(60초)에 보이고, 그 사이 종전 키로 한 서명도 JWKS 로 검증된다.
+- **JWT 인코더**(`IdemJwtEncoder`): JWT 를 직접 조립하고 서명만 `CryptoProvider` 에 맡긴다. 프레임워크의 기본 인코더(Nimbus)는 개인키를 JWK 로 받아 제 손으로 서명한다 — 여기서는 암호 연산이 지나는 곳이 `CryptoProvider` 하나다. 머리의 `alg` · `kid` 는 호출자가 바꿀 수 없다. 시각은 초 단위 숫자로 쓴다(프레임워크가 `auth_time` 을 `Date` 로 넣는 것 포함).
+- **JWKS**: 표에 있는 키의 공개키만 낸다. 요청마다 지금 목록에서 고르므로 회전이 재기동 없이 보인다.
+- **기동에서 실패한다**: 발급 엔진을 켰는데 KMS 가 없으면 무엇을 넣어야 하는지 말하고 뜨지 않는다. 서명 키는 기동할 때 풀어 본다 — 마스터 키가 틀리면 첫 토큰이 아니라 기동에서 드러난다.
+- **의존성**: `spring-boot-starter-security-oauth2-authorization-server`. 지금 쓰는 것은 `JwtEncoder` 계약과 Nimbus JOSE 의 JWK 뿐이고 엔드포인트는 켜지 않는다. **Spring Boot 의 자동 구성 둘은 뺐다**(`QSignApplication` 의 `exclude`). 두면 **발급 엔진을 끈 gate 에도** 기동할 때마다 임의 RSA 키의 `JWKSource` 와 `JwtDecoder`, issuer 가 빈 `AuthorizationServerSettings`(issuer 를 요청의 `Host` 머리에서 짐작한다)가 생긴다 — 엔드포인트는 열리지 않지만 "켜지 않은 gate 는 종전과 같다" 가 아니었다. 머지 전에 찾아 고쳤다. 발급 엔진의 구성은 전부 `gate.issuer` 의 구성 클래스에 두고, 가드 테스트가 그 빈들과 자동 구성 패키지의 빈 정의가 없음을 지킨다(제외를 빼면 실패하는 것을 확인했다).
+- **쓰지 않은 길**: starter 대신 라이브러리(`spring-security-oauth2-authorization-server`)만 넣는 것. 그 POM 이 `spring-core` 의 `commons-logging` 을 제외하고, 첫 단계 의존성이 되면 dependency-management 플러그인이 그 제외를 gate 전체에 적용한다. **테스트 163건은 전부 통과하고 bootJar 만 뜨지 않았다**(`NoClassDefFoundError: org/apache/commons/logging/LogFactory` — 테스트 클래스패스에는 다른 길로 들어온다). 실제 jar 를 띄워 보고 알았다. `build.gradle.kts` 에 적어 두었다.
+- **설정**: `IDEM_GATE_ISSUER_ENABLED` · `IDEM_GATE_KMS_ENABLED` · `IDEM_GATE_KMS_PROVIDER` · `IDEM_GATE_KMS_MASTER_KEY` · `IDEM_GATE_ISSUER_KEY_*`. **설치본(compose · Helm)에는 넣지 않았다** — 발급 엔진을 켜는 PR(2g)에서 넣는다.
+- **실제 기동**(샌드박스, prod 프로파일, PostgreSQL 16):
+
+  | 경우 | 결과 |
+  |---|---|
+  | 기본(끔) | V7 적용, 키 0줄, KMS 설정 없이 뜬다 |
+  | 켬 + KMS 없음 | 기동 거부 — 넣어야 할 환경변수를 말한다 |
+  | 켬 + 로컬 마스터 키 | 키 생성, 봉인값은 `local:v1:…` |
+  | 다시 기동 | 같은 kid, 새로 만들지 않는다 |
+  | 틀린 마스터 키 | 기동 실패(AES-GCM 태그 불일치) |
+
+- **검증**: gate 단위 152(138 + 인코더 4 + 레지스트리 8 + 가드 2) · gate 통합 11(3 + 표 6 + 스프링 연결 2). 로컬 전체 **2,016건 실패 0** — 단위 1,931 + 통합 85, 건너뜀 10(전체 실행 2,015건 뒤에 가드 1건을 더했고, 그 뒤로는 gate 만 다시 돌렸다). 자동 구성을 뺀 jar 로 실제 기동을 다시 봤다 — 끔(기동, 새 엔드포인트 없음) · 켬(같은 kid 로 기동).
+- **하지 않은 것**: PS256 · ES256(키마다 알고리즘 열은 두었다) · 수동 회전과 폐기(콘솔에서 — 뒤의 PR) · Vault · NHN 으로의 봉인은 실제 서버에 붙여 보지 않았다.
+
 ### 2.0 · PR-2.0-2c-1 — KMS 클라이언트를 idem-common 으로: gate 도 쓸 수 있게 (2026-12-05, 플랜 §6 #2)
 
 - **무엇**: hub 의 `hub.crypto.kms` — `KmsClient` 와 구현 다섯(로컬 마스터 키 · Vault · NHN · NoOp · 개발용 Local, 1,464줄) — 를 idem-common 의 `common.crypto.kms` 로 옮겼다. **동작은 그대로다.** gate 가 서명 키를 봉인할 때 같은 것을 쓴다(`docs/oidc-issuer-design.md` §6.4). gate 쪽 연결은 2c-2 다.

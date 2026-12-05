@@ -106,6 +106,18 @@ spring:
 
 # ── Q-Sign 도메인 설정 ─────────────────────────────────────────
 idem.gate:
+  # ── 자체 발급 엔진 (2.0 — ADR-016, docs/oidc-issuer-design.md) ─────────────────────────────
+  # 기본은 끔. 켜면 gate 가 서명 키를 만들어 KMS 로 봉인해 두고(아래 idem.kms) 주기적으로 회전한다.
+  # 발급 엔드포인트는 아직 없다(2c-4) — 지금은 키 레지스트리만 뜬다. 설치본은 새 issuer 로 넘어가는 PR(2g)에서 켠다.
+  issuer:
+    enabled: ${IDEM_GATE_ISSUER_ENABLED:false}
+    issuer: ${IDEM_PUBLIC_URL_GATE:http://localhost:8081}     # issuer 식별자 = gate 의 공개 주소(경로 없이)
+    keys:
+      rotation: ${IDEM_GATE_ISSUER_KEY_ROTATION:90d}          # 서명 키를 쓰는 기간
+      announce: ${IDEM_GATE_ISSUER_KEY_ANNOUNCE:24h}          # 다음 키를 JWKS 에 올려 두기만 하는 기간
+      retire: ${IDEM_GATE_ISSUER_KEY_RETIRE:24h}              # 물린 키를 JWKS 에 남겨 두는 기간(가장 긴 토큰 수명보다 길게)
+      refresh: ${IDEM_GATE_ISSUER_KEY_REFRESH:60s}            # 표를 다시 읽고 회전을 살피는 주기
+
   # §9.6 잠금·재시도 정책
   lock:
     max-attempts: 5
@@ -262,6 +274,20 @@ logging:
 #              idem.gate.auth.events 는 hub 가 자체 발행분을 프로세스 내 처리하므로 gate 의 아웃박스 PENDING 은 DB 에 남는다.
 # true : Kafka 경로. infra/docker 전체 스택·helm 은 true 로 준다.
 idem:
+  # ── KMS — 발급 엔진의 서명 키 봉인. idem.gate.issuer.enabled=true 일 때만 읽는다 ─────────────────
+  # 클라이언트는 idem-common 의 것이다(hub 와 같은 구현 — 설정 키도 같은 idem.kms.*). gate 는 제 환경변수에서 받는다.
+  #   설치본 기본: IDEM_GATE_KMS_ENABLED=true / IDEM_GATE_KMS_PROVIDER=local / IDEM_GATE_KMS_MASTER_KEY(base64 32바이트)
+  #   Vault: IDEM_GATE_KMS_PROVIDER=vault + VAULT_ADDR·VAULT_TOKEN … (키 이름은 IDEM_GATE_KMS_VAULT_KEY_NAME)
+  kms:
+    enabled: ${IDEM_GATE_KMS_ENABLED:false}
+    provider: ${IDEM_GATE_KMS_PROVIDER:local}
+    local:
+      master-key: ${IDEM_GATE_KMS_MASTER_KEY:}
+      accept-legacy-plaintext: false          # gate 에는 봉인 전의 평문 재료가 없다
+    vault:
+      address: ${VAULT_ADDR:http://vault:8200}
+      key-name: ${IDEM_GATE_KMS_VAULT_KEY_NAME:idem-gate-signing-key}
+
   messaging:
     kafka:
       enabled: ${IDEM_KAFKA_ENABLED:false}
