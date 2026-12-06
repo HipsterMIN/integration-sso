@@ -12,7 +12,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties(prefix = "idem.gate.issuer")
 public record IssuerProperties(@DefaultValue("false") boolean enabled, String issuer, @DefaultValue Keys keys,
-                               @DefaultValue Authorizations authorizations, @DefaultValue Hub hub) {
+                               @DefaultValue Authorizations authorizations, @DefaultValue Hub hub,
+                               @DefaultValue BackchannelLogout backchannelLogout) {
 
     /**
      * 서명 키의 회전.
@@ -41,5 +42,22 @@ public record IssuerProperties(@DefaultValue("false") boolean enabled, String is
      *                       secret 을 회전한 뒤 이 시간만큼은 옛 해시로 대조한다
      */
     public record Hub(@DefaultValue("5s") Duration clientCacheTtl) {
+    }
+
+    /**
+     * Back-Channel Logout 송신(2e-2). 주기({@code interval} 5초)와 정리 주기({@code cleanup-interval} 1시간)는 스케줄 표기에서 바로 읽는다.
+     *
+     * @param tokenTtl          로그아웃 토큰의 수명. 보낼 때마다 새로 만들므로 짧게 둔다
+     * @param connectTimeout    RP 에 연결하는 제한 시간
+     * @param readTimeout       RP 의 답을 기다리는 제한 시간
+     * @param giveUpAfter       줄이 생긴 지 이만큼 지나도록 못 보냈으면 포기한다
+     * @param retention         끝난 줄(보냈거나 포기한 줄)을 남겨 두는 시간 — 그동안 같은 세션 종료가 다시 와도 또 보내지 않는다
+     * @param allowPrivateHosts 내부 주소(루프백 · 사설망)로 풀리는 RP 에도 보낸다. 기관의 RP 가 내부망에 있는 설치본만 켠다
+     * @param batchSize         한 차례에 집는 줄의 상한
+     */
+    public record BackchannelLogout(@DefaultValue("2m") Duration tokenTtl, @DefaultValue("3s") Duration connectTimeout,
+                                    @DefaultValue("5s") Duration readTimeout, @DefaultValue("24h") Duration giveUpAfter,
+                                    @DefaultValue("7d") Duration retention, @DefaultValue("false") boolean allowPrivateHosts,
+                                    @DefaultValue("50") int batchSize) {
     }
 }

@@ -340,6 +340,27 @@ abstract class AuthorizationServiceContract {
     }
 
     @Test
+    @DisplayName("세션의 client — 그 세션으로 토큰을 받아 간 client 마다 하나, 거기에 내준 sub 와 함께(세션이 끝난 것을 알릴 곳이다). "
+            + "코드만 받은 client 는 없다. 토큰이 폐기된 뒤에도 남는다")
+    void sessionClientsAreThoseThatGotTokens() {
+        Issued first = issue(flow.clientA, login("kim", "svc-a", "sid-1"), "n");
+        issue(flow.clientA, login("kim", "svc-a", "sid-1"), "n");                            // 같은 client 의 둘째 로그인 — 하나로 센다
+        issue(flow.clientB, login("kim", "svc-b", "sid-1"), "n");
+        issue(flow.clientA, login("lee", "svc-a", "sid-2"), "n");                            // 다른 세션
+        flow.authorize(flow.clientB, login("kim", "svc-b", "sid-3"), "n", VERIFIER);         // 코드만 — RP 에는 아직 세션이 없다
+
+        assertThat(service.sessionClients("sid-1")).containsExactly(new SessionClient("svc-a", "pw-kim-svc-a"), new SessionClient("svc-b", "pw-kim-svc-b"));
+        assertThat(service.sessionClients("sid-2")).containsExactly(new SessionClient("svc-a", "pw-lee-svc-a"));
+        assertThat(service.sessionClients("sid-3")).isEmpty();
+        assertThat(service.sessionClients("no-such-sid")).isEmpty();
+
+        // 토큰이 끊겼어도(세션 종료 · 재사용 탐지) 알릴 곳은 그대로다 — RP 의 세션은 남아 있을 수 있다
+        service.revoke(first.authorizationId());
+        service.revokeSession("sid-1");
+        assertThat(service.sessionClients("sid-1")).hasSize(2);
+    }
+
+    @Test
     @DisplayName("인가 상태 하나의 폐기 — 물러난 refresh 토큰이 다시 왔을 때 부르는 쪽이 쓴다")
     void revokesOneAuthorization() {
         Issued t = issue(flow.clientA, login("kim", "svc-a", "sid-1"), "n");

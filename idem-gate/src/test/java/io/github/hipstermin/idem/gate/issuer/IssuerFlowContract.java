@@ -52,10 +52,15 @@ abstract class IssuerFlowContract {
     /** 이 구성의 내부 서명 비밀({@code idem.gate.hub.internal-sig-secret}) — hub 노릇을 하는 테스트가 통지에 서명한다. */
     abstract String sigSecret();
 
+    /** svc-a 가 세션 종료를 받는 경로(Back-Channel Logout) — 테스트마다 다르다. svc-b 는 받을 주소가 없다. */
+    String rpALogoutPath;
+
     @BeforeEach
     void registerClients() {
         hub().reset();
-        hub().clients.put("svc-a", new OidcClient("svc-a", true, List.of(secretHash(SECRET_A)), Set.of(RP_A), OidcClient.BASIC));
+        rpALogoutPath = "/rp-a/backchannel-logout/" + java.util.UUID.randomUUID();
+        hub().clients.put("svc-a", new OidcClient("svc-a", true, List.of(secretHash(SECRET_A)), Set.of(RP_A), OidcClient.BASIC,
+                IssuerFlowSupport.INBOX.url(rpALogoutPath)));
         hub().clients.put("svc-b", new OidcClient("svc-b", true, List.of(secretHash(SECRET_B)), Set.of(RP_B), OidcClient.POST));
     }
 
@@ -138,6 +143,8 @@ abstract class IssuerFlowContract {
         expected.put("subject_types_supported", List.of("pairwise", "public"));
         expected.put("scopes_supported", List.of("openid", "profile"));
         expected.put("claims_supported", List.of("sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "azp", "sid", "idem_service"));
+        expected.put("backchannel_logout_supported", true);
+        expected.put("backchannel_logout_session_supported", true);
         expected.put("request_parameter_supported", false);
         expected.put("request_uri_parameter_supported", false);
         expected.put("claims_parameter_supported", false);
@@ -543,6 +550,44 @@ abstract class IssuerFlowContract {
         assertThat(sessionEnd("{\"sid\":\"" + ended + "\",\"reason\":\"LOGOUT\\n지어낸 줄\"}", true).json()).isEqualTo(Map.of("revoked", 0));
         assertThat(sessionEnd("{\"sid\":\"" + ended + "\",\"reason\":{\"a\":1}}", true).json()).isEqualTo(Map.of("revoked", 0));
         assertThat(sessionEnd("{\"sid\":\"sid-nobody-0123456789abcdef\"}", true).json()).isEqualTo(Map.of("revoked", 0));
+    }
+
+    @Test
+    @DisplayName("세션이 끝나면 그 세션으로 토큰을 받아 간 RP 에 알린다(Back-Channel Logout) — 받을 주소가 있는 client 에만, 그 client 에 내준 sub 로, 한 번만. "
+            + "로그아웃 토큰은 ID 토큰과 같은 키로 서명돼 같은 JWKS 로 검증된다")
+    void sessionEndTellsTheRpsThatGotTokens() throws Exception {
+        String ended = "sid-bcl-0123456789abcdef";
+        Map<String, Object> a = tokensForA(ended);
+        tokensForA("sid-alive-0123456789abcdef");                            // 다른 세션 — 끝나지 않았다
+        // svc-b 도 같은 세션으로 토큰을 받았다 — 받을 주소가 없으므로 알릴 곳이 아니다
+        Resp toRpB = signIn(new Browser(base()), authorizeUrl("svc-b", RP_B, "st"), LoginOutcome.success(new UserLogin("user-kim", "pairwise-kim-svc-b",
+                "svc-b", "L2", "LOCAL_PASSWORD", Instant.now().minusSeconds(20), ended)));
+        assertThat(post(base(), "/oauth2/token", null, null, Map.of("grant_type", "authorization_code", "code", toRpB.query().get("code"),
+                "redirect_uri", RP_B, "code_verifier", VERIFIER, "client_id", "svc-b", "client_secret", SECRET_B)).status()).isEqualTo(200);
+        assertThat(IssuerFlowSupport.INBOX.at(rpALogoutPath)).isEmpty();
+
+        Resp told = sessionEnd("{\"sid\":\"" + ended + "\",\"reason\":\"LOGOUT\"}", true);
+        assertThat(told.status()).as(told.body()).isEqualTo(200);
+
+        List<String> received = IssuerFlowSupport.INBOX.await(rpALogoutPath, 1);
+        assertThat(received).hasSize(1);
+        String logoutToken = IssuerFlowSupport.logoutToken(received.get(0));
+        String idToken = (String) a.get("id_token");
+        assertThat(IssuerFlowSupport.verifiedByJwks(logoutToken, IssuerFlowSupport.get(base(), "/oauth2/jwks", null).json())).isTrue();
+        assertThat(jwtHeader(logoutToken)).containsEntry("typ", "logout+jwt").containsEntry("alg", "RS256")
+                .containsEntry("kid", jwtHeader(idToken).get("kid"));
+        Map<String, Object> claims = jwtClaims(logoutToken);
+        assertThat(claims.keySet()).containsExactlyInAnyOrder("iss", "sub", "aud", "iat", "exp", "jti", "sid", "events");
+        assertThat(claims).containsEntry("iss", ISSUER).containsEntry("aud", List.of("svc-a")).containsEntry("sid", ended)
+                .containsEntry("sub", jwtClaims(idToken).get("sub"))
+                .containsEntry("events", Map.of("http://schemas.openid.net/event/backchannel-logout", Map.of()));
+        assertThat(((Number) claims.get("exp")).longValue() - ((Number) claims.get("iat")).longValue()).isEqualTo(120);
+        assertThat((String) claims.get("jti")).isNotBlank();
+
+        // hub 는 세션 종료를 "적어도 한 번" 알린다 — 같은 것이 다시 와도 RP 는 한 번만 듣는다
+        assertThat(sessionEnd("{\"sid\":\"" + ended + "\"}", true).json()).isEqualTo(Map.of("revoked", 0));
+        Thread.sleep(500);
+        assertThat(IssuerFlowSupport.INBOX.at(rpALogoutPath)).hasSize(1);
     }
 
     /** hub 가 보내는 세션 종료 통지 — 내부 서명(HMAC(비밀, "{cid}:{초}"))을 달거나 달지 않고. */

@@ -163,6 +163,23 @@ class HubHttpGatewayTest {
     }
 
     @Test
+    @DisplayName("client — 세션 종료를 받을 주소(backchannelLogoutUri)를 옮긴다. 없거나 글자가 아니면 없는 것이다(그 client 에는 알리지 않는다)")
+    void backchannelLogoutUriIsReadFromHub() {
+        String base = "{\"clientId\":\"%s\",\"active\":true,\"clientAuthMethod\":\"client_secret_basic\",\"secretHashes\":[],\"redirectUris\":[]%s}";
+        hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-bcl")).willReturn(okJson(base.formatted("svc-bcl",
+                ",\"backchannelLogoutUri\":\"https://rp.agency.example/oidc/backchannel-logout\""))));
+        hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-null")).willReturn(okJson(base.formatted("svc-null", ",\"backchannelLogoutUri\":null"))));
+        hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-none")).willReturn(okJson(base.formatted("svc-none", ""))));
+        hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-odd")).willReturn(okJson(base.formatted("svc-odd", ",\"backchannelLogoutUri\":[\"https://x.example/\"]"))));
+
+        assertThat(gateway.findClient("svc-bcl")).get().extracting(OidcClient::backchannelLogoutUri)
+                .isEqualTo("https://rp.agency.example/oidc/backchannel-logout");
+        for (String id : List.of("svc-null", "svc-none", "svc-odd")) {
+            assertThat(gateway.findClient(id)).as(id).get().extracting(OidcClient::backchannelLogoutUri).isNull();
+        }
+    }
+
+    @Test
     @DisplayName("client_id 의 꼴이 서비스 코드가 아니면 hub 에 묻지 않는다 — 주소의 경로에 들어가는 값이다")
     void oddClientIdsNeverReachHub() {
         for (String id : new String[] {null, "", "a", "a".repeat(51), "svc/a", "../clients/svc-a", "svc a", "svc%2Fa", "svc?x=1", "svc#a", "svc.a", "가나다",

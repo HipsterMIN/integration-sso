@@ -6,19 +6,29 @@ import com.nimbusds.jose.proc.SecurityContext;
 import io.github.hipstermin.idem.gate.api.InternalSigVerifier;
 import io.github.hipstermin.idem.gate.config.GateSecurityConfig;
 import io.github.hipstermin.idem.gate.issuer.HubStub;
+import io.github.hipstermin.idem.gate.issuer.IssuerProperties;
 import io.github.hipstermin.idem.gate.issuer.IssuerSecurityConfiguration;
 import io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationTestBeans;
 import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
+import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
 import io.github.hipstermin.idem.gate.issuer.key.IdemJwtEncoder;
 import io.github.hipstermin.idem.gate.issuer.key.IssuerKeyTestSupport;
 import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
 import io.github.hipstermin.idem.gate.issuer.login.InMemoryLoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.OidcLoginCallbackController;
+import io.github.hipstermin.idem.gate.issuer.logout.BackchannelLogoutQueue;
+import io.github.hipstermin.idem.gate.issuer.logout.BackchannelLogoutSender;
+import io.github.hipstermin.idem.gate.issuer.logout.HttpLogoutTokenPoster;
+import io.github.hipstermin.idem.gate.issuer.logout.LogoutTokenFactory;
+import io.github.hipstermin.idem.gate.issuer.logout.MemoryBackchannelLogoutStore;
+import io.github.hipstermin.idem.gate.issuer.logout.OutboundTargetGuard;
+import io.github.hipstermin.idem.gate.issuer.session.IssuerSessionEnd;
 import io.github.hipstermin.idem.gate.issuer.session.IssuerSessionEndController;
 import jakarta.servlet.http.HttpSessionEvent;
 import jakarta.servlet.http.HttpSessionListener;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -26,6 +36,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.client.RestTemplate;
 
 /**
@@ -64,6 +75,25 @@ public class SlimIssuerGate {
     @Primary
     HubStub hubStub() {
         return new HubStub();
+    }
+
+    /** 배달 표는 메모리에 — 이 구성에는 DB 가 없다. 실제 표는 gate 전체를 띄우는 통합 테스트가 같은 흐름으로 본다. */
+    @Bean
+    MemoryBackchannelLogoutStore backchannelLogoutStore() {
+        return new MemoryBackchannelLogoutStore();
+    }
+
+    @Bean
+    IssuerSessionEnd issuerSessionEnd(IdemAuthorizationService authorizations, MemoryBackchannelLogoutStore store) {
+        return new IssuerSessionEnd(authorizations, new BackchannelLogoutQueue(store, Clock.systemUTC()), TransactionOperations.withoutTransaction());
+    }
+
+    /** RP 는 테스트가 루프백에 띄운 받는 곳이다 — 내부 주소를 허용한다(기본값은 막는다 — 스프링 연결 테스트가 본다). */
+    @Bean(destroyMethod = "stop")
+    BackchannelLogoutSender backchannelLogoutSender(MemoryBackchannelLogoutStore store, HubGateway hub, JwtEncoder encoder, IssuerProperties props) {
+        return new BackchannelLogoutSender(store, hub, new LogoutTokenFactory(encoder, props.issuer(), Duration.ofMinutes(2), Clock.systemUTC()),
+                new OutboundTargetGuard(true), new HttpLogoutTokenPoster(Duration.ofSeconds(2), Duration.ofSeconds(3)), Clock.systemUTC(),
+                Duration.ofHours(24), Duration.ofDays(7), 50);
     }
 
     /** 로그인 왕복은 메모리에 — 이 구성에는 Redis 가 없다. Redis 구현은 gate 전체를 띄우는 통합 테스트가 같은 흐름으로 본다. */

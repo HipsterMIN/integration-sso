@@ -1,7 +1,7 @@
 package io.github.hipstermin.idem.gate.issuer.session;
 
 import io.github.hipstermin.idem.gate.api.InternalSigVerifier;
-import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
+import io.github.hipstermin.idem.gate.issuer.logout.BackchannelLogoutSender;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -20,7 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>그 {@code sid} 로 나간 코드 · 액세스 토큰 · refresh 토큰을 전부 폐기한다. 몇 번을 불러도 같다(hub 는 실패하면 다시 부른다).
  * 폐기하지 않아도 토큰은 다음 재판정(refresh · userinfo)에서 끝난다 — 세션이 없기 때문이다. 여기서 폐기하는 것은 그 전에도,
- * hub 에 묻지 않는 introspect 에서도 끝나게 하려는 것이다. RP 에 로그아웃을 알리는 일(Back-Channel Logout)은 2e-2 에서 여기에 붙는다.
+ * hub 에 묻지 않는 introspect 에서도 끝나게 하려는 것이다. 같은 트랜잭션에서 그 세션으로 토큰을 받아 간 RP 에 알릴 줄을 만들고
+ * (Back-Channel Logout, 2e-2), 보내는 쪽을 깨운다 — 이 요청은 RP 를 기다리지 않는다.
  *
  * <p>Keycloak 세션을 끊는 종전 API({@code POST /api/v1/internal/session/logout})와는 다른 길이다 — 그쪽의 {@code sid} 는 Keycloak 의
  * 세션 id 다. 종전 API 는 Keycloak 과 함께 없어진다(2h).
@@ -38,11 +39,13 @@ public class IssuerSessionEndController {
     private static final Pattern REASON = Pattern.compile("^[A-Za-z0-9_.:-]{1,64}$");
 
     private final InternalSigVerifier internalSigVerifier;
-    private final IdemAuthorizationService authorizations;
+    private final IssuerSessionEnd sessionEnd;
+    private final BackchannelLogoutSender logoutSender;
 
-    public IssuerSessionEndController(InternalSigVerifier internalSigVerifier, IdemAuthorizationService authorizations) {
+    public IssuerSessionEndController(InternalSigVerifier internalSigVerifier, IssuerSessionEnd sessionEnd, BackchannelLogoutSender logoutSender) {
         this.internalSigVerifier = internalSigVerifier;
-        this.authorizations = authorizations;
+        this.sessionEnd = sessionEnd;
+        this.logoutSender = logoutSender;
     }
 
     @PostMapping(PATH)
@@ -58,10 +61,12 @@ public class IssuerSessionEndController {
         if (!(sid instanceof String s) || !SID.matcher(s).matches()) {
             return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
         }
-        int revoked = authorizations.revokeSession(s);
+        IssuerSessionEnd.Result ended = sessionEnd.end(s);
+        if (ended.queued() > 0) logoutSender.wake();
         // sid 는 찍지 않는다 — 토큰에 실려 나가는 값이다
-        log.info("[issuer-session] 세션 종료 — 인가 상태 {}건 폐기 (reason={}, cid={})", revoked, loggable(body.get("reason")), correlationId);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("revoked", revoked));
+        log.info("[issuer-session] 세션 종료 — 인가 상태 {}건 폐기, RP 에 알릴 것 {}건 (reason={}, cid={})", ended.revoked(), ended.queued(),
+                loggable(body.get("reason")), correlationId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("revoked", ended.revoked()));
     }
 
     /** 꼴이 맞는 까닭만 그대로, 나머지(없음 · 글자가 아님 · 줄바꿈이나 공백이 든 것 · 긴 것)는 "-" */

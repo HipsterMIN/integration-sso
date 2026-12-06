@@ -28,6 +28,12 @@ import io.github.hipstermin.idem.gate.issuer.login.LoginStoreUnavailableExceptio
 import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.RedisLoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
+import io.github.hipstermin.idem.gate.issuer.logout.BackchannelLogoutQueue;
+import io.github.hipstermin.idem.gate.issuer.logout.BackchannelLogoutSender;
+import io.github.hipstermin.idem.gate.issuer.logout.HttpLogoutTokenPoster;
+import io.github.hipstermin.idem.gate.issuer.logout.LogoutTokenPoster;
+import io.github.hipstermin.idem.gate.issuer.logout.OutboundTargetGuard;
+import io.github.hipstermin.idem.gate.issuer.session.IssuerSessionEnd;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.security.Signature;
@@ -114,6 +120,8 @@ class IssuerConfigurationIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired ApplicationContext context;
     @Autowired OAuth2AuthorizationService authorizations;
+    /** 실제 빈을 감싼다 — 세션 종료가 한 트랜잭션인지 볼 때 한 번 실패하게 만든다 */
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean BackchannelLogoutQueue logoutQueue;
 
     @Test
     @DisplayName("기동하면 서명 키 한 줄이 있고(로컬 마스터 키로 봉인), 속성의 기본값이 설계대로다")
@@ -126,6 +134,55 @@ class IssuerConfigurationIntegrationTest {
         assertThat(props.keys().announce()).isEqualTo(Duration.ofHours(24));
         assertThat(props.keys().retire()).isEqualTo(Duration.ofHours(24));
         assertThat(props.keys().refresh()).isEqualTo(Duration.ofSeconds(60));
+    }
+
+    @Test
+    @DisplayName("Back-Channel Logout 의 연결 — 배달 표(V9)가 있고, 속성의 기본값이 설계대로이고, 보낼 주소의 검사는 기본으로 내부 주소를 막는다. "
+            + "세션 종료는 폐기와 알릴 줄 만들기를 한 트랜잭션으로 한다")
+    void backchannelLogoutIsWiredWithSafeDefaults() {
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM idem_gate.backchannel_logout_delivery", Integer.class)).isZero();
+        IssuerProperties.BackchannelLogout config = props.backchannelLogout();
+        assertThat(config.tokenTtl()).isEqualTo(Duration.ofMinutes(2));
+        assertThat(config.connectTimeout()).isEqualTo(Duration.ofSeconds(3));
+        assertThat(config.readTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(config.giveUpAfter()).isEqualTo(Duration.ofHours(24));
+        assertThat(config.retention()).isEqualTo(Duration.ofDays(7));
+        assertThat(config.batchSize()).isEqualTo(50);
+        assertThat(config.allowPrivateHosts()).isFalse();
+        assertThat(context.getBean(OutboundTargetGuard.class).refusal(java.net.URI.create("http://127.0.0.1:9/logout"))).contains("내부 주소");
+        assertThat(context.getBean(LogoutTokenPoster.class)).isInstanceOf(HttpLogoutTokenPoster.class);
+        assertThat(context.getBeanNamesForType(BackchannelLogoutSender.class)).containsExactly("issuerBackchannelLogoutSender");
+
+        // 끝낼 것이 없는 세션 — 아무 일도 없다
+        IssuerSessionEnd sessionEnd = context.getBean(IssuerSessionEnd.class);
+        assertThat(sessionEnd.end("sid-nobody-0123456789abcdef")).isEqualTo(new IssuerSessionEnd.Result(0, 0));
+
+        // 한 트랜잭션: 알릴 줄을 만들지 못하면 폐기도 되돌려진다 — 토큰만 끊기고 RP 는 듣지 못하는 일이 없다(hub 가 다시 알린다)
+        String sid = "sid-atomic-0123456789abcdef";
+        UserLogin login = new UserLogin("user-2", "pairwise-sub-2", "svc-a", "L2", "LOCAL_PASSWORD", Instant.now(), sid);
+        RegisteredClient client = RegisteredClient.withId("svc-a").clientId("svc-a").clientSecret("unused")
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).redirectUri("https://rp.example.org/callback").build();
+        OAuth2Authorization pending = OAuth2Authorization.withRegisteredClient(client).principalName(login.subject())
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).authorizedScopes(Set.of("openid"))
+                .attribute(Principal.class.getName(), new IdemUserAuthentication(login))
+                .attribute(OAuth2AuthorizationRequest.class.getName(), OAuth2AuthorizationRequest.authorizationCode()
+                        .authorizationUri(props.issuer() + "/oauth2/authorize").clientId("svc-a").redirectUri("https://rp.example.org/callback")
+                        .scopes(Set.of("openid")).build())
+                .token(new OAuth2AuthorizationCode("code-of-the-atomic-test", Instant.now(), Instant.now().plusSeconds(60))).build();
+        authorizations.save(pending);
+        // 스프링이 조립한 세션 종료 그대로, 줄을 만드는 쪽만 한 번 실패하게 한다
+        org.mockito.Mockito.doThrow(new IllegalStateException("줄을 만들지 못했다(시험)")).when(logoutQueue)
+                .enqueue(org.mockito.ArgumentMatchers.eq(sid), org.mockito.ArgumentMatchers.anyList());
+
+        assertThatThrownBy(() -> sessionEnd.end(sid)).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("SELECT code_invalidated FROM idem_gate.oidc_authorization WHERE id = ?", Boolean.class, pending.getId()))
+                .as("폐기가 되돌려졌다").isFalse();
+
+        // 다시 알려 오면 끝난다 — 교환 전의 코드뿐이라 알릴 RP 는 없다
+        org.mockito.Mockito.reset(logoutQueue);
+        assertThat(sessionEnd.end(sid)).isEqualTo(new IssuerSessionEnd.Result(1, 0));
+        assertThat(jdbc.queryForObject("SELECT code_invalidated FROM idem_gate.oidc_authorization WHERE id = ?", Boolean.class, pending.getId())).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM idem_gate.backchannel_logout_delivery", Integer.class)).isZero();
     }
 
     @Test

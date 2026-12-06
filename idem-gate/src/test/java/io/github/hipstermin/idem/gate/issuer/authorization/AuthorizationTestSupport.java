@@ -163,6 +163,15 @@ final class AuthorizationTestSupport {
             return revoke(rows.values().stream().filter(r -> r.login().sid().equals(sid)).toList());
         }
 
+        @Override synchronized List<SessionClient> clientsOfSession(String sid) {
+            Map<String, String> subjectByClient = new java.util.TreeMap<>();
+            for (AuthorizationRow r : rows.values()) {
+                if (!r.login().sid().equals(sid) || r.idToken() == null) continue;      // 코드만 받은 줄은 RP 에 아직 세션이 없다
+                subjectByClient.merge(r.clientId(), r.login().subject(), (a, b) -> a.compareTo(b) <= 0 ? a : b);
+            }
+            return subjectByClient.entrySet().stream().map(e -> new SessionClient(e.getKey(), e.getValue())).toList();
+        }
+
         @Override synchronized int revokeById(String id, Instant now) {
             AuthorizationRow row = rows.get(id);
             return row == null ? 0 : revoke(List.of(row));

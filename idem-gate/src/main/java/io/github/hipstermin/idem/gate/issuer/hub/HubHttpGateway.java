@@ -103,7 +103,7 @@ public class HubHttpGateway implements HubGateway {
         }
         JsonNode active = body.path("active");
         return Optional.of(new OidcClient(clientId, active.isBoolean() && active.booleanValue(), texts(body.path("secretHashes")),
-                new LinkedHashSet<>(texts(body.path("redirectUris"))), text(body, "clientAuthMethod")));
+                new LinkedHashSet<>(texts(body.path("redirectUris"))), text(body, "clientAuthMethod"), text(body, "backchannelLogoutUri")));
     }
 
     // ── 로그인 ──────────────────────────────────────────────────────────────────

@@ -1,8 +1,12 @@
 package io.github.hipstermin.idem.gate.issuer;
 
+import com.sun.net.httpserver.HttpServer;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.json.JsonMappers;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigInteger;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -19,6 +23,9 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
 import tools.jackson.core.type.TypeReference;
 
 /** 발급 엔진 흐름 테스트의 도구 — 리다이렉트를 따라가지 않는 HTTP 클라이언트와, 쿠키를 든 "브라우저". 실제 HTTP 로 한 걸음씩 간다. */
@@ -148,6 +155,58 @@ final class IssuerFlowSupport {
 
     static String secretHash(String secret) {
         return CryptoProviders.current().sha256Hex(secret);
+    }
+
+    /**
+     * RP 노릇 — Back-Channel Logout 을 받는 곳(루프백의 실제 HTTP 서버). 받은 본문을 경로마다 적어 둔다.
+     * 테스트마다 다른 경로를 쓴다 — 앞선 테스트의 통지가 늦게 와도 섞이지 않는다.
+     */
+    static final class RpInbox {
+
+        private final HttpServer server;
+        private final Map<String, List<String>> received = new ConcurrentHashMap<>();
+
+        RpInbox() {
+            try {
+                server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            server.setExecutor(Executors.newCachedThreadPool(task -> {
+                Thread thread = new Thread(task, "rp-inbox");
+                thread.setDaemon(true);
+                return thread;
+            }));
+            server.createContext("/", exchange -> {
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                received.computeIfAbsent(exchange.getRequestURI().getPath(), k -> new CopyOnWriteArrayList<>()).add(body);
+                exchange.sendResponseHeaders(200, -1);
+                exchange.close();
+            });
+            server.start();
+        }
+
+        String url(String path) {
+            return "http://127.0.0.1:" + server.getAddress().getPort() + path;
+        }
+
+        /** 그 경로로 온 요청의 본문들(온 순서). */
+        List<String> at(String path) {
+            return received.getOrDefault(path, List.of());
+        }
+
+        /** 그 경로로 요청이 {@code count} 개 올 때까지 기다린다(5초까지). */
+        List<String> await(String path, int count) throws InterruptedException {
+            for (int i = 0; i < 100 && at(path).size() < count; i++) Thread.sleep(50);
+            return at(path);
+        }
+    }
+
+    static final RpInbox INBOX = new RpInbox();
+
+    /** {@code logout_token=…} 폼 본문에서 토큰을 꺼낸다. */
+    static String logoutToken(String formBody) {
+        return query("?" + formBody).get("logout_token");
     }
 
     static Map<String, Object> jwtHeader(String jwt) {

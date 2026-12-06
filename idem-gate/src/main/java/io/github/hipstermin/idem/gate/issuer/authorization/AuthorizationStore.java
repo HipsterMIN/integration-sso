@@ -148,6 +148,17 @@ public class AuthorizationStore {
         return jdbc.update(REVOKE + "WHERE sid = ? AND " + HAS_LIVE_CREDENTIAL, Timestamp.from(now), sid);
     }
 
+    /**
+     * 그 세션으로 토큰을 받아 간 client 와 거기에 내준 sub — 세션이 끝난 것을 알릴 곳이다(Back-Channel Logout, 2e-2).
+     * 코드만 받고 교환하지 않은 줄은 넣지 않는다(RP 에는 아직 그 세션이 없다). 폐기된 줄은 넣는다 — 토큰이 끊겼어도
+     * RP 의 세션은 남아 있을 수 있다.
+     */
+    List<SessionClient> clientsOfSession(String sid) {
+        return jdbc.query("SELECT client_id, MIN(principal_name) FROM idem_gate.oidc_authorization "
+                + "WHERE sid = ? AND id_token_hash IS NOT NULL GROUP BY client_id ORDER BY client_id",
+                (rs, n) -> new SessionClient(rs.getString(1), rs.getString(2)), sid);
+    }
+
     /** 인가 상태 하나를 폐기한다 — {@link #revokeBySid} 와 같은 일을 줄 하나에. */
     int revokeById(String id, Instant now) {
         return jdbc.update(REVOKE + "WHERE id = ? AND " + HAS_LIVE_CREDENTIAL, Timestamp.from(now), id);
