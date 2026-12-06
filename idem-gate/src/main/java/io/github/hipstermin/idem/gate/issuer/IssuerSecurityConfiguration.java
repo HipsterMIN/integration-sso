@@ -69,8 +69,9 @@ import tools.jackson.databind.ObjectMapper;
  *       ({@code client_credentials} · 기기 흐름 · token exchange 의 처리기를 뺀다 — 사람 없이 토큰이 나가는 길이 없다).</li>
  *   <li>OIDC 를 켜면 프레임워크는 인가 요청마다 HTTP 세션을 만들어({@code JSESSIONID}) 메모리 세션 목록에 올리고, 토큰의
  *       {@code sid} · {@code auth_time} 을 거기서 얻는다. 끈다 — gate 는 세션을 만들지 않고, 그 값은 hub 의 로그인 사실에서 온다.</li>
- *   <li>로그아웃({@code /connect/logout})과 RFC 8414 메타데이터 주소는 이 체인에 넣지 않는다(404). 로그아웃은 2e 에서 세션 종료와 함께 연다 —
- *       프레임워크의 기본 로그아웃은 아무것도 끝내지 않고 "로그아웃됐다" 고 돌려보낸다.</li>
+ *   <li>프레임워크의 로그아웃과 RFC 8414 메타데이터 주소는 이 체인에 넣지 않는다. {@code /connect/logout} 은 우리 것이 받는다
+ *       ({@code RpInitiatedLogoutController} — 2e-3). 프레임워크의 로그아웃은 gate 에 세션이 있다고 본다: 아무것도 끝내지 않고
+ *       "로그아웃됐다" 고 돌려보내며, ID 토큰을 저장된 마지막 것과 글자로 대조한다. 메타데이터 주소는 404 다.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -116,6 +117,7 @@ public class IssuerSecurityConfiguration {
         OAuth2AuthorizationServerConfigurer server = new OAuth2AuthorizationServerConfigurer();
         server.withObjectPostProcessor(new NoHttpSessionTracking());
         RequestMatcher endpoints = server.getEndpointsMatcher();
+        // 프레임워크의 것을 쓰지 않는 경로 — 이 체인이 잡지 않으면 "나머지는 통과" 체인으로 간다(로그아웃은 우리 컨트롤러가, 메타데이터는 404)
         RequestMatcher notOffered = new OrRequestMatcher(path.matcher("/connect/logout"), path.matcher("/.well-known/oauth-authorization-server"));
 
         http.securityMatcher(request -> endpoints.matches(request) && !notOffered.matches(request))

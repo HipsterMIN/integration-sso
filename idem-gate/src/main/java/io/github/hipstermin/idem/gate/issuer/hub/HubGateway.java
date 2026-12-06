@@ -36,4 +36,13 @@ public interface HubGateway {
      * @param touch 세션의 유휴 시간을 미루는가 — refresh 는 활동이고(미룬다), userinfo 는 아니다
      */
     AccessCheck checkAccess(String clientId, UserLogin login, boolean touch);
+
+    /**
+     * RP 가 시작한 로그아웃을 hub 에 등록한다. 세션을 끝내는 것은 hub 의 로그아웃 프런트다 — 그 브라우저의 세션을 보고,
+     * 필요하면 먼저 묻는다.
+     *
+     * @return 브라우저를 보낼 hub 로그아웃 프런트의 주소
+     * @throws LogoutRefusedException hub 가 요청을 받아들이지 않았다(돌아갈 곳이 프로파일과 맞지 않는다 등)
+     */
+    String startLogout(LogoutStart start);
 }

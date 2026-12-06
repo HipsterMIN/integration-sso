@@ -157,16 +157,18 @@ class GateExistingPathsGuardTest {
     }
 
     @Test
-    @DisplayName("발급 엔진을 켜지 않으면 발급 엔드포인트는 없다 — 인가 · 토큰 · JWKS · userinfo · introspect · revoke · 로그인 콜백 전부 404")
+    @DisplayName("발급 엔진을 켜지 않으면 발급 엔드포인트는 없다 — 인가 · 토큰 · JWKS · userinfo · introspect · revoke · 로그인 콜백 · 로그아웃 전부 404")
     void issuerEndpointsDoNotExistWhenOff() throws Exception {
         for (String request : List.of("GET /oauth2/authorize?response_type=code&client_id=x", "POST /oauth2/token", "GET /oauth2/jwks",
-                "GET /userinfo", "POST /oauth2/introspect", "POST /oauth2/revoke", "GET /oidc/login/callback?tx=x&code=y")) {
+                "GET /userinfo", "POST /oauth2/introspect", "POST /oauth2/revoke", "GET /oidc/login/callback?tx=x&code=y",
+                "GET /connect/logout", "POST /connect/logout")) {
             String[] parts = request.split(" ");
             assertThat(call(port, parts[0], parts[1], null).status()).as(request).isEqualTo(404);
         }
         assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.hub.HubGateway.class)).isEmpty();
         assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.login.LoginTxStore.class)).isEmpty();
         assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.login.OidcLoginCallbackController.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.logout.RpInitiatedLogoutController.class)).isEmpty();
     }
 
     @Test

@@ -31,6 +31,15 @@ class SecurityHeadersFilterTest {
     }
 
     @Test
+    @DisplayName("로그아웃 프런트(/api/v1/handoff/logout)도 form-action 'self' — 확인 화면이 같은 경로로 form POST 한다. 그 아래 · 비슷한 이름은 아니다")
+    void formActionForLogoutFront() throws Exception {
+        assertThat(csp("GET", "/api/v1/handoff/logout")).contains("default-src 'none'").contains("form-action 'self'").doesNotContain("form-action 'none'");
+        assertThat(csp("POST", "/api/v1/handoff/logout")).contains("form-action 'self'");
+        assertThat(csp("GET", "/api/v1/handoff/logouts")).contains("form-action 'none'");
+        assertThat(csp("GET", "/api/v1/handoff/logout/other")).contains("form-action 'none'");
+    }
+
+    @Test
     @DisplayName("allowFormActionOrigin — 동의 화면의 form-action 'self' 에 기관 콜백 출처를 더한다 (Chromium 은 form POST 뒤 302 대상에도 form-action 을 적용)")
     void allowFormActionOrigin() {
         String csp = "default-src 'none'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'";

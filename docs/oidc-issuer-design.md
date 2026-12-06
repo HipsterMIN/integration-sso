@@ -6,7 +6,7 @@
 
 ## 0. 요약
 
-- **gate 가 OIDC Provider 가 된다.** Spring Security 7.2 의 authorization server 를 gate 에 올린다. 프로토콜 처리(인가 코드·PKCE·토큰·JWKS·introspect·revoke·RP-Initiated Logout·Discovery)는 프레임워크가 하고, 우리는 연결부만 짠다.
+- **gate 가 OIDC Provider 가 된다.** Spring Security 7.2 의 authorization server 를 gate 에 올린다. 프로토콜 처리(인가 코드·PKCE·토큰·JWKS·introspect·revoke·Discovery)는 프레임워크가 하고, 우리는 연결부만 짠다. 로그아웃은 우리가 짠다(§3.5 — 프레임워크의 로그아웃은 gate 에 세션이 있다고 본다. 2e-3 에서 바로잡았다).
 - **로그인은 hub 로그인 프런트 하나다.** gate 는 브라우저 세션을 갖지 않는다. 인가 요청마다 hub 를 한 번 다녀오고, hub 가 정책을 지난 로그인 결과를 1회용 코드로 돌려준다 — **정책이 인가 코드 앞에 온다.**
 - **시제품으로 확인했다**(§8): 본체 930줄, 끝-끝 흐름 9개 통과, 실제 gate 를 띄워 기존 경로가 그대로임을 확인. 프레임워크에서 알게 된 것이 여섯이고 넷은 함정이다 — 그중 하나는 **등록되지 않은 redirect_uri 가 통과하는** 설정 실수였다.
 - **ADR-016 의 미결 여섯을 정했다**(§6): 저장소는 PostgreSQL 에 **토큰 값 없이 해시만**, `sub` 는 서비스별 가명(기본), 세션은 hub 의 것 하나, 서명 키는 KMS 로 봉인한 gate 의 키 레지스트리, 이용자용 아이디·비밀번호는 hub 의 인증 수단 하나, 외부 OIDC·소셜은 2.0 에서 하지 않는다.
@@ -91,7 +91,7 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 
 | 시작 | 경로 |
 |---|---|
-| RP (`GET {gate}/connect/logout?id_token_hint&post_logout_redirect_uri&state`) | gate 가 ①② 를 하고 hub 에 세션 종료를 알린다(FE 세션 무효화 — 지금 있는 `…/session/idp-logout`). 그 뒤 `post_logout_redirect_uri` 로 |
+| RP (`GET` · `POST` `{gate}/connect/logout?id_token_hint&client_id&post_logout_redirect_uri&state`) | gate 가 요청을 검증해 hub 에 등록하고 브라우저를 hub 의 로그아웃 프런트로 보낸다. hub 가 **그 브라우저의 세션**을 끝낸다(ID 토큰이 없거나 다른 세션의 것이면 먼저 묻는다). 그 뒤는 아랫줄과 같다 — hub 가 gate 에 알리고 gate 가 ①② 를 한다. 브라우저는 `post_logout_redirect_uri` 로 간다(2e-3) |
 | 이용자(포털의 로그아웃 — hub `SloServiceImpl`) | hub 가 gate 에 세션 종료를 알린다(`POST /api/v1/internal/oidc/session-end` — 2e-1). gate 는 ①② 를 한다(① 은 2e-1, ② 는 2e-2) |
 | 관리자·정책(계정 잠금·탈퇴) | hub 가 그 사용자의 세션마다 위와 같이 |
 
@@ -115,6 +115,24 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 - 보낼 주소는 보내기 직전에 이름을 풀어 본다(§7). 리다이렉트는 따라가지 않는다.
 - 포기는 지금 ERROR 로그다. 감사로 보내는 것은 2e-4.
 
+**RP 가 시작하는 로그아웃 — 구현(2e-3)**(OpenID Connect RP-Initiated Logout 1.0):
+
+- **gate 는 검증하고 넘긴다. 세션을 끝내는 것은 hub 다.** 세션도 그 쿠키도 hub 의 것이다 — gate 는 이 브라우저가 어느 세션인지 모른다. 초안은 gate 가 먼저 ①② 를 하고 hub 에 알리기로 했다. 그러면 hub 에 닿지 못했을 때 토큰은 끊기고 세션은 살아 있는, 반쯤 끝난 로그아웃이 남는다. 순서를 뒤집었다: hub 가 세션을 끝내고, 그 통지(2e-1)가 gate 로 돌아와 ①② 를 한다. hub 에 닿지 않으면 503 이고 아무것도 끝나지 않는다.
+- **끝나는 것은 그 브라우저의 세션뿐이다.** ID 토큰은 "이 세션을 끝내려는 것이 맞다" 는 표시다 — 묻는 화면을 건너뛰게 할 뿐이다. 쿠키 없이 ID 토큰만 들고 온 요청은 아무 세션도 끝내지 못한다(새어 나간 ID 토큰으로 남을 로그아웃시킬 수 없다). 초안이 쓰려던 `…/session/idp-logout` 은 `sid` 만으로 세션을 끝내는 API 다 — 쓰지 않았다.
+- **gate 의 검증** — 틀리면 gate 의 오류 화면(400)에서 끝나고 어디로도 보내지 않는다:
+  - `id_token_hint`: 우리 키의 서명과 `iss`. **만료된 것도 받는다**(RP 는 오래전에 받은 것을 낸다). ID 토큰이어야 한다 — 같은 키로 서명하는 액세스 토큰과 로그아웃 토큰은 받지 않는다(`azp` 가 있고 `events` 가 없어야 한다). 프레임워크는 "저장된 마지막 ID 토큰과 글자가 같은가" 로 본다 — refresh 로 ID 토큰이 바뀐 뒤 처음 것을 내는 RP 가 거절된다. 그래서 서명으로 본다.
+  - `client_id`: 등록된(켜진) client. ID 토큰과 같이 오면 그 `aud` 와 같아야 한다.
+  - `post_logout_redirect_uri`: 그 client 의 프로파일에 글자까지 같은 값. client 를 모르면(ID 토큰도 `client_id` 도 없다) 대조할 것이 없다 — 돌려보내지 않고 hub 의 "로그아웃되었습니다" 화면에서 끝난다. hub 는 등록을 받을 때 프로파일과 다시 대조한다(브라우저를 보낼 곳을 정하는 것은 프로파일을 가진 쪽이다).
+  - 같은 매개변수가 두 번 오거나 너무 길면 거절한다(`state` 512자). 오류 화면에는 요청의 값을 그리지 않는다.
+- **hub 의 로그아웃 프런트**(`{hub}/api/v1/handoff/logout?req=` — 주소에는 요청의 id 뿐이다. 요청은 Redis 에 10분, 한 번만 꺼낸다):
+  - 세션이 있고 요청의 `sid` 와 같다 → 묻지 않고 끝낸다.
+  - 세션이 있는데 `sid` 가 없거나 다르다 → "로그아웃하시겠습니까?" 화면(명세: 그럴 때는 반드시 묻는다). "로그아웃" 이면 끝내고 "취소" 면 그대로 둔다. **답은 그 화면을 본 세션의 브라우저에서 온 것만 받는다** — 화면을 그릴 때 요청에 그 세션(해시)을 적어 두고 답이 올 때 대조한다. 요청의 id 는 gate 의 `/connect/logout` 을 부르면 누구나 하나 얻으므로, id 를 아는 것만으로는 답할 수 없어야 한다.
+  - 세션이 없다 → 끝낼 것이 없다. 돌아갈 곳이 있으면 보낸다. **쿠키는 요청이 내민 것만 지운다**(끝난 세션의 쿠키다). 쿠키 없이 온 요청에는 지우는 헤더를 내지 않는다 — 다른 사이트가 낸 form 제출에는 브라우저가 세션 쿠키를 싣지 않는데, 그 답이 쿠키를 지우면 세션을 끝내지 못하는 요청으로 그 브라우저의 로그인을 풀 수 있게 된다(처음에는 늘 지웠다 — 리허설에 꾸민 답을 넣으면서 찾았다).
+  - 로그아웃은 포털의 로그아웃과 같은 일이다 — 세션 종료(→ gate 통지) · 기관 로그아웃 webhook · 감사 · 쿠키 삭제. 감사에 `SESSION/OIDC_RP_LOGOUT`(어느 서비스의 요청인가, 물었는가)이 하나 더 남는다.
+  - 끝나면 등록된 주소에 `state` 를 붙여 보낸다(주소는 다시 조립하지 않는다. `state` 의 빈칸은 `%20`, 더하기는 `%2B`). 확인 화면의 form 제출 뒤에는 302 가 아니라 중간 화면으로 넘긴다(§7 — 동의 화면과 같은 까닭).
+- 로그아웃을 청한 RP 도 Back-Channel Logout 을 받는다 — 그 세션으로 토큰을 받아 간 client 전부에 간다.
+- **코드를 토큰으로 바꿀 때도 hub 에 다시 묻는다.** 2e-2 에서 적은 틈을 닫는다: hub 가 로그인을 승인한 뒤 gate 가 인가 상태를 적기 전에 세션이 끝나면, 폐기는 아직 없는 줄을 지나친다. 그 코드를 교환할 때 다시 물으면 끝난 세션으로는 토큰이 나가지 않는다. 묻고 난 뒤에 끝난 세션은 폐기가 잡는다 — 줄이 이미 있으므로 저장이 버전에서 지거나, 저장된 토큰이 곧바로 폐기된다. "hub 가 로그인 결과를 내줄 때 세션을 다시 본다" 는 방법은 틈을 반만 닫는다(결과를 받은 뒤 브라우저가 gate 를 한 번 더 다녀와야 줄이 생긴다) — 쓰지 않았다.
+
 ## 4. gate ↔ hub 내부 API
 
 전부 지금의 내부 서명(`X-Internal-Sig` — HMAC-SHA256, ±60초)을 쓴다.
@@ -125,11 +143,12 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 | gate → hub | `POST /api/internal/v1/oidc/login-requests` **신규** | `{tx, clientId, prompt, maxAge, acrValues}` → `{loginUrl}`. hub 는 Handoff 의 로그인 요청과 같은 저장소(Redis 10분)에 넣는다. **2d-2 에서 했다** — 돌아갈 gate 콜백은 요청에 싣지 않고 hub 의 설정(`idem.hub.oidc.issuer`)에서 읽는다 |
 | 브라우저 | hub 로그인 프런트 → `{gate}/oidc/login/callback?tx&code` | 결과도 오류도 주소에 싣지 않는다 — 거절한 로그인도 코드를 주고, gate 가 그 코드를 바꿔 오류를 받는다(2c-4 에서 좁혔다) |
 | gate → hub | `POST /api/internal/v1/oidc/login-results` **신규** | `{tx, code}` → 로그인 결과(한 번만): 플랫폼 ID·`sub`·서비스·인증 수준·인증 수단·`auth_time`·`sid`. **2d-2 에서 했다** — 역할·상태는 여기에 싣지 않는다(토큰에 들어가지 않는다. userinfo 때 재판정이 준다). 모르는 코드 · 쓴 코드 · 다른 `tx` 의 코드는 404 |
-| gate → hub | `POST /api/internal/v1/oidc/access` **신규**(2d-2) | refresh·userinfo 의 재판정 — `{clientId, userId, sid, touch}` → `{allowed, denyCode, temporary, claims}`. 기존 `…/oidc-rp/access`(Keycloak 의 `sub` 로 묻는다)는 Keycloak 길이 쓰므로 고치지 않고 새로 뒀다 — Keycloak 과 함께 지운다(2h). `touch` 는 세션의 유휴 시간을 미루는가(refresh 는 미루고 userinfo 는 아니다), `temporary` 는 다시 해 보면 될 수 있는 거부인가(의존 장애 — gate 는 이것을 `invalid_grant` 로 답하지 않는다) |
-| gate → hub | `POST /api/internal/v1/session/idp-logout` 기존 | RP 가 시작한 로그아웃을 hub 에 알린다 |
+| gate → hub | `POST /api/internal/v1/oidc/access` **신규**(2d-2) | 코드 교환(2e-3 부터) · refresh · userinfo 의 재판정 — `{clientId, userId, sid, touch}` → `{allowed, denyCode, temporary, claims}`. 기존 `…/oidc-rp/access`(Keycloak 의 `sub` 로 묻는다)는 Keycloak 길이 쓰므로 고치지 않고 새로 뒀다 — Keycloak 과 함께 지운다(2h). `touch` 는 세션의 유휴 시간을 미루는가(refresh 는 미루고 userinfo 는 아니다), `temporary` 는 다시 해 보면 될 수 있는 거부인가(의존 장애 — gate 는 이것을 `invalid_grant` 로 답하지 않는다) |
+| gate → hub | `POST /api/internal/v1/oidc/logout-requests` **신규**(2e-3) | RP 가 시작한 로그아웃의 등록 — `{clientId?, sid?, postLogoutRedirectUri?, state?}` → `{logoutUrl}`. hub 는 돌아갈 곳을 프로파일과 다시 대조한다(다르면 400). 초안은 기존 `…/session/idp-logout`(`sid` 로 세션을 끝낸다)을 쓰기로 했다 — 쓰지 않았다(§3.5). 그 API 는 Keycloak 길이 쓰므로 그대로 두고 Keycloak 과 함께 지운다(2h) |
+| 브라우저 | gate `/connect/logout` → `{hub}/api/v1/handoff/logout?req` → `post_logout_redirect_uri` | 주소에는 요청의 id 뿐이다. 서비스 · 세션 · 돌아갈 곳은 등록된 요청에 있다 |
 | hub → gate | `POST /api/v1/internal/oidc/session-end` **신규**(2e-1) | 세션 종료 — `{sid, reason}` → `{revoked}`. gate 는 §3.5 의 ①② 를 한다. 서명이 틀리면 401, `sid` 의 꼴이 다르면 400. 몇 번을 불러도 같다. 종전의 `…/internal/session/logout`(Keycloak 세션을 끊는다)은 Keycloak 길이 쓰므로 그대로 두고 Keycloak 과 함께 지운다(2h) |
 
-**gate 가 hub 의 답을 읽는 규칙**(2d-3): hub 가 말한 것만 그렇게 읽는다 — client 없음은 404, 모르는 코드는 404, 재판정의 거부는 `allowed=false` 이고 `temporary` 가 아닌 것. 그 밖의 전부(연결 실패 · 시간 초과 · 서명 거절 · 다른 4xx · 5xx · 읽을 수 없는 답 · 빠진 항목 · 물은 것과 다른 client)는 "hub 에 닿지 않음" 이다. 닿지 않으면 코드도 토큰도 내주지 않는다: 인가 요청은 `temporarily_unavailable` 로 RP 에(client 를 확인할 수 없을 때는 503 — 돌려보낼 곳을 믿을 수 없다), 토큰 · userinfo 는 503 이고 토큰은 그대로 남는다. gate 의 호출은 연결 3초 · 읽기 5초를 기다린다(gate 가 종전에 쓰던 HTTP 클라이언트).
+**gate 가 hub 의 답을 읽는 규칙**(2d-3): hub 가 말한 것만 그렇게 읽는다 — client 없음은 404, 모르는 코드는 404, 재판정의 거부는 `allowed=false` 이고 `temporary` 가 아닌 것, 로그아웃 요청의 거절은 400(2e-3 — 400 을 거절로 읽는 것은 이 API 뿐이다). 그 밖의 전부(연결 실패 · 시간 초과 · 서명 거절 · 다른 4xx · 5xx · 읽을 수 없는 답 · 빠진 항목 · 물은 것과 다른 client)는 "hub 에 닿지 않음" 이다. 닿지 않으면 코드도 토큰도 내주지 않는다: 인가 요청은 `temporarily_unavailable` 로 RP 에(client 를 확인할 수 없을 때는 503 — 돌려보낼 곳을 믿을 수 없다), 토큰 · userinfo 는 503 이고 토큰은 그대로 남는다. gate 의 호출은 연결 3초 · 읽기 5초를 기다린다(gate 가 종전에 쓰던 HTTP 클라이언트).
 
 **hub 로그인 프런트의 변화**: `HandoffLoginController` 는 "로그인 → 동의 → 정책 → 결과 전달" 가운데 마지막만 Handoff 전용이다(티켓을 만들어 기관 콜백으로). 결과 전달을 전략 둘로 나눈다 — Handoff(티켓, 기관의 `callbackWhitelist`), OIDC(1회용 결과 코드, gate 의 콜백 고정 주소). 지금은 OIDC_RP 프로파일이 이 프런트에 들어오면 오류 화면이다(`usesHandoff()` 가 거짓) — OIDC 진입은 gate 가 등록한 요청으로만 열린다.
 
@@ -138,13 +157,13 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 | 항목 | Spring Security 7.2 | 우리 코드 |
 |---|---|---|
 | 인가 엔드포인트 | 요청 검증, 코드 발급 | 로그인 위임(진입점·콜백·`tx`), `prompt=none` 우회, 오류 전달 |
-| 토큰 엔드포인트 | client 인증, 코드·refresh 교환, 회전 | claim(`sid`·`acr`·`amr`·`idem_service`), refresh 재판정 |
+| 토큰 엔드포인트 | client 인증, 코드·refresh 교환, 회전 | claim(`sid`·`acr`·`amr`·`idem_service`), 코드 교환 · refresh 재판정 |
 | JWT | claim 조립, `auth_time` | **서명**(`JwtEncoder` 구현 — `CryptoProvider` 에 맡긴다), 키 레지스트리 |
 | JWKS | 엔드포인트 | 공개키만 내는 `JWKSource` |
 | client | `RegisteredClientRepository` 인터페이스 | 프로파일에서 읽는 구현. 고정 규칙(코드 + PKCE S256 만, 동의 화면 없음)은 기관이 못 바꾼다 |
 | 인가 상태 | `OAuth2AuthorizationService` 인터페이스 | PostgreSQL 구현(§6.1). 프레임워크의 JDBC 구현은 쓰지 않는다 |
 | userinfo | 엔드포인트, 액세스 토큰 검증 | 응답 내용(`idem_*`), 재판정 |
-| RP-Initiated Logout | `id_token_hint`·`post_logout_redirect_uri` 검증 | 세션 종료(§3.5) |
+| RP-Initiated Logout | 쓰지 않는다 — gate 에 세션이 있다고 보고, ID 토큰을 저장된 것과 글자로 대조한다 | 전부: 검증 · hub 로 넘기기(§3.5) |
 | Back-Channel Logout 송신 | **없다** | 전부 |
 | Discovery | 문서 생성 | 지원하는 것만 남기기(§6.8) |
 | introspect·revoke | 전부 | — |
@@ -213,7 +232,7 @@ Keycloak 의 중계 로그인과 소셜 자리표시자는 Keycloak 과 함께 �
 
 ### 6.8 Discovery 와 약속
 
-issuer 는 gate 의 공개 주소 그대로다(`/realms/idem` 이 없어진다). 엔드포인트는 프레임워크의 기본 경로다. **2c-4 는 로그아웃 없이 열었다** — `/connect/logout` 과 아래 표의 로그아웃 항목은 2e 에서 세션 종료와 함께 더한다(프레임워크의 기본 로그아웃은 아무것도 끝내지 않는다). RFC 8414 의 메타데이터 주소(`/.well-known/oauth-authorization-server`)는 내지 않는다. 문서 전체는 흐름 테스트가 고정한다.
+issuer 는 gate 의 공개 주소 그대로다(`/realms/idem` 이 없어진다). 엔드포인트는 프레임워크의 기본 경로다. **2c-4 는 로그아웃 없이 열었다** — `/connect/logout` 과 아래 표의 로그아웃 항목은 2e 에서 세션 종료와 함께 더한다(프레임워크의 기본 로그아웃은 아무것도 끝내지 않는다). 2e-2 가 Back-Channel Logout 을, 2e-3 이 `/connect/logout`(`end_session_endpoint`)을 열었다 — 표의 로그아웃 항목이 다 찼다. RFC 8414 의 메타데이터 주소(`/.well-known/oauth-authorization-server`)는 내지 않는다. 문서 전체는 흐름 테스트가 고정한다.
 
 | 항목 | 값 |
 |---|---|
@@ -242,6 +261,7 @@ issuer 는 gate 의 공개 주소 그대로다(`/realms/idem` 이 없어진다).
 - **레이트리밋**: 지금의 `/realms/*` IP 제한을 새 경로로 옮긴다. 토큰 엔드포인트의 client 인증 실패는 client 별로도 센다.
 - **감사**: 로그인·동의·정책은 hub 에서 일어나므로 지금의 감사에 그대로 남는다. gate 의 사건(코드·토큰 발급, refresh 거부, 폐기, 로그아웃, Back-Channel 배달 실패, refresh 재사용)은 hub 의 감사로 보낸다 — 감사 기록은 한 곳이다.
 - **gate 가 밖으로 보내는 요청의 주소를 본다**(2e-2): Back-Channel Logout 의 받을 주소는 테넌트 관리자가 적는다. hub 는 저장할 때 글자를 보고(1.0.1), gate 는 보내기 직전에 이름을 풀어 나온 주소를 본다 — 링크로컬(클라우드 메타데이터) · 멀티캐스트 · 와일드카드는 언제나, 루프백 · 사설망은 기본으로 거절한다. 내부망의 RP 를 쓰는 설치본만 `idem.gate.issuer.backchannel-logout.allow-private-hosts` 로 연다. 리다이렉트를 따라가지 않고, 응답의 본문을 읽지 않는다. 이름 풀이와 연결 사이의 틈(DNS rebinding)은 JVM 의 이름 캐시에 기댄다 — 방금 푼 주소로 연결한다.
+- **로그아웃 요청을 꾸며 넣지 못한다**(2e-3): 세션을 끝낼 수 있는 것은 그 세션의 쿠키를 가진 브라우저다. ID 토큰은 묻는 화면을 건너뛰게 할 뿐이고, ID 토큰 없는 요청(남이 걸어 둔 링크일 수 있다)은 hub 가 먼저 묻는다. 확인의 답은 그 확인 화면을 본 세션의 브라우저에서 온 것만 받는다(요청에 세션의 해시를 적어 두고 대조한다 — 요청의 id 는 무작위 128비트 · 10분 · 한 번이지만 gate 를 부르면 누구나 하나 얻으므로 그것만으로는 답할 수 없다). 세션 쿠키도 `SameSite=Lax` 라 다른 사이트의 form 제출에 실리지 않는다 — 둘 가운데 하나에만 기대지 않는다. 화면은 다른 사이트의 틀 안에 뜨지 않는다(`frame-ancestors 'none'`). 돌아갈 곳은 프로파일에 등록된 주소뿐이고 gate 와 hub 가 각각 대조한다 — 로그아웃을 거쳐 아무 데로나 보내는 길이 없다.
 - **동의 화면 뒤는 중간 화면으로 넘긴다**(2d-2): Chromium 은 form 제출 뒤의 리다이렉트 사슬 전체에 그 화면의 CSP `form-action` 을 적용한다. 표준 OIDC 에서 그 사슬은 hub → gate → 기관 RP → (RP 가 보내는 곳)이라 출처를 다 알 수 없다. 동의의 form 제출에는 200 화면으로 답하고 그 화면이 새 탐색(`meta refresh` + 링크, 스크립트 없음)으로 넘긴다. 동의 화면의 `form-action` 은 `'self'` 로 남는다. 실제 Chromium 으로 확인했다 — gate 출처를 `form-action` 에 더하는 것으로는 풀리지 않는다(gate → RP 에서 막힌다).
 - **gate 콜백의 주소는 hub 의 설정에서 온다**(2d-2): 로그인 요청의 본문으로 받지 않는다. 내부 서명이 본문을 묶지 않으므로(§11), 요청을 꾸며 넣을 수 있는 쪽이 있더라도 로그인 결과는 진짜 gate 로만 간다.
 - **지금 있는 구멍 하나를 먼저 막는다**: gate 의 `POST /api/v1/auth/oidc` 는 내부 서명도 ID 토큰 서명 검증도 없이 "인증 성공" 기록(`auth_result`)을 만든다. 부르는 곳이 없는 경로다. 첫 구현 PR 에서 지운다(§9).
@@ -333,13 +353,19 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **재판정은 기억하지 않는다**(2d-3): refresh · userinfo 마다 hub 를 한 번 부른다. 세션이 끝난 것이 다음 요청에 바로 보이게 하려는 것이다(1.2 는 판정을 잠깐 기억했다). 그 값은 성능 측정(2g 의 k6)에서 다시 본다.
 - **Redis 가 내려갔을 때**(2d-3): 새 로그인은 시작도 마무리도 되지 않는다(`temporarily_unavailable` · 503). 이미 나간 토큰의 갱신과 userinfo 는 된다 — 인가 상태는 PostgreSQL 에 있다. hub 의 세션도 Redis 에 있다 — 같은 Redis 가 내려가면 hub 의 재판정이 오류(5xx)로 끝나고, gate 는 그것을 "닿지 않음" 으로 읽어 503 으로 답한다(`invalid_grant` 가 아니므로 RP 가 세션을 버리지 않는다). 이 마지막 것은 코드를 읽어 확인했고 실제로 내려 보지는 않았다.
 - **code 를 다시 내면 그 code 로 나간 토큰도 끝난다**(프레임워크의 동작 — 2d-3 의 리허설에서 봤다). RP 가 같은 code 를 두 번 내는 버그가 있으면 로그인이 풀린다. RFC 6749 §4.1.2 가 권하는 동작이라 그대로 둔다.
-- **로그인 승인과 세션 종료가 겹치는 틈**(2e-2 에서 알게 된 것 — 2e-3): hub 가 로그인을 승인한 뒤 gate 가 그 결과를 받아 코드를 내기 전에 세션이 끝나면, gate 의 폐기는 아직 없는 줄을 지나친다. 그 코드로 나간 토큰은 폐기되지 않고 RP 도 로그아웃 통지를 받지 못한다. 다음 재판정에서 끝나므로 길어야 액세스 토큰의 수명(5분)이다. hub 가 로그인 결과(`…/oidc/login-results`)를 내줄 때 그 세션이 살아 있는지 다시 보면 닫힌다.
+- **로그인 승인과 세션 종료가 겹치는 틈**(2e-2 에서 알게 된 것 — **2e-3 에서 닫았다**): hub 가 로그인을 승인한 뒤 gate 가 그 결과를 받아 코드를 내기 전에 세션이 끝나면, gate 의 폐기는 아직 없는 줄을 지나친다. 코드를 토큰으로 바꿀 때 hub 에 다시 묻게 했다 — 끝난 세션으로는 토큰이 나가지 않는다(§3.5). 교환되지 않은 코드의 줄은 코드의 수명(60초)이 지나면 정리가 지운다.
 - **내부망 설치본의 Back-Channel Logout**(2e-2 — 2g): gate 의 `allow-private-hosts` 를 켜도 hub 는 받을 주소의 IP 글자(`10.x` · `192.168.x`)를 저장에서 거절한다(1.0.1 — 끄는 설정은 SCIM 에만 있다). 이름으로 적으면 된다. hub 에도 같은 설정을 둘지, 설치 입력값에 어떻게 실을지를 설치본을 넘길 때 정한다.
 - **포기한 Back-Channel 배달**(2e-2): 24시간 뒤 `FAILED` 로 남고 ERROR 로그가 난다. 다시 보내는 관리 기능은 없다 — 감사 전달(2e-4)과 콘솔에서 함께 본다.
 - **refresh 토큰을 두 번 보내는 RP**(2e-1): 재사용 탐지에 봐주는 시간이 없다(§6.1). 흔한 RP 라이브러리는 한 세션의 요청 둘이 같은 refresh 토큰으로 동시에 갱신하는 것을 막지 않는다 — 그러면 한쪽이 `invalid_grant` 를 받고, 늦게 온 쪽이 재사용으로 읽히면 이긴 쪽의 토큰도 끝난다. 이용자에게는 화면 없는 재로그인 한 번이다. 연동 가이드에 "갱신은 세션마다 하나씩" 을 적는다(2g). 봐주는 시간을 둘지는 적합성 시험과 기관 연동에서 다시 본다.
 - **세션 종료 통지가 닿지 않는 경우**(2e-1): ① 세션을 끝낸 쪽의 DB 트랜잭션이 되돌려졌다(큐의 줄이 같이 사라진다 — 세션은 Redis 에서 이미 끝났다) ② 릴레이가 10번째에도 실패해 포기했다(감사에 남는다 — 다시 보내는 관리 기능은 없다) ③ 유휴 시간이 다해 Redis 가 세션을 지웠다(알리지 않기로 한 경우다). 셋 다 토큰은 다음 재판정에서 끝난다. ①② 에서는 RP 가 로그아웃 통지(2e-2)를 받지 못한다.
 - **일괄 무효화의 사유**(2e-1): `FeSessionService.invalidateByQimUserId` 의 사유는 부르는 쪽이 정한 글자다(사건 이름 · `MANDATORY_SECURITY`). 탈퇴 처리(`QimSpReceiverService`)는 그 자리에 상관관계 ID 를 넣는다(종전부터). 그 값이 통지의 까닭으로 간다. 까닭의 어휘를 정리할지는 감사 전달(2e-4)에서 함께 본다.
-- **로그아웃의 `id_token_hint`**(2e-3): 프레임워크는 저장된 마지막 ID 토큰과 글자가 같아야 받는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 것을 내는 RP 는 거절된다. 서명과 `sid` 로 받는 길을 둔다.
+- **로그아웃의 `id_token_hint`**(2e-3 에서 했다): 프레임워크는 저장된 마지막 ID 토큰과 글자가 같아야 받는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 것을 내는 RP 는 거절된다. 프레임워크의 로그아웃을 쓰지 않고 서명으로 본다(§3.5).
+- **쿠키 없는 브라우저에서 온 로그아웃**(2e-3): hub 의 쿠키가 없는 브라우저에서 RP 가 로그아웃을 보내면 hub 의 세션은 끝나지 않는다 — 유휴 시간이 다할 때까지 남고, 그 세션의 다른 RP 는 갱신을 계속한다. 흔치 않다(RP 의 세션과 hub 의 쿠키는 같은 브라우저에 있다). ID 토큰만으로 세션을 끝내게 하면 닫히지만, 새어 나간 ID 토큰으로 남을 로그아웃시킬 수 있게 된다 — 하지 않았다. RP 가 제 로그인만이라도 끝내려면 refresh 토큰을 폐기하면 된다(`/oauth2/revoke`).
+- **`id_token_hint` 와 서명 키의 수명**(2e-3): 물린 키는 24시간 뒤 지운다(`idem.gate.issuer.keys.retire`). 그 뒤에는 그 키로 서명한 ID 토큰을 확인할 수 없어 로그아웃이 오류 화면에서 끝난다. 세션의 절대 수명(기본 8시간)이 이보다 짧으므로 기본값에서는 닿지 않는다. 절대 수명을 24시간보다 길게 잡는 설치본은 `retire` 도 그만큼 늘린다 — 설치 입력값을 넘길 때(2g) 적는다.
+- **ID 토큰도 `client_id` 도 없이 온 `post_logout_redirect_uri`**(2e-3): 대조할 서비스를 몰라 돌려보내지 않는다. 적합성 시험이 이 경우에 무엇을 기대하는지는 리허설(2i)에서 본다.
+- **코드 교환마다 hub 를 한 번 더 부른다**(2e-3): 로그인 한 번에 정책 판정이 두 번이다(승인 · 코드 교환). 성능 측정(2g 의 k6)에서 다시 본다 — 무거우면 코드 교환 때는 세션만 보는 가벼운 물음으로 바꿀 수 있다.
+- **"취소" 한 뒤**(2e-3): hub 의 "로그아웃하지 않았습니다" 화면에서 끝난다. RP 로 돌려보내지 않는다(RP 는 로그아웃이 된 줄 안다). RP 는 대개 제 세션을 이미 지웠다 — 이용자가 서비스로 돌아가면 화면 없이 다시 로그인된다.
+- **동의 화면의 답은 세션에 묶여 있지 않다**(2e-3 에서 알게 된 것): 로그아웃 확인의 답은 그 화면을 본 세션에서 온 것만 받는다(§3.5). 로그인 프런트의 동의 화면(1.1)은 요청의 id 만 본다 — Handoff 진입은 누구나 부를 수 있어 id 를 얻을 수 있다. 지금은 쿠키의 `SameSite=Lax` 와 `/api/v1/handoff/**` 의 출처 검사(`idem.hub.cors.*`)가 다른 사이트의 form 제출을 막는다. 같은 방식으로 묶을지 정한다.
 - **Discovery 의 주소**(2g): `/.well-known/openid-configuration` 은 지금 Keycloak 프런트(`OidcFrontController`)가 답한다. 발급 엔진을 켜면 같은 주소를 새 엔진이 가져간다(2c-4 에서 확인했다 — Keycloak 프런트의 문서는 `/realms/{realm}/…` 에 남는다).
 
 **확인하지 못한 것**

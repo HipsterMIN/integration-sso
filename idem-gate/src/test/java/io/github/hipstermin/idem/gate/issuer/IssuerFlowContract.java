@@ -14,6 +14,7 @@ import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Browser;
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Resp;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginStart;
+import io.github.hipstermin.idem.gate.issuer.hub.LogoutStart;
 import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
 import java.time.Instant;
@@ -34,6 +35,8 @@ abstract class IssuerFlowContract {
 
     static final String RP_A = "https://rp-a.example.org/callback";
     static final String RP_B = "https://rp-b.example.org/cb?tenant=b";       // 등록된 주소에 이미 매개변수가 있는 경우
+    /** svc-a 가 로그아웃 뒤 돌아갈 곳 — 등록된 주소에 이미 매개변수가 있다 */
+    static final String AFTER_A = "https://rp-a.example.org/logged-out?from=idem";
     static final String SECRET_A = "secret-a-0123456789abcdef0123456789abcdef";
     static final String SECRET_B = "secret-b-0123456789abcdef0123456789abcdef";
     static final String VERIFIER = "verifier-0123456789-0123456789-0123456789-01";
@@ -60,7 +63,7 @@ abstract class IssuerFlowContract {
         hub().reset();
         rpALogoutPath = "/rp-a/backchannel-logout/" + java.util.UUID.randomUUID();
         hub().clients.put("svc-a", new OidcClient("svc-a", true, List.of(secretHash(SECRET_A)), Set.of(RP_A), OidcClient.BASIC,
-                IssuerFlowSupport.INBOX.url(rpALogoutPath)));
+                IssuerFlowSupport.INBOX.url(rpALogoutPath), Set.of(AFTER_A)));
         hub().clients.put("svc-b", new OidcClient("svc-b", true, List.of(secretHash(SECRET_B)), Set.of(RP_B), OidcClient.POST));
     }
 
@@ -132,6 +135,7 @@ abstract class IssuerFlowContract {
         expected.put("userinfo_endpoint", ISSUER + "/userinfo");
         expected.put("introspection_endpoint", ISSUER + "/oauth2/introspect");
         expected.put("revocation_endpoint", ISSUER + "/oauth2/revoke");
+        expected.put("end_session_endpoint", ISSUER + "/connect/logout");
         expected.put("response_types_supported", List.of("code"));
         expected.put("response_modes_supported", List.of("query"));
         expected.put("grant_types_supported", List.of("authorization_code", "refresh_token"));
@@ -152,7 +156,7 @@ abstract class IssuerFlowContract {
     }
 
     @Test
-    @DisplayName("문서에 없는 것은 실제로도 안 된다 — client_credentials · private_key_jwt · 로그아웃 · RFC 8414 메타데이터 · implicit")
+    @DisplayName("문서에 없는 것은 실제로도 안 된다 — client_credentials · private_key_jwt · RFC 8414 메타데이터 · implicit")
     void whatIsNotInTheDocumentIsRejected() throws Exception {
         Resp machine = post(base(), "/oauth2/token", "svc-a", SECRET_A, Map.of("grant_type", "client_credentials"));
         assertThat(machine.status()).isEqualTo(400);
@@ -166,7 +170,6 @@ abstract class IssuerFlowContract {
                 "client_id", "svc-a", "code_verifier", VERIFIER));
         assertThat(publicClient.status()).isEqualTo(401);                   // secret 없는 client 는 없다
 
-        assertThat(IssuerFlowSupport.get(base(), "/connect/logout", null).status()).isEqualTo(404);
         assertThat(IssuerFlowSupport.get(base(), "/.well-known/oauth-authorization-server", null).status()).isEqualTo(404);
 
         Resp implicit = new Browser(base()).get(authorizeUrl("svc-a", RP_A, "st").replace("response_type=code", "response_type=token"));
@@ -663,6 +666,123 @@ abstract class IssuerFlowContract {
         Resp token = post(base(), "/oauth2/token", "svc-a", SECRET_A, Map.of("grant_type", "refresh_token", "refresh_token", "x"));
         assertThat(token.status()).isEqualTo(503);
         assertThat(token.json()).isEqualTo(Map.of("error", "temporarily_unavailable"));
+    }
+
+    @Test
+    @DisplayName("코드를 토큰으로 바꿀 때도 hub 에 다시 묻는다 — 로그인 승인 뒤에 세션이 끝났으면 토큰이 나가지 않는다. 거절과 503 은 코드를 쓰지 않는다")
+    void codeExchangeAsksHubAgain() throws Exception {
+        Resp toRp = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, "st", "nonce=n-1"), LoginOutcome.success(kim("svc-a", "sid-1")));
+        String code = toRp.query().get("code");
+        hub().checks.clear();
+
+        hub().blocked.add("user-kim");                     // 그사이 세션이 끝났다(또는 막혔다) — hub 가 거부한다
+        Resp denied = exchange("svc-a", SECRET_A, code, RP_A);
+        assertThat(denied.status()).isEqualTo(400);
+        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-IDO-120");
+
+        hub().blocked.clear();
+        hub().down = true;                                 // hub 에 닿지 않는다 — 로그인이 끝났다고 답하지 않는다
+        Resp unavailable = exchange("svc-a", SECRET_A, code, RP_A);
+        assertThat(unavailable.status()).isEqualTo(503);
+        assertThat(unavailable.json()).isEqualTo(Map.of("error", "temporarily_unavailable"));
+
+        hub().down = false;
+        Resp ok = exchange("svc-a", SECRET_A, code, RP_A);
+        assertThat(ok.status()).as(ok.body()).isEqualTo(200);
+        // 묻는 것은 그 사람의 그 세션이다. 코드 교환은 활동이 아니다 — 세션의 유휴 시간을 미루지 않는다. 요청 하나에 한 번씩
+        HubStub.Check asked = new HubStub.Check("svc-a", "user-kim", "sid-1", false);
+        assertThat(hub().checks).containsExactly(asked, asked);
+    }
+
+    // ── 로그아웃(RP 가 시작) ────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("RP 가 시작한 로그아웃 — gate 는 검증한 것(ID 토큰의 세션 · 등록된 돌아갈 곳 · state)을 hub 에 넘기고 브라우저를 hub 로 보낸다. "
+            + "스스로는 아무것도 끝내지 않는다. refresh 로 ID 토큰이 바뀐 뒤에도 처음 받은 ID 토큰을 받는다")
+    void rpInitiatedLogoutIsHandedToHub() throws Exception {
+        Map<String, Object> tokens = tokensForA("sid-1");
+        String idToken = (String) tokens.get("id_token");
+        assertThat(jwtClaims(idToken)).containsEntry("azp", "svc-a");       // 로그아웃이 ID 토큰을 알아보는 표시다
+
+        Resp out = IssuerFlowSupport.get(base(), "/connect/logout?id_token_hint=" + enc(idToken) + "&post_logout_redirect_uri=" + enc(AFTER_A)
+                + "&state=" + enc("st 1&x"), null);
+
+        assertThat(out.status()).as(out.body()).isEqualTo(302);
+        assertThat(out.location()).isEqualTo(HubStub.LOGOUT_FRONT + "?req=1");
+        assertThat(out.headers().get("cache-control")).containsExactly("no-store");
+        assertThat(hub().logouts).containsExactly(new LogoutStart("svc-a", "sid-1", AFTER_A, "st 1&x"));
+        // 세션을 끝내는 것은 hub 다. 그 통지가 와야 토큰이 끊긴다 — 여기서는 아직 살아 있다
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", (String) tokens.get("access_token"))).json())
+                .containsEntry("active", true);
+
+        Resp refreshed = refresh((String) tokens.get("refresh_token"));
+        assertThat(refreshed.json().get("id_token")).isNotEqualTo(idToken);
+        Resp posted = post(base(), "/connect/logout", null, null, Map.of("id_token_hint", idToken));
+        assertThat(posted.status()).isEqualTo(303);                         // POST 로 와도 된다 — 다음 주소는 GET 으로 열린다
+        assertThat(posted.location()).isEqualTo(HubStub.LOGOUT_FRONT + "?req=2");
+        assertThat(hub().logouts).hasSize(2).last().isEqualTo(new LogoutStart("svc-a", "sid-1", null, null));
+        assertThat(httpSessionsCreated()).isZero();
+    }
+
+    @Test
+    @DisplayName("ID 토큰 없는 로그아웃 요청도 hub 로 간다 — 물을지는 hub 의 화면이 정한다. 서비스를 모르면 돌아갈 곳을 넘기지 않는다")
+    void logoutWithoutIdTokenHintGoesToHubToo() throws Exception {
+        assertThat(IssuerFlowSupport.get(base(), "/connect/logout", null).status()).isEqualTo(302);
+        assertThat(IssuerFlowSupport.get(base(), "/connect/logout?post_logout_redirect_uri=" + enc(AFTER_A) + "&state=s", null).status()).isEqualTo(302);
+        assertThat(IssuerFlowSupport.get(base(), "/connect/logout?client_id=svc-a&post_logout_redirect_uri=" + enc(AFTER_A) + "&state=s", null).status())
+                .isEqualTo(302);
+
+        assertThat(hub().logouts).containsExactly(new LogoutStart(null, null, null, null), new LogoutStart(null, null, null, null),
+                new LogoutStart("svc-a", null, AFTER_A, "s"));
+    }
+
+    @Test
+    @DisplayName("로그아웃 요청의 검증 — 틀리면 그 자리에서 400 이다. hub 로 넘기지 않고 어디로도 보내지 않는다(고친 ID 토큰 · 액세스 토큰 · "
+            + "다른 client · 등록되지 않은 돌아갈 곳 · 매개변수를 더한 돌아갈 곳)")
+    void badLogoutRequestsEndAtTheGate() throws Exception {
+        Map<String, Object> tokens = tokensForA("sid-1");
+        String idToken = (String) tokens.get("id_token");
+        int middle = idToken.length() - 40;                                  // 서명 한가운데의 글자 하나를 바꾼다
+        String tampered = idToken.substring(0, middle) + (idToken.charAt(middle) == 'A' ? 'B' : 'A') + idToken.substring(middle + 1);
+
+        List<String> bad = List.of(
+                "id_token_hint=" + enc(tampered) + "&post_logout_redirect_uri=" + enc(AFTER_A),
+                "id_token_hint=" + enc((String) tokens.get("access_token")) + "&post_logout_redirect_uri=" + enc(AFTER_A),
+                "id_token_hint=" + enc(idToken) + "&client_id=svc-b",
+                "client_id=svc-none",
+                "id_token_hint=" + enc(idToken) + "&post_logout_redirect_uri=" + enc("https://evil.example/after"),
+                "id_token_hint=" + enc(idToken) + "&post_logout_redirect_uri=" + enc(AFTER_A + "&next=x"),
+                "client_id=svc-b&post_logout_redirect_uri=" + enc(AFTER_A),
+                "id_token_hint=" + enc(idToken) + "&id_token_hint=" + enc(idToken));
+        for (String query : bad) {
+            Resp refused = IssuerFlowSupport.get(base(), "/connect/logout?" + query, null);
+            assertThat(refused.status()).as(query).isEqualTo(400);
+            assertThat(refused.location()).as(query).isNull();
+            assertThat(refused.body()).as(query).contains("로그아웃을 진행할 수 없습니다");
+            assertThat(refused.headers().get("content-type")).as(query).containsExactly("text/html;charset=UTF-8");
+        }
+        assertThat(hub().logouts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("hub 에 닿지 않으면 로그아웃도 503 이다 — 반쯤 끝난 로그아웃이 없다(gate 는 먼저 폐기하지 않는다). hub 가 받아들이지 않으면 400")
+    void logoutFailsClosedWithoutHub() throws Exception {
+        Map<String, Object> tokens = tokensForA("sid-1");
+        String query = "/connect/logout?id_token_hint=" + enc((String) tokens.get("id_token")) + "&post_logout_redirect_uri=" + enc(AFTER_A);
+
+        hub().down = true;
+        Resp unavailable = IssuerFlowSupport.get(base(), query, null);
+        assertThat(unavailable.status()).isEqualTo(503);
+        assertThat(unavailable.headers().get("retry-after")).containsExactly("5");
+        assertThat(unavailable.location()).isNull();
+
+        hub().down = false;
+        hub().refusesLogout = true;
+        assertThat(IssuerFlowSupport.get(base(), query, null).status()).isEqualTo(400);
+
+        assertThat(hub().logouts).isEmpty();
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", (String) tokens.get("access_token"))).json())
+                .containsEntry("active", true);
     }
 
     // ── client ──────────────────────────────────────────────────────────────

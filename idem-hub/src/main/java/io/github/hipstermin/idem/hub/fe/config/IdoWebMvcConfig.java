@@ -71,6 +71,7 @@ public class IdoWebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/v1/auth/**",
                         "/api/v1/admin/auth/login", "/api/v1/admin/auth/mfa",   // S7: 관리자 로그인도 IP 레이트리밋
                         "/api/v1/handoff/login", "/api/v1/handoff/login/**",     // 1.1: 코어 로그인 프런트 진입도 IP 레이트리밋
+                        "/api/v1/handoff/logout",                                 // 2.0: 로그아웃 프런트도
                         "/api/v1/fe-session/bind");
 
         // ────────────────────────────────────────────────────────────────

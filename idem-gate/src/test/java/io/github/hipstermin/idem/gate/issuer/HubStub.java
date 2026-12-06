@@ -5,6 +5,8 @@ import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
 import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableException;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginStart;
+import io.github.hipstermin.idem.gate.issuer.hub.LogoutRefusedException;
+import io.github.hipstermin.idem.gate.issuer.hub.LogoutStart;
 import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
 import io.github.hipstermin.idem.gate.issuer.hub.UnknownLoginCodeException;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
@@ -20,12 +22,18 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class HubStub implements HubGateway {
 
     public static final String LOGIN_FRONT = "https://hub.example.org/api/v1/handoff/login";
+    public static final String LOGOUT_FRONT = "https://hub.example.org/api/v1/handoff/logout";
 
     public final Map<String, OidcClient> clients = new ConcurrentHashMap<>();
     /** hub 가 받은 로그인 요청 — 테스트가 넘어온 값(prompt · max_age)을 본다. */
     public final List<LoginStart> starts = new CopyOnWriteArrayList<>();
     /** hub 가 받은 재판정 — 테스트가 누구의 어느 세션을, 유휴 시간을 미루며({@code touch}) 물었는지 본다. */
     public final List<Check> checks = new CopyOnWriteArrayList<>();
+
+    /** hub 가 받은 로그아웃 요청 — 테스트가 gate 가 검증해 넘긴 값을 본다. */
+    public final List<LogoutStart> logouts = new CopyOnWriteArrayList<>();
+    /** hub 가 로그아웃 요청을 받아들이지 않는 상황(400). */
+    public volatile boolean refusesLogout;
 
     /** 재판정 한 번. */
     public record Check(String clientId, String userId, String sid, boolean touch) {
@@ -44,6 +52,8 @@ public class HubStub implements HubGateway {
         clients.clear();
         starts.clear();
         checks.clear();
+        logouts.clear();
+        refusesLogout = false;
         blocked.clear();
         codes.clear();
         down = false;
@@ -76,6 +86,14 @@ public class HubStub implements HubGateway {
         LoginOutcome outcome = codes.remove(tx + ":" + code);          // 한 번만
         if (outcome == null) throw new UnknownLoginCodeException("대역: 모르는 코드다");      // hub 는 404 로 답한다
         return outcome;
+    }
+
+    @Override
+    public String startLogout(LogoutStart start) {
+        if (down) throw new HubUnavailableException("대역: hub 가 내려가 있다");
+        if (refusesLogout) throw new LogoutRefusedException("대역: hub 가 받아들이지 않는다");
+        logouts.add(start);
+        return LOGOUT_FRONT + "?req=" + logouts.size();
     }
 
     @Override

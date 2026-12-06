@@ -16,7 +16,7 @@ final class IssuerDiscovery {
 
     /** 프레임워크가 계산한 값을 그대로 쓰는 것 — issuer 와 엔드포인트 주소. */
     private static final Set<String> FROM_FRAMEWORK = Set.of("issuer", "authorization_endpoint", "token_endpoint", "jwks_uri",
-            "userinfo_endpoint", "introspection_endpoint", "revocation_endpoint");
+            "userinfo_endpoint", "introspection_endpoint", "revocation_endpoint", "end_session_endpoint");
 
     private static final List<String> CLIENT_AUTH_METHODS = List.of(OidcClient.BASIC, OidcClient.POST);
 

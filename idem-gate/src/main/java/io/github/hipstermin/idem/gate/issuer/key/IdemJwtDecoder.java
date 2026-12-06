@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import tools.jackson.core.JacksonException;
@@ -34,8 +35,20 @@ public class IdemJwtDecoder implements JwtDecoder {
     private final OAuth2TokenValidator<Jwt> validator;
 
     public IdemJwtDecoder(SigningKeyRegistry keys, String issuer) {
+        this(keys, JwtValidators.createDefaultWithIssuer(issuer));
+    }
+
+    private IdemJwtDecoder(SigningKeyRegistry keys, OAuth2TokenValidator<Jwt> validator) {
         this.keys = keys;
-        this.validator = JwtValidators.createDefaultWithIssuer(issuer);
+        this.validator = validator;
+    }
+
+    /**
+     * 로그아웃 요청의 {@code id_token_hint} 를 읽는 디코더 — <b>만료된 것도 받는다</b>(RP 는 오래전에 받은 ID 토큰을 낸다.
+     * 명세도 그렇게 하라고 한다). 서명과 {@code iss} 는 그대로 본다. 다른 데에는 쓰지 않는다.
+     */
+    public static IdemJwtDecoder forIdTokenHint(SigningKeyRegistry keys, String issuer) {
+        return new IdemJwtDecoder(keys, new JwtIssuerValidator(issuer));
     }
 
     @Override

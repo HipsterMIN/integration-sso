@@ -103,7 +103,8 @@ public class HubHttpGateway implements HubGateway {
         }
         JsonNode active = body.path("active");
         return Optional.of(new OidcClient(clientId, active.isBoolean() && active.booleanValue(), texts(body.path("secretHashes")),
-                new LinkedHashSet<>(texts(body.path("redirectUris"))), text(body, "clientAuthMethod"), text(body, "backchannelLogoutUri")));
+                new LinkedHashSet<>(texts(body.path("redirectUris"))), text(body, "clientAuthMethod"), text(body, "backchannelLogoutUri"),
+                new LinkedHashSet<>(texts(body.path("postLogoutRedirectUris")))));
     }
 
     // ── 로그인 ──────────────────────────────────────────────────────────────────
@@ -174,9 +175,27 @@ public class HubHttpGateway implements HubGateway {
         return AccessCheck.denied(denyCode);
     }
 
+    // ── 로그아웃 ────────────────────────────────────────────────────────────────
+
+    @Override
+    public String startLogout(LogoutStart start) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        if (start.clientId() != null) request.put("clientId", start.clientId());
+        if (start.sid() != null) request.put("sid", start.sid());
+        if (start.postLogoutRedirectUri() != null) request.put("postLogoutRedirectUri", start.postLogoutRedirectUri());
+        if (start.state() != null) request.put("state", start.state());
+        Answer answer = call(HttpMethod.POST, "/api/internal/v1/oidc/logout-requests", request);
+        if (answer.status() == 400) throw new LogoutRefusedException("hub 가 로그아웃 요청을 받아들이지 않았다");
+        String logoutUrl = text(answer.okBody("로그아웃 요청 등록"), "logoutUrl");
+        if (logoutUrl == null || !(logoutUrl.startsWith("https://") || logoutUrl.startsWith("http://"))) {
+            throw new HubUnavailableException("로그아웃 요청 등록: 로그아웃 프런트의 주소가 오지 않았다");
+        }
+        return logoutUrl;
+    }
+
     // ── 호출 ────────────────────────────────────────────────────────────────────
 
-    /** hub 의 답 — 상태와 본문. 2xx · 404 만 여기까지 온다(그 밖은 {@link HubUnavailableException}). */
+    /** hub 의 답 — 상태와 본문. 2xx · 400 · 404 만 여기까지 온다(그 밖은 {@link HubUnavailableException}). */
     private record Answer(int status, JsonNode body) {
         JsonNode okBody(String what) {
             if (status != 200 || body == null || !body.isObject()) throw new HubUnavailableException(what + ": hub 의 답이 이상하다 (" + status + ")");
@@ -203,6 +222,8 @@ public class HubHttpGateway implements HubGateway {
         } catch (HttpStatusCodeException e) {
             if (e.getStatusCode().value() == 404) return new Answer(404, null);
             log.warn("hub 가 요청을 받지 않았다: {} {} → {} (cid={})", method, path, e.getStatusCode().value(), cid);
+            // 400 은 부른 쪽이 뜻을 안다(로그아웃 요청의 거절). 모르는 쪽은 okBody 에서 종전대로 실패한다
+            if (e.getStatusCode().value() == 400) return new Answer(400, null);
             throw new HubUnavailableException("hub 가 요청을 받지 않았다 (" + e.getStatusCode().value() + ")");
         } catch (RestClientException e) {
             log.warn("hub 에 닿지 않는다: {} {} (cid={}): {}", method, path, cid, e.getMessage());

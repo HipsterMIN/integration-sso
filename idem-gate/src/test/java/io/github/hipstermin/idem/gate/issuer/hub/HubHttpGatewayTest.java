@@ -51,6 +51,7 @@ class HubHttpGatewayTest {
     static final String LOGIN_REQUESTS = "/api/internal/v1/oidc/login-requests";
     static final String LOGIN_RESULTS = "/api/internal/v1/oidc/login-results";
     static final String ACCESS = "/api/internal/v1/oidc/access";
+    static final String LOGOUT_REQUESTS = "/api/internal/v1/oidc/logout-requests";
     /** hub 가 내는 그대로(2d-1 의 {@code OidcClientView}) — gate 가 쓰지 않는 항목도 실려 온다 */
     static final String CLIENT_A = """
             {"clientId":"svc-a","serviceCode":"svc-a","active":true,"clientAuthMethod":"client_secret_post",
@@ -106,15 +107,17 @@ class HubHttpGatewayTest {
         hub.stubFor(post(urlEqualTo(LOGIN_REQUESTS)).willReturn(okJson("{\"loginUrl\":\"https://hub.example.org/api/v1/handoff/login/oidc?req=r1\"}")));
         hub.stubFor(post(urlEqualTo(LOGIN_RESULTS)).willReturn(okJson("{\"error\":\"access_denied\"}")));
         hub.stubFor(post(urlEqualTo(ACCESS)).willReturn(okJson("{\"allowed\":true,\"claims\":{}}")));
+        hub.stubFor(post(urlEqualTo(LOGOUT_REQUESTS)).willReturn(okJson("{\"logoutUrl\":\"https://hub.example.org/api/v1/handoff/logout?req=r1\"}")));
 
         gateway.findClient("svc-a");
         now.set(T0.plusSeconds(61));
         gateway.startLogin(new LoginStart("t".repeat(43), "svc-a", Set.of(), null, List.of()));
         gateway.consumeLogin("t".repeat(43), "code-1");
         gateway.checkAccess("svc-a", KIM, false);
+        gateway.startLogout(new LogoutStart("svc-a", "sid-1", null, null));
 
         List<LoggedRequest> sent = hub.findAll(com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor(urlPathMatching("/.*")));
-        assertThat(sent).hasSize(4);
+        assertThat(sent).hasSize(5);
         Set<String> cids = new LinkedHashSet<>();
         for (LoggedRequest request : sent) {
             String cid = request.getHeader("X-Correlation-Id");
@@ -128,7 +131,7 @@ class HubHttpGatewayTest {
             assertThat(request.getHeader("Accept")).contains("application/json");
             if (!request.getUrl().startsWith(CLIENT_PATH)) assertThat(request.getHeader("Content-Type")).startsWith("application/json");
         }
-        assertThat(cids).hasSize(4);
+        assertThat(cids).hasSize(5);
     }
 
     @Test
@@ -157,7 +160,7 @@ class HubHttpGatewayTest {
         // 참이라고 말한 것만 켜진 서비스다(글자 "true" 는 아니다). 글자가 아닌 해시 · 목록이 아닌 주소는 읽지 않는다
         assertThat(gateway.findClient("svc-odd")).contains(new OidcClient("svc-odd", false, List.of("a".repeat(64)), Set.of(), OidcClient.BASIC));
         assertThat(gateway.findClient("svc-a")).contains(new OidcClient("svc-a", true, List.of("a".repeat(64), "b".repeat(64)),
-                Set.of("https://rp-a.example.org/callback", "https://rp-a.example.org/cb2"), OidcClient.POST));
+                Set.of("https://rp-a.example.org/callback", "https://rp-a.example.org/cb2"), OidcClient.POST, null, Set.of("https://rp-a.example.org/")));
         assertThat(gateway.findClient("svc-off")).contains(new OidcClient("svc-off", false, List.of(), Set.of(), OidcClient.BASIC));
         assertThat(gateway.findClient("nobody")).isEmpty();
     }
@@ -176,6 +179,22 @@ class HubHttpGatewayTest {
                 .isEqualTo("https://rp.agency.example/oidc/backchannel-logout");
         for (String id : List.of("svc-null", "svc-none", "svc-odd")) {
             assertThat(gateway.findClient(id)).as(id).get().extracting(OidcClient::backchannelLogoutUri).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("client — 로그아웃 뒤 돌아갈 주소(postLogoutRedirectUris)를 옮긴다. 없거나 목록이 아니면 빈 것이다(그 client 로는 돌려보내지 않는다)")
+    void postLogoutRedirectUrisAreReadFromHub() {
+        String base = "{\"clientId\":\"%s\",\"active\":true,\"clientAuthMethod\":\"client_secret_basic\",\"secretHashes\":[],\"redirectUris\":[]%s}";
+        hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-two")).willReturn(okJson(base.formatted("svc-two",
+                ",\"postLogoutRedirectUris\":[\"https://rp.example.org/bye\",\"https://rp.example.org/bye?from=idem\",17,null]"))));
+        hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-none")).willReturn(okJson(base.formatted("svc-none", ""))));
+        hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-odd")).willReturn(okJson(base.formatted("svc-odd", ",\"postLogoutRedirectUris\":\"https://rp.example.org/bye\""))));
+
+        assertThat(gateway.findClient("svc-two")).get().extracting(OidcClient::postLogoutRedirectUris)
+                .isEqualTo(Set.of("https://rp.example.org/bye", "https://rp.example.org/bye?from=idem"));
+        for (String id : List.of("svc-none", "svc-odd")) {
+            assertThat(gateway.findClient(id)).as(id).get().extracting(OidcClient::postLogoutRedirectUris).isEqualTo(Set.of());
         }
     }
 
@@ -278,6 +297,54 @@ class HubHttpGatewayTest {
             assertThatThrownBy(() -> gateway.startLogin(new LoginStart("t".repeat(43), "svc-a", Set.of(), null, List.of()))).as(body)
                     .isInstanceOf(HubUnavailableException.class);
         }
+    }
+
+    // ── 로그아웃 요청 ───────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("로그아웃 요청 등록 — 검증한 것(서비스 · sid · 돌아갈 곳 · state)을 넘기고 로그아웃 프런트의 주소를 받는다. 없는 것은 싣지 않는다")
+    void logoutIsRegistered() {
+        hub.stubFor(post(urlEqualTo(LOGOUT_REQUESTS)).willReturn(okJson("{\"logoutUrl\":\"https://hub.example.org/api/v1/handoff/logout?req=r1\"}")));
+
+        String url = gateway.startLogout(new LogoutStart("svc-a", "sid-0123456789abcdef", "https://rp-a.example.org/bye?from=idem", "st 1&x"));
+        gateway.startLogout(new LogoutStart(null, null, null, null));
+
+        assertThat(url).isEqualTo("https://hub.example.org/api/v1/handoff/logout?req=r1");
+        hub.verify(postRequestedFor(urlEqualTo(LOGOUT_REQUESTS)).withRequestBody(equalToJson(
+                "{\"clientId\":\"svc-a\",\"sid\":\"sid-0123456789abcdef\",\"postLogoutRedirectUri\":\"https://rp-a.example.org/bye?from=idem\","
+                        + "\"state\":\"st 1&x\"}", false, false)));
+        hub.verify(postRequestedFor(urlEqualTo(LOGOUT_REQUESTS)).withRequestBody(equalToJson("{}", false, false)));
+    }
+
+    @Test
+    @DisplayName("로그아웃 요청 — hub 의 400 은 거절이다(다시 해도 같다). 그 밖의 실패와 이상한 주소는 닫힌 쪽이다")
+    void logoutRefusalIsNotAnOutage() {
+        LogoutStart start = new LogoutStart("svc-a", null, "https://rp-a.example.org/bye", null);
+        hub.stubFor(post(urlEqualTo(LOGOUT_REQUESTS)).willReturn(aResponse().withStatus(400)));
+        assertThatThrownBy(() -> gateway.startLogout(start)).isInstanceOf(LogoutRefusedException.class);
+
+        for (int status : new int[] {401, 403, 404, 500, 503}) {
+            hub.stubFor(post(urlEqualTo(LOGOUT_REQUESTS)).willReturn(aResponse().withStatus(status)));
+            assertThatThrownBy(() -> gateway.startLogout(start)).as("status %d", status).isInstanceOf(HubUnavailableException.class);
+        }
+        for (String body : new String[] {"{}", "{\"logoutUrl\":null}", "{\"logoutUrl\":17}", "{\"logoutUrl\":\"javascript:alert(1)\"}",
+                "{\"logoutUrl\":\"/api/v1/handoff/logout?req=r1\"}", "{\"logoutUrl\":\"//evil.example.org/\"}"}) {
+            hub.stubFor(post(urlEqualTo(LOGOUT_REQUESTS)).willReturn(okJson(body)));
+            assertThatThrownBy(() -> gateway.startLogout(start)).as(body).isInstanceOf(HubUnavailableException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("400 을 거절로 읽는 것은 로그아웃 요청뿐이다 — client 조회 · 로그인 요청 · 로그인 결과 · 재판정의 400 은 종전대로 닫힌 쪽이다")
+    void badRequestElsewhereIsStillAnOutage() {
+        hub.stubFor(com.github.tomakehurst.wiremock.client.WireMock.any(urlPathMatching("/.*")).willReturn(aResponse().withStatus(400)));
+
+        assertThatThrownBy(() -> gateway.findClient("svc-a")).isInstanceOf(HubUnavailableException.class);
+        assertThatThrownBy(() -> gateway.startLogin(new LoginStart("t".repeat(43), "svc-a", Set.of(), null, List.of())))
+                .isInstanceOf(HubUnavailableException.class);
+        assertThatThrownBy(() -> gateway.consumeLogin("t".repeat(43), "code-1")).isInstanceOf(HubUnavailableException.class);
+        assertThatThrownBy(() -> gateway.checkAccess("svc-a", KIM, true)).isInstanceOf(HubUnavailableException.class);
+        assertThat(gateway.cachedClients()).isZero();
     }
 
     // ── 로그인 결과 ─────────────────────────────────────────────────────────

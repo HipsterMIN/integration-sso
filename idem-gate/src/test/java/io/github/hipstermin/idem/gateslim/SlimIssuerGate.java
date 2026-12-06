@@ -23,6 +23,7 @@ import io.github.hipstermin.idem.gate.issuer.logout.HttpLogoutTokenPoster;
 import io.github.hipstermin.idem.gate.issuer.logout.LogoutTokenFactory;
 import io.github.hipstermin.idem.gate.issuer.logout.MemoryBackchannelLogoutStore;
 import io.github.hipstermin.idem.gate.issuer.logout.OutboundTargetGuard;
+import io.github.hipstermin.idem.gate.issuer.logout.RpInitiatedLogoutController;
 import io.github.hipstermin.idem.gate.issuer.session.IssuerSessionEnd;
 import io.github.hipstermin.idem.gate.issuer.session.IssuerSessionEndController;
 import jakarta.servlet.http.HttpSessionEvent;
@@ -40,7 +41,7 @@ import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.client.RestTemplate;
 
 /**
- * 발급 엔진만 띄우는 작은 구성 — 발급 체인과 "나머지는 통과" 체인, 로그인 콜백. DB · Redis 없이: 서명 키 · 인가 상태 · 로그인 왕복은 메모리, hub 는 대역.
+ * 발급 엔진만 띄우는 작은 구성 — 발급 체인과 "나머지는 통과" 체인, 로그인 콜백, 로그아웃. DB · Redis 없이: 서명 키 · 인가 상태 · 로그인 왕복은 메모리, hub 는 대역.
  *
  * <p><b>gate 의 패키지({@code io.github.hipstermin.idem.gate}) 밖에 둔다.</b> 안에 두면 gate 전체를 띄우는 테스트의 컴포넌트 스캔에
  * 딸려 들어가고, 주 구성을 찾아 올라가는 테스트({@code @DataJpaTest})가 gate 대신 이것을 잡는다.
@@ -48,7 +49,7 @@ import org.springframework.web.client.RestTemplate;
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({GateSecurityConfig.class, IssuerSecurityConfiguration.class, OidcLoginCallbackController.class, IssuerSessionEndController.class,
-        InternalSigVerifier.class})
+        RpInitiatedLogoutController.class, InternalSigVerifier.class})
 public class SlimIssuerGate {
 
     @Bean
