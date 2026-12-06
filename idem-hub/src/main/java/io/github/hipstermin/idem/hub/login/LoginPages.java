@@ -4,7 +4,8 @@ import io.github.hipstermin.idem.hub.consent.ConsentItem;
 import java.util.List;
 
 /**
- * 1.1 코어 로그인 프런트의 최소 HTML — 제공자 선택·동의·오류 세 화면.
+ * 1.1 코어 로그인 프런트의 최소 HTML — 제공자 선택·동의·오류 세 화면. 2.0(PR-2.0-2e-3)부터 로그아웃 프런트의 화면도 여기 있다
+ * (확인 · 끝남 · 거절 · 오류).
  *
  * <p>hub 의 CSP 는 {@code default-src 'none'} 이라 인라인 스타일·스크립트를 쓰지 않는다(링크·form 만). 값은 모두 이스케이프한다.
  * 운영기관이 자기 화면을 원하면 이 화면들 대신 자기 프런트에서 같은 URL 계약을 쓰면 된다(개발자 가이드 §6.1).
@@ -82,6 +83,51 @@ final class LoginPages {
                 + "<meta http-equiv=\"refresh\" content=\"0;url=" + esc(url) + "\">"
                 + "<title>Idem 로그인</title></head><body>"
                 + "<p>서비스로 돌아갑니다. 화면이 넘어가지 않으면 <a href=\"" + esc(url) + "\">계속</a>을 누르세요.</p>"
+                + "</body></html>";
+    }
+
+    // ── 2.0 (PR-2.0-2e-3): 로그아웃 프런트 ───────────────────────────────────────
+
+    /**
+     * "로그아웃하시겠습니까?" — 같은 경로({@code actionUrl})로 form POST 한다. 숨은 {@code req}, 거절은 {@code decline=1}.
+     *
+     * @param serviceName 로그아웃을 청한 서비스의 이름. 모르면 null — 서비스를 말하지 않는다
+     */
+    static String logoutConfirm(String serviceName, String actionUrl, String requestId) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(head("Idem 로그아웃"))
+          .append("<h1>로그아웃하시겠습니까?</h1>");
+        if (serviceName != null && !serviceName.isBlank()) {
+            sb.append("<p>").append(esc(serviceName)).append(" 에서 로그아웃을 요청했습니다.</p>");
+        }
+        sb.append("<p>로그아웃하면 Idem 으로 로그인한 다른 서비스에서도 로그아웃됩니다.</p>")
+          .append("<form method=\"post\" action=\"").append(esc(actionUrl)).append("\">")
+          .append("<input type=\"hidden\" name=\"req\" value=\"").append(esc(requestId)).append("\">")
+          .append("<p><button type=\"submit\">로그아웃</button> ")
+          .append("<button type=\"submit\" name=\"decline\" value=\"1\">취소</button></p>")
+          .append("</form></body></html>");
+        return sb.toString();
+    }
+
+    static String loggedOut() {
+        return head("Idem 로그아웃")
+                + "<h1>로그아웃되었습니다</h1>"
+                + "<p>이 창을 닫아도 됩니다.</p>"
+                + "</body></html>";
+    }
+
+    static String logoutDeclined() {
+        return head("Idem 로그아웃")
+                + "<h1>로그아웃하지 않았습니다</h1>"
+                + "<p>로그인 상태가 그대로입니다. 이 창을 닫거나 서비스로 돌아가세요.</p>"
+                + "</body></html>";
+    }
+
+    static String logoutError(String code, String message, String correlationId) {
+        return head("Idem 로그아웃 오류")
+                + "<h1>로그아웃을 진행할 수 없습니다</h1>"
+                + "<p>" + esc(message) + "</p>"
+                + "<p><small>오류 코드 " + esc(code) + (correlationId != null ? " · 추적 ID " + esc(correlationId) : "") + "</small></p>"
                 + "</body></html>";
     }
 

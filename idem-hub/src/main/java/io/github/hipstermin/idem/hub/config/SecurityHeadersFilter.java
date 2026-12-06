@@ -70,7 +70,7 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
                                     FilterChain filterChain)
             throws ServletException, IOException {
 
-        // ① Content-Security-Policy — 1.1: 코어 로그인 프런트(/api/v1/handoff/login/**)만 form-action 'self' (동의 화면의 form POST)
+        // ① Content-Security-Policy — 1.1: 코어 로그인 프런트(/api/v1/handoff/login/**)와 로그아웃 프런트(2.0)만 form-action 'self' (동의 · 확인 화면의 form POST)
         response.setHeader("Content-Security-Policy", buildCspDirective(isLoginFrontRequest(request)));
 
         // ② MIME 스니핑 방지 (브라우저가 Content-Type을 임의 변경하지 못하도록)
@@ -142,10 +142,14 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         return csp.replace("form-action 'self'", "form-action 'self' " + origin);
     }
 
-    /** 1.1 코어 로그인 프런트 경로 — HTML 화면이 자기 자신에게 form POST 한다(동의 화면). 그 밖의 경로는 종전처럼 'none' */
+    /**
+     * 1.1 코어 로그인 프런트 경로 — HTML 화면이 자기 자신에게 form POST 한다(동의 화면). 그 밖의 경로는 종전처럼 'none'.
+     * 2.0(PR-2.0-2e-3): 로그아웃 프런트({@code /api/v1/handoff/logout})도 같다 — 확인 화면이 같은 경로로 form POST 한다.
+     */
     static boolean isLoginFrontRequest(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return path != null && (path.equals("/api/v1/handoff/login") || path.startsWith("/api/v1/handoff/login/"));
+        return path != null && (path.equals("/api/v1/handoff/login") || path.startsWith("/api/v1/handoff/login/")
+                || path.equals("/api/v1/handoff/logout"));
     }
 
     private String buildCspDirective(boolean loginFront) {

@@ -12,13 +12,20 @@ import java.util.Set;
  * @param redirectUris 등록된 주소 — 인가 요청의 것과 글자까지 같아야 한다
  * @param authMethod   {@code client_secret_basic} 또는 {@code client_secret_post} — 프로파일이 고른 하나
  * @param backchannelLogoutUri 세션이 끝난 것을 알릴 주소(Back-Channel Logout). 없으면 null — 그 client 에는 알리지 않는다
+ * @param postLogoutRedirectUris 로그아웃 뒤 돌아갈 주소 — 로그아웃 요청의 {@code post_logout_redirect_uri} 와 글자까지 같아야 한다
  */
 public record OidcClient(String clientId, boolean active, List<String> secretHashes, Set<String> redirectUris, String authMethod,
-                         String backchannelLogoutUri) {
+                         String backchannelLogoutUri, Set<String> postLogoutRedirectUris) {
+
+    /** 로그아웃 뒤 돌아갈 곳이 없는 client. */
+    public OidcClient(String clientId, boolean active, List<String> secretHashes, Set<String> redirectUris, String authMethod,
+                      String backchannelLogoutUri) {
+        this(clientId, active, secretHashes, redirectUris, authMethod, backchannelLogoutUri, Set.of());
+    }
 
     /** 세션 종료를 받지 않는 client. */
     public OidcClient(String clientId, boolean active, List<String> secretHashes, Set<String> redirectUris, String authMethod) {
-        this(clientId, active, secretHashes, redirectUris, authMethod, null);
+        this(clientId, active, secretHashes, redirectUris, authMethod, null, Set.of());
     }
 
     public static final String BASIC = "client_secret_basic";
