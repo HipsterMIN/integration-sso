@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.infrastructure;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.json.JsonMappers;
+import java.net.URI;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -302,9 +303,9 @@ public class QAuthzClient {
 
     /** 할당 해제 — authz {@code DELETE /assignments} */
     public void unassign(String agencyCode, String qimUserId, String revokedBy, String reason, String correlationId) {
-        adminExchange(HttpMethod.DELETE, UriComponentsBuilder.fromPath("/api/v1/internal/authz/assignments")
-                .queryParam("qimUserId", qimUserId).queryParam("agencyCode", agencyCode).queryParam("revokedBy", revokedBy)
-                .queryParamIfPresent("reason", java.util.Optional.ofNullable(reason)).build().encode().toUriString(), null, correlationId, null);
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("qimUserId", qimUserId); query.put("agencyCode", agencyCode); query.put("revokedBy", revokedBy); query.put("reason", reason);
+        adminExchange(HttpMethod.DELETE, RegisteredUrl.withQuery("/api/v1/internal/authz/assignments", query), null, correlationId, null);
     }
 
     /** 역할 카탈로그 — authz {@code GET /roles?agencyCode} */
@@ -342,9 +343,10 @@ public class QAuthzClient {
 
     /** 역할 회수 — authz {@code DELETE /grants} */
     public void revokeRole(String agencyCode, String qimUserId, String roleCode, String revokedBy, String reason, String correlationId) {
-        adminExchange(HttpMethod.DELETE, UriComponentsBuilder.fromPath("/api/v1/internal/authz/grants")
-                .queryParam("qimUserId", qimUserId).queryParam("agencyCode", agencyCode).queryParam("roleCode", roleCode).queryParam("revokedBy", revokedBy)
-                .queryParamIfPresent("reason", java.util.Optional.ofNullable(reason)).build().encode().toUriString(), null, correlationId, null);
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("qimUserId", qimUserId); query.put("agencyCode", agencyCode); query.put("roleCode", roleCode); query.put("revokedBy", revokedBy);
+        query.put("reason", reason);
+        adminExchange(HttpMethod.DELETE, RegisteredUrl.withQuery("/api/v1/internal/authz/grants", query), null, correlationId, null);
     }
 
     // ── 내부 ──
@@ -382,7 +384,8 @@ public class QAuthzClient {
         if (actor != null) headers.set("X-Actor", actor);
         if (body != null) headers.setContentType(MediaType.APPLICATION_JSON);
         try {
-            ResponseEntity<T> res = qAuthzRestTemplate.exchange(qAuthzBaseUrl + path, method, new HttpEntity<>(body, headers), type);
+            // 문자열이 아니라 URI 로 넘긴다 — 문자열은 URI 템플릿이라 이미 인코딩한 값(사유)이 한 번 더 인코딩된다
+            ResponseEntity<T> res = qAuthzRestTemplate.exchange(URI.create(qAuthzBaseUrl + path), method, new HttpEntity<>(body, headers), type);
             if (!res.getStatusCode().is2xxSuccessful()) {
                 throw rejected(res.getStatusCode().value(), String.valueOf(res.getBody()), correlationId);
             }

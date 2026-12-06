@@ -129,4 +129,31 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
         assertThat(none.getStatusCode().value()).isEqualTo(404);
         assertThat(none.getBody()).contains("E-IDO-126");
     }
+
+    @Test
+    @DisplayName("기관이 등록한 webhook 주소 그대로 발송한다 — 주소의 %XX 를 다시 인코딩하지 않는다(실제 릴레이 · 실제 HTTP). 종전에는 %3D 가 %253D 로 나갔다")
+    void registeredEndpointIsCalledAsRegistered() throws Exception {
+        String hook = "http://localhost:" + wireMockServer.port() + "/hook?key=abc%3D%3D&next=%2Fa";
+        String body = """
+                {"agencyCode":"%s","officialName":"웹훅 기관","minAuthLevel":"L1","integrationType":"DIRECT",
+                 "callbackWhitelist":["https://agency.example.org/cb"],"webhookEndpoint":"%s","webhookEnabled":true}
+                """.formatted(AG, hook);
+        ResponseEntity<String> reg = restTemplate.exchange(base() + "/api/v1/admin/agencies", HttpMethod.POST, new HttpEntity<>(body, admin()), String.class);
+        assertThat(reg.getStatusCode().value()).as(reg.getBody()).isIn(200, 201);
+        ResponseEntity<Map> rot = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + AG + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), Map.class);
+        assertThat(rot.getStatusCode().value()).as(String.valueOf(rot.getBody())).isEqualTo(200);
+
+        stubFor(post(urlPathEqualTo("/hook")).willReturn(aResponse().withStatus(200)));
+        int n = dispatcher.enqueueForAssignmentChanged(AG, "pw-subject-2", "ASSIGNED", null, Instant.now(), UUID.randomUUID().toString(), "cid-webhook-2");
+        assertThat(n).isEqualTo(1);
+        List<LoggedRequest> reqs = List.of();
+        for (int i = 0; i < 100 && reqs.isEmpty(); i++) {
+            Thread.sleep(100);
+            reqs = wireMockServer.findAll(postRequestedFor(urlPathEqualTo("/hook")));
+        }
+        assertThat(reqs).as("릴레이가 10초 안에 발송").isNotEmpty();
+        assertThat(reqs.get(0).getUrl()).isEqualTo("/hook?key=abc%3D%3D&next=%2Fa");
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM idem_hub.webhook_dispatch_outbox WHERE agency_code = ? AND correlation_id = 'cid-webhook-2'",
+                String.class, AG)).isEqualTo("DISPATCHED");
+    }
 }

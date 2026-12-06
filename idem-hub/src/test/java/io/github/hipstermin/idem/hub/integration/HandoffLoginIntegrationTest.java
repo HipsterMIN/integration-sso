@@ -148,6 +148,42 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
         assertThat(again.getStatusCode().value()).isEqualTo(410);
     }
 
+    /** 받는 쪽(서블릿 컨테이너)이 쿼리에서 읽는 값 — {@code +} 는 빈칸, {@code %XX} 는 풀기 */
+    private static String received(String url, String name) {
+        for (String pair : URI.create(url).getRawQuery().split("&")) {
+            int eq = pair.indexOf('=');
+            if (pair.substring(0, eq).equals(name)) return java.net.URLDecoder.decode(pair.substring(eq + 1), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return null;
+    }
+
+    @Test
+    @DisplayName("state 는 무슨 글자가 들었든 기관이 그대로 읽는다 — 더하기 · 빈칸 · 중괄호 · 한글 · & = %. 콜백 주소에 있던 %2F 도 그대로다(실제 HTTP)")
+    void stateAndCallbackSurviveTheRoundTrip() {
+        String state = "a+b c{\"n\":1}한&x=1%";
+        String callback = CB + "?next=%2Fhome%3Fa%3D1";            // 화이트리스트의 접두사 규칙 — CB 뒤의 쿼리는 허용된다
+        ResponseEntity<String> r1 = http.getForEntity(URI.create(base + "/api/v1/handoff/login?service=" + AGENCY
+                + "&callback=" + java.net.URLEncoder.encode(callback, java.nio.charset.StandardCharsets.UTF_8) + "&provider=MOCK"
+                + "&state=" + java.net.URLEncoder.encode(state, java.nio.charset.StandardCharsets.UTF_8)), String.class);
+        assertThat(r1.getStatusCode().value()).as("body=%s", r1.getBody()).isEqualTo(302);
+        String hop = r1.getHeaders().getFirst(HttpHeaders.LOCATION);
+        hop = base + hop.substring(PUBLIC_URL.length());
+
+        // 복귀 → 발급 → 302 콜백. 종전에는 state 의 중괄호가 주소에 그대로 남아 여기서 예외였다(발급은 됐는데 브라우저는 오류 화면)
+        ResponseEntity<String> r2 = http.getForEntity(URI.create(hop), String.class);
+        assertThat(r2.getStatusCode().value()).as("body=%s", r2.getBody()).isEqualTo(302);
+        String cb = r2.getHeaders().getFirst(HttpHeaders.LOCATION);
+        assertThat(cb).startsWith(callback + "&ticketId=");
+        assertThat(received(cb, "state")).as(cb).isEqualTo(state);
+        assertThat(received(cb, "next")).isEqualTo("/home?a=1");
+        assertThat(cb).contains("&state=a%2Bb%20c%7B%22n%22%3A1%7D%ED%95%9C%26x%3D1%25");
+
+        // 그 티켓은 기관이 verify 할 수 있다
+        ResponseEntity<String> v = verify(received(cb, "ticketId"));
+        assertThat(v.getStatusCode().value()).as("body=%s", v.getBody()).isEqualTo(200);
+        assertThat(v.getBody()).contains("\"state\":\"APPROVED\"");
+    }
+
     @Test
     @DisplayName("화이트리스트 밖 콜백은 403 오류 화면 — 콜백으로 되돌리지 않는다; OIDC_RP 서비스는 400 E-IDO-121")
     void entryRejections() {

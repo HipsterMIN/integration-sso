@@ -25,6 +25,7 @@ import io.github.hipstermin.idem.hub.handoff.HandoffService;
 import io.github.hipstermin.idem.hub.handoff.validate.CallbackUrlValidator;
 import io.github.hipstermin.idem.hub.identity.spi.IdentityLoginService;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyMetaRepository;
+import io.github.hipstermin.idem.hub.infrastructure.RegisteredUrl;
 import io.github.hipstermin.idem.hub.oidc.login.OidcLoginOutcome;
 import io.github.hipstermin.idem.hub.oidc.login.OidcLoginService;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
@@ -57,7 +58,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * 1.1 <b>코어 로그인 프런트</b> — Handoff 유형 서비스의 브라우저 진입 (로그인 → 발급 → 콜백).
@@ -587,11 +587,14 @@ public class HandoffLoginController {
         return links;
     }
 
+    /**
+     * 기관 콜백에 결과와 {@code state} 를 붙인다. {@code state} 는 기관이 준 불투명 값이다 — 무슨 글자가 들었든 받는 쪽에서 그대로 읽혀야 한다
+     * (더하기 · 중괄호 · 한글). 화이트리스트를 지난 콜백 주소는 다시 인코딩하지 않는다({@link RegisteredUrl}).
+     */
     static String appendQuery(String url, Map<String, String> params, String state) {
-        UriComponentsBuilder b = UriComponentsBuilder.fromUriString(url);
-        params.forEach(b::queryParam);
-        if (state != null && !state.isBlank()) b.queryParam("state", state);
-        return b.encode(StandardCharsets.UTF_8).build().toUriString();
+        Map<String, String> query = new LinkedHashMap<>(params);
+        if (state != null && !state.isBlank()) query.put("state", state);
+        return RegisteredUrl.withQuery(url, query);
     }
 
     private static ResponseEntity<String> redirect(String url) {

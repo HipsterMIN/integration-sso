@@ -5,6 +5,7 @@ import io.github.hipstermin.idem.common.domain.HandoffTicket;
 import io.github.hipstermin.idem.hub.domain.AgencyMeta;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyMetaRepository;
+import io.github.hipstermin.idem.hub.infrastructure.RegisteredUrl;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -126,7 +127,7 @@ public class ApacheGateHandoffStrategy implements HandoffStrategy {
 
             // 4. POST 전송
             ResponseEntity<String> resp = restTemplate.exchange(
-                    apacheGateEndpoint, HttpMethod.POST,
+                    RegisteredUrl.toUri(apacheGateEndpoint), HttpMethod.POST,
                     new HttpEntity<>(body, headers), String.class);
 
             if (resp.getStatusCode().is2xxSuccessful()) {

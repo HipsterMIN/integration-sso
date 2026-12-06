@@ -9,6 +9,7 @@ import io.github.hipstermin.idem.hub.gateway.dto.OutboundNotifyRequest;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyEndpointRecord;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyEndpointRegistryRepository;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyMetaRepository;
+import io.github.hipstermin.idem.hub.infrastructure.RegisteredUrl;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -167,7 +168,7 @@ public class AgencyGatewayServiceImpl implements AgencyGatewayService {
 
             HttpEntity<String> entity = new HttpEntity<>(request.getPayloadJson(), headers);
             ResponseEntity<String> response = restTemplate.postForEntity(
-                    endpoint.getEndpointUrl(), entity, String.class);
+                    RegisteredUrl.toUri(endpoint.getEndpointUrl()), entity, String.class);      // 문자열이 아니라 URI — 등록된 주소를 다시 인코딩하지 않는다
 
             httpStatus = response.getStatusCode().value();
             delivered  = response.getStatusCode().is2xxSuccessful();

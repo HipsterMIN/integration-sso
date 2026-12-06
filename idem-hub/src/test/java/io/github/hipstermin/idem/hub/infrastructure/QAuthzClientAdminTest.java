@@ -90,6 +90,49 @@ class QAuthzClientAdminTest {
     }
 
     @Test
+    @DisplayName("회수 사유는 한 번만 인코딩돼 나간다 — 한글 사유가 authz 에 %ED… 로 남지 않는다(종전: 인코딩한 문자열을 URI 템플릿으로 넘겨 두 번 인코딩됐다)")
+    void reasonIsEncodedOnce() {
+        server.expect(requestTo("http://authz.test/api/v1/internal/authz/assignments?qimUserId=u1&agencyCode=AG1&revokedBy=admin"
+                        + "&reason=%ED%87%B4%EC%82%AC%20%EC%B2%98%EB%A6%AC"))
+                .andExpect(method(HttpMethod.DELETE)).andRespond(withNoContent());
+        server.expect(requestTo("http://authz.test/api/v1/internal/authz/grants?qimUserId=u1&agencyCode=AG1&roleCode=MANAGER&revokedBy=admin"
+                        + "&reason=%EA%B6%8C%ED%95%9C%20%EC%A1%B0%EC%A0%95"))
+                .andExpect(method(HttpMethod.DELETE)).andRespond(withNoContent());
+
+        sut.unassign("AG1", "u1", "admin", "퇴사 처리", "c");
+        sut.revokeRole("AG1", "u1", "MANAGER", "admin", "권한 조정", "c");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("회수 사유는 무슨 글자가 들었든 authz 가 그대로 읽는다 — 더하기 · 빈칸 · & = % · 중괄호. 다른 매개변수로 새지 않는다")
+    void reasonArrivesAsGiven() {
+        for (String reason : RegisteredUrlTest.OPAQUE) {
+            server.reset();
+            server.expect(request -> {
+                String uri = request.getURI().toString();
+                assertThat(request.getURI().getPath()).isEqualTo("/api/v1/internal/authz/assignments");
+                assertThat(RegisteredUrlTest.received(uri, "reason")).as(uri).isEqualTo(reason);
+                assertThat(RegisteredUrlTest.received(uri, "qimUserId")).isEqualTo("u1");
+                assertThat(RegisteredUrlTest.received(uri, "agencyCode")).isEqualTo("AG1");
+                assertThat(RegisteredUrlTest.received(uri, "revokedBy")).isEqualTo("ops+admin@idem");
+                assertThat(request.getURI().getRawQuery().split("&")).hasSize(4);
+            }).andRespond(withNoContent());
+            server.expect(request -> {
+                String uri = request.getURI().toString();
+                assertThat(request.getURI().getPath()).isEqualTo("/api/v1/internal/authz/grants");
+                assertThat(RegisteredUrlTest.received(uri, "reason")).as(uri).isEqualTo(reason);
+                assertThat(RegisteredUrlTest.received(uri, "roleCode")).isEqualTo("MANAGER");
+                assertThat(request.getURI().getRawQuery().split("&")).hasSize(5);
+            }).andRespond(withNoContent());
+
+            sut.unassign("AG1", "u1", "ops+admin@idem", reason, "c");
+            sut.revokeRole("AG1", "u1", "MANAGER", "ops+admin@idem", reason, "c");
+            server.verify();
+        }
+    }
+
+    @Test
     @DisplayName("authz 404 → E-IDO-127, 409 → E-IDO-128, 400 → E-IDO-129(본문 포함), 5xx → E-IDO-117, 비활성 → E-IDO-117")
     void errorMapping() {
         server.expect(requestTo("http://authz.test/api/v1/internal/authz/roles?agencyCode=AG1"))

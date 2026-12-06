@@ -133,4 +133,27 @@ class AssignmentAdminIntegrationTest extends IntegrationTestBase {
         assertThat(((Number) page.getBody().get("total")).intValue()).isGreaterThanOrEqualTo(1);
         assertThat(((List<Map<String, Object>>) page.getBody().get("items")).stream().map(m -> m.get("agencyCode"))).contains(AG);
     }
+
+    @Test
+    @DisplayName("회수 사유는 authz 가 그대로 읽는다 — 한글 · 빈칸 · 더하기 · & = %(콘솔이 보내는 꼴로, 실제 HTTP). 종전에는 두 번 인코딩돼 %ED… 로 남았다")
+    void revokeReasonArrivesAsTyped() {
+        stubFor(delete(urlPathEqualTo("/api/v1/internal/authz/grants")).willReturn(aResponse().withStatus(204)));
+        stubFor(delete(urlPathEqualTo("/api/v1/internal/authz/assignments")).willReturn(aResponse().withStatus(204)));
+        String svc = base() + "/api/v1/admin/services/" + AG;
+        String reason = "퇴사 처리 (C+ → 이관 100% & 종료=예)";
+        String typed = java.net.URLEncoder.encode(reason, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20");      // 콘솔의 encodeURIComponent
+
+        assertThat(restTemplate.exchange(java.net.URI.create(svc + "/assignments/u-1/roles/MANAGER?reason=" + typed), HttpMethod.DELETE,
+                new HttpEntity<>(admin()), String.class).getStatusCode().value()).isEqualTo(204);
+        assertThat(restTemplate.exchange(java.net.URI.create(svc + "/assignments/u-1?reason=" + typed), HttpMethod.DELETE,
+                new HttpEntity<>(admin()), String.class).getStatusCode().value()).isEqualTo(204);
+
+        WireMock.verify(deleteRequestedFor(urlPathEqualTo("/api/v1/internal/authz/grants")).withQueryParam("roleCode", equalTo("MANAGER"))
+                .withQueryParam("reason", equalTo(reason)));
+        WireMock.verify(deleteRequestedFor(urlPathEqualTo("/api/v1/internal/authz/assignments")).withQueryParam("qimUserId", equalTo("u-1"))
+                .withQueryParam("reason", equalTo(reason)));
+        // 주소에는 한 번만 인코딩돼 실린다 — 더하기는 %2B, 빈칸은 %20, 퍼센트는 %25
+        String sent = WireMock.findAll(deleteRequestedFor(urlPathEqualTo("/api/v1/internal/authz/assignments"))).get(0).getUrl();
+        assertThat(sent).contains("reason=%ED%87%B4%EC%82%AC%20%EC%B2%98%EB%A6%AC%20%28C%2B%20").contains("100%25%20%26%20").doesNotContain("%25ED").doesNotContain("+");
+    }
 }

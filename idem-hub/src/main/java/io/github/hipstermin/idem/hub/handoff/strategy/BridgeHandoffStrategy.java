@@ -5,6 +5,7 @@ import io.github.hipstermin.idem.common.domain.HandoffTicket;
 import io.github.hipstermin.idem.hub.domain.AgencyMeta;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyMetaRepository;
+import io.github.hipstermin.idem.hub.infrastructure.RegisteredUrl;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -78,7 +79,7 @@ public class BridgeHandoffStrategy implements HandoffStrategy {
             headers.set("X-Source-System",  "idem-hub");
 
             ResponseEntity<String> resp = restTemplate.exchange(
-                    pushUrl, HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
+                    RegisteredUrl.toUri(pushUrl), HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
 
             if (resp.getStatusCode().is2xxSuccessful()) {
                 log.info("[BridgeStrategy] Bridge 푸시 성공: ticketId={} bridge={} cid={}",
