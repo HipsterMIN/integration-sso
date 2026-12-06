@@ -626,7 +626,7 @@ FE → 200 { conversion_session_id, user_type, expires_at }
 |--------|------|-----------|
 | **L1** | FE `Step8.tsx isSafeRedirectUri()` | `REACT_APP_REDIRECT_ALLOWED_ORIGINS` 환경변수 와일드카드 매칭 |
 | **L2** | BE `FeSessionServiceImpl.isValidReturnUrl()` | `allowed-return-urls` YAML 목록 (환경변수 `${ALLOWED_URL_*}`) |
-| **L3** | BE `CallbackUrlValidator.validate()` | `agency_meta.callback_whitelist` DB JSONB — 완전일치/와일드카드/접두사 3단계 |
+| **L3** | BE `CallbackUrlValidator.validate()` | `agency_meta.callback_whitelist` DB JSONB — 완전일치/와일드카드(https 만)/접두사 3단계. 와일드카드 · 접두사는 경로의 점 구간(`..`)을 받지 않는다 |
 
 ### 운영 배포 필수 환경변수 (유관기관 전환)
 

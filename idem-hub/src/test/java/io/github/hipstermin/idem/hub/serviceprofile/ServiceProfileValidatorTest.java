@@ -123,6 +123,58 @@ class ServiceProfileValidatorTest {
     }
 
     @Test
+    @DisplayName("2.0 fix-2 OIDC_RP: redirect URI 는 주소로 읽혀야 한다 — 앞머리(https://)만 맞고 빈칸 · 줄바꿈 · 중괄호 · 역슬래시가 든 값, 호스트가 없는 값은 위반")
+    void oidcRp_urisMustParse() throws Exception {
+        String base = """
+                {"schemaVersion":1,"service":{"code":"AG","name":"x"},
+                 "protocol":{"type":"OIDC_RP","oidc":{"redirectUris":["%s"],"postLogoutRedirectUris":["%s"]}},
+                 "policy":{"minAuthLevel":"L1"}}
+                """;
+        String good = "https://rp.example.org/cb?x=%2Fhome";
+        assertThat(validator.violations(json(base.formatted(good, good)))).isEmpty();
+        assertThat(validator.violations(json(base.formatted("http://localhost:8084/cb", "http://127.0.0.1:9922/rp/logged-out?from=idem")))).isEmpty();
+
+        for (String bad : List.of("https://rp.example.org/c b", "https://rp.example.org/cb\\nSet-Cookie: x", "https://rp.example.org/{tenant}/cb",
+                "https://rp.example.org\\\\evil", "https://", "https:///cb", "https://rp.example.org/cb?x=100%")) {
+            assertThat(validator.violations(json(base.formatted(bad, good)))).as("redirectUris %s", bad)
+                    .anySatisfy(m -> assertThat(m).startsWith("protocol.oidc.redirectUris"));
+            assertThat(validator.violations(json(base.formatted(good, bad)))).as("postLogoutRedirectUris %s", bad)
+                    .anySatisfy(m -> assertThat(m).startsWith("protocol.oidc.postLogoutRedirectUris"));
+        }
+    }
+
+    @Test
+    @DisplayName("2.0 fix-2 endpoints: callbackWhitelist 는 절대 http(s) URL 이거나 *.domain.tld 꼴 — 스킴 없는 값 · 주소로 읽히지 않는 값 · *.com 은 위반. bridge · apacheGate · ssoEntry 도 주소여야 한다")
+    void endpoints_addressesMustParse() throws Exception {
+        String base = """
+                {"schemaVersion":1,"service":{"code":"AG","name":"x"},
+                 "protocol":{"type":"DIRECT","endpoints":{"callbackWhitelist":["%s"]}},
+                 "policy":{"minAuthLevel":"L1"}}
+                """;
+        for (String good : List.of("https://agency.example.org/cb", "https://agency.example.org", "http://portal.example.go.kr:8444/idem/callback",
+                "http://localhost:8084/agency/callback", "*.agency.example.com", "*.bizinfo.go.kr", "https://agency.example.org/cb?next=%2Fhome")) {
+            assertThat(validator.violations(json(base.formatted(good)))).as(good).isEmpty();
+        }
+        for (String bad : List.of("agency.example.org/cb", "//agency.example.org/cb", "ftp://agency.example.org/cb", "myapp://callback",
+                "https://agency.example.org/c b", "https://agency.example.org/{x}", "https://agency.example.org/*", "https://*.example.org/cb",
+                "https://agency.example.org/cb#frag", "https://", "*.com", "*.", "*.exa mple.com", "*.example.com/cb")) {
+            assertThat(validator.violations(json(base.formatted(bad)))).as(bad)
+                    .anySatisfy(m -> assertThat(m).startsWith("protocol.endpoints.callbackWhitelist"));
+        }
+
+        String others = """
+                {"schemaVersion":1,"service":{"code":"AG","name":"x"},
+                 "protocol":{"type":"BRIDGE","endpoints":{"bridge":"%s","apacheGate":"%s","ssoEntry":"%s"}},
+                 "policy":{"minAuthLevel":"L1"}}
+                """;
+        String ok = "https://b.example.org/push";
+        assertThat(validator.violations(json(others.formatted(ok, "http://gw.agency.local:8080/idem?zone=a%2Fb", "https://b.example.org/sso")))).isEmpty();
+        assertThat(validator.violations(json(others.formatted("b.example.org/push", ok, ok)))).anySatisfy(m -> assertThat(m).startsWith("protocol.endpoints.bridge"));
+        assertThat(validator.violations(json(others.formatted(ok, "https://gw.example.org/a b", ok)))).anySatisfy(m -> assertThat(m).startsWith("protocol.endpoints.apacheGate"));
+        assertThat(validator.violations(json(others.formatted(ok, ok, "https://b.example.org/{sso}")))).anySatisfy(m -> assertThat(m).startsWith("protocol.endpoints.ssoEntry"));
+    }
+
+    @Test
     @DisplayName("1.0.1 (3차 점검 M15): backchannelLogoutUri 는 공개 http(s) 호스트만 — 내부·루프백·사설망·컨테이너 이름은 SSRF 라 거부")
     void oidcRp_backchannelLogoutUri() throws Exception {
         String tpl = """

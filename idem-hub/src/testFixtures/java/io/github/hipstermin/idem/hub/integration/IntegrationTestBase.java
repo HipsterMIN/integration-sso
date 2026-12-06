@@ -170,5 +170,18 @@ public abstract class IntegrationTestBase {
         registry.add("idem.hub.rate-limit.enabled",           () -> "true");
         registry.add("idem.hub.rate-limit.default-tps",       () -> "200");
         registry.add("idem.hub.rate-limit.default-daily-limit", () -> "1000000");
+
+        // 인증 경로의 IP 당 한도(초 20 · 분 100 · 하루 1,000)는 올려 둔다 — 통합 테스트는 전부 127.0.0.1 에서 오고, 한 클래스가 같은 1초에
+        // 요청을 20개 넘게 보내면 21번째부터 429 다. 2.0 fix-2 에서 HandoffLoginIntegrationTest 가 그랬다 — 한도를 받는 요청이 19개에서
+        // 26개로 늘었고 그 가운데 25개가 이어진 2초에 들어 있어(실측 8 + 17), 초의 경계가 어긋난 실행에서 마지막 요청(한 번 쓴 바인드 코드의
+        // "두 번째는 401")이 429 로 왔다. 한도 자체는 단위 테스트(AuthRateLimitInterceptorTest)가 본다
+        registry.add("idem.hub.auth.rate-limit.tps", () -> "100000");
+        registry.add("idem.hub.auth.rate-limit.per-minute", () -> "100000");
+        registry.add("idem.hub.auth.rate-limit.daily", () -> "1000000");
+
+        // 테스트의 HTTP 클라이언트(TestRestTemplate)는 쿠키를 기억하지 않는다 — Spring Boot 4 부터 기본이 "기억한다" 다(Apache HttpClient).
+        // 기억하면 한 클래스의 로그인이 같은 컨텍스트를 쓰는 다음 클래스에 남는다: 쿠키 없이 보낸 요청에 세션 쿠키가 실려 "무인증은 401" 이
+        // 200 이 된다(2.0 fix-2 에서 클래스 순서가 바뀌자 AdminAuthIntegrationTest 가 그랬다). 쿠키는 테스트가 헤더로 직접 싣는다
+        registry.add("spring.http.clients.cookie-handling", () -> "disable");
     }
 }

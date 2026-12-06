@@ -21,6 +21,7 @@ import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEnti
 import io.github.hipstermin.idem.hub.infrastructure.jpa.repository.AgencyMetaJpaRepository;
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -202,6 +203,33 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
                 + "&callback=https%3A%2F%2Fagency.example.org%2Fcb"), String.class);
         assertThat(oidc.getStatusCode().value()).isEqualTo(400);
         assertThat(oidc.getBody()).contains("E-IDO-121");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-2: 와일드카드 규칙은 https 만 맞고, 경로의 점 구간은 접두사 밖으로 나가므로 403 — 콜백으로 되돌리지 않는다(실제 HTTP)")
+    void entryCallbackRules() {
+        AgencyMetaJpaEntity e = agencyMetaJpaRepository.findById(AGENCY).orElseThrow();
+        e.setCallbackWhitelist("[\"*.example.org\",\"https://app.example.net/idem\"]");
+        agencyMetaJpaRepository.save(e);
+        String entry = base + "/api/v1/handoff/login?service=" + AGENCY + "&provider=MOCK&callback=";
+
+        // 와일드카드: https 는 지나고(MOCK 로그인으로 넘어간다), http 로 내려간 것 · 다른 스킴은 403
+        assertThat(http.getForEntity(URI.create(entry + "https%3A%2F%2Fagency.example.org%2Fcb"), String.class).getStatusCode().value()).isEqualTo(302);
+        for (String bad : List.of("http%3A%2F%2Fagency.example.org%2Fcb", "myapp%3A%2F%2Fagency.example.org%2Fcb", "javascript%3A%2F%2Fagency.example.org%2F%250aalert(1)")) {
+            ResponseEntity<String> res = http.getForEntity(URI.create(entry + bad), String.class);
+            assertThat(res.getStatusCode().value()).as(bad).isEqualTo(403);
+            assertThat(res.getBody()).contains("E-AGENCY-304");
+            assertThat(res.getHeaders().getFirst(HttpHeaders.LOCATION)).isNull();
+        }
+
+        // 접두사: 그 경로 아래는 지나고, 점 구간으로 밖에 나가는 것은 403 (인코딩된 점도, 경로 매개변수가 붙은 것도)
+        assertThat(http.getForEntity(URI.create(entry + "https%3A%2F%2Fapp.example.net%2Fidem%2Fcb"), String.class).getStatusCode().value()).isEqualTo(302);
+        for (String bad : List.of("https%3A%2F%2Fapp.example.net%2Fidem%2F..%2Fadmin", "https%3A%2F%2Fapp.example.net%2Fidem%2F%252e%252e%2Fadmin",
+                "https%3A%2F%2Fapp.example.net%2Fidem%2F..%3Bx%2Fadmin")) {
+            ResponseEntity<String> res = http.getForEntity(URI.create(entry + bad), String.class);
+            assertThat(res.getStatusCode().value()).as(bad).isEqualTo(403);
+            assertThat(res.getHeaders().getFirst(HttpHeaders.LOCATION)).isNull();
+        }
     }
 
     @Test

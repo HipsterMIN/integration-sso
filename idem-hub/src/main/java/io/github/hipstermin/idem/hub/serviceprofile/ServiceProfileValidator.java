@@ -68,6 +68,7 @@ public class ServiceProfileValidator {
         List<String> out = new ArrayList<>();
         out.addAll(oidcViolations(profile.get("protocol")));
         out.addAll(scimViolations(profile.get("protocol")));
+        out.addAll(endpointViolations(profile.get("protocol")));
         JsonNode identity = profile.get("identity");
         if (identity == null || identity.isNull()) return out;
 
@@ -165,7 +166,8 @@ public class ServiceProfileValidator {
             if (uris == null || !uris.isArray()) continue;
             for (JsonNode u : uris) {
                 String v = JsonNodes.asText(u, "");
-                if (v.contains("*") || v.contains("#") || !(v.startsWith("https://") || v.startsWith("http://"))) {
+                // 2.0 PR-2.0-fix-2: 앞머리만 보지 않는다 — 주소로 읽혀야 한다(빈칸 · 줄바꿈 · 중괄호가 든 값은 gate 가 client 를 만들다 실패한다)
+                if (v.contains("*") || v.contains("#") || !(v.startsWith("https://") || v.startsWith("http://")) || !isAddress(v)) {
                     out.add("protocol.oidc." + field + ": '" + v + "' — 절대 http(s) URL 이어야 하며 와일드카드·fragment 는 허용하지 않습니다");
                 }
             }
@@ -185,6 +187,63 @@ public class ServiceProfileValidator {
             }
         }
         return out;
+    }
+
+    /** 와일드카드 콜백 규칙의 꼴 — {@code *.domain.tld}. 도메인은 두 마디 이상이어야 한다({@code *.com} 은 모든 .com 이다). */
+    private static final java.util.regex.Pattern WILDCARD_HOST = java.util.regex.Pattern.compile("^\\*\\.[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$");
+
+    /**
+     * 2.0 PR-2.0-fix-2 — {@code protocol.endpoints} 의 주소들. 스키마의 {@code format: uri} 는 검사가 아니라 설명이다(2020-12 초안) —
+     * 주소로 읽히는지는 여기서 본다.
+     * <ul>
+     *   <li>{@code callbackWhitelist[]}: 절대 http(s) URL(정확한 주소 또는 접두사) 이거나 {@code *.domain.tld} 꼴의 와일드카드</li>
+     *   <li>{@code bridge} · {@code apacheGate} · {@code ssoEntry}: 절대 http(s) URL</li>
+     * </ul>
+     */
+    static List<String> endpointViolations(JsonNode protocol) {
+        List<String> out = new ArrayList<>();
+        JsonNode endpoints = protocol != null ? protocol.get("endpoints") : null;
+        if (endpoints == null || endpoints.isNull()) return out;
+        JsonNode whitelist = endpoints.get("callbackWhitelist");
+        if (whitelist != null && whitelist.isArray()) {
+            for (JsonNode item : whitelist) {
+                String violation = callbackWhitelistViolation(JsonNodes.asText(item, ""));
+                if (violation != null) out.add("protocol.endpoints.callbackWhitelist: " + violation);
+            }
+        }
+        for (String field : List.of("bridge", "apacheGate", "ssoEntry")) {
+            String v = JsonNodes.asText(endpoints.path(field), null);
+            if (v == null || v.isBlank()) continue;
+            if (!isWebUrl(v)) out.add("protocol.endpoints." + field + ": '" + v + "' — 절대 http(s) URL 이어야 합니다");
+        }
+        return out;
+    }
+
+    /**
+     * 콜백 화이트리스트 한 줄의 위반 — 없으면 null. 절대 http(s) URL(정확한 주소 또는 접두사)이거나 {@code *.domain.tld} 꼴의 와일드카드여야 한다.
+     * 기관 등록 API(1.0 호환)도 같은 규칙을 쓴다.
+     */
+    public static String callbackWhitelistViolation(String v) {
+        if (v == null) return "값이 비었습니다";
+        if (v.startsWith("*.")) {
+            return WILDCARD_HOST.matcher(v).matches() ? null : "'" + v + "' — 와일드카드는 *.domain.tld 꼴이어야 합니다 (도메인은 두 마디 이상)";
+        }
+        return !v.contains("*") && !v.contains("#") && isWebUrl(v) ? null : "'" + v + "' — 절대 http(s) URL 이거나 *.domain.tld 꼴이어야 합니다";
+    }
+
+    /** 절대 http(s) URL 인가 — 주소로 읽히고 호스트 자리가 있다. */
+    public static boolean isWebUrl(String v) {
+        return v != null && (v.startsWith("https://") || v.startsWith("http://")) && isAddress(v);
+    }
+
+    /** 주소로 읽히는가 — 스킴과 호스트 자리(권한부)가 있어야 한다. 빈칸 · 줄바꿈 · 역슬래시 · 중괄호가 든 값은 주소가 아니다. */
+    static boolean isAddress(String url) {
+        try {
+            java.net.URI uri = java.net.URI.create(url);
+            return uri.getScheme() != null && uri.getRawAuthority() != null && !uri.getRawAuthority().isEmpty();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     static String hostOf(String url) {
