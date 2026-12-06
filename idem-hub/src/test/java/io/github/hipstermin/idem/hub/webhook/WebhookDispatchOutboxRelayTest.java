@@ -460,6 +460,83 @@ class WebhookDispatchOutboxRelayTest {
     }
 
     // ═══════════════════════════════════════════════════════════════════════
+    // 2.0 fix-3 — 본문은 바이트로 보내고 Content-Length 는 그 길이다
+    // ═══════════════════════════════════════════════════════════════════════
+    @Nested
+    @DisplayName("본문과 Content-Length")
+    class BodyTests {
+
+        private static final String KOREAN_PAYLOAD = "{\"eventType\":\"HANDOFF_REVOKED\",\"revokeReason\":\"관리자 회수 — 분실 신고\"}";
+
+        private void pendingPayload(String endpointUrl, String payload) {
+            Map<String, Object> row = new java.util.HashMap<>(buildRow(0, 3));
+            row.put("endpoint_url", endpointUrl);
+            row.put("payload", payload);
+            given(jdbcTemplate.queryForList(anyString(), (Object[]) any())).willReturn(List.of(row));
+        }
+
+        @Test
+        @DisplayName("본문에 한글이 있어도 나간다 — Content-Length 는 바이트 수다(종전: 글자 수를 적어 요청이 나가지 못했다). 운영과 같은 요청 공장 · 실제 소켓")
+        void nonAsciiPayloadIsSentWhole() throws Exception {
+            List<String> lengths = new java.util.concurrent.CopyOnWriteArrayList<>();
+            List<byte[]> bodies = new java.util.concurrent.CopyOnWriteArrayList<>();
+            com.sun.net.httpserver.HttpServer agency = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            agency.createContext("/hook", exchange -> {
+                lengths.add(exchange.getRequestHeaders().getFirst("Content-Length"));
+                bodies.add(exchange.getRequestBody().readAllBytes());
+                exchange.sendResponseHeaders(200, -1);
+                exchange.close();
+            });
+            agency.start();
+            try {
+                // IdoWebConfig#webhookRestTemplate 과 같은 요청 공장 — 적은 길이와 본문이 다르면 이 공장이 요청을 끊는다("too many bytes written")
+                org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+                factory.setConnectTimeout(java.time.Duration.ofSeconds(3));
+                factory.setReadTimeout(java.time.Duration.ofSeconds(5));
+                RestTemplate real = io.github.hipstermin.idem.common.http.HttpClientJson.pin(new RestTemplate(factory));
+                WebhookDispatchOutboxRelay withRealClient = new WebhookDispatchOutboxRelay(jdbcTemplate, real, webhookDispatcherService, auditLogPublisher, signingSecrets);
+                ReflectionTestUtils.setField(withRealClient, "relayEnabled", true);
+                ReflectionTestUtils.setField(withRealClient, "relayBatchSize", 50);
+                ReflectionTestUtils.setField(withRealClient, "defaultMaxRetry", 3);
+                ReflectionTestUtils.setField(withRealClient, "platformVersion", "1.0");
+                pendingPayload("http://127.0.0.1:" + agency.getAddress().getPort() + "/hook", KOREAN_PAYLOAD);
+
+                withRealClient.relay();
+
+                byte[] expected = KOREAN_PAYLOAD.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                assertThat(expected.length).as("이 본문은 글자 수와 바이트 수가 다르다").isGreaterThan(KOREAN_PAYLOAD.length());
+                assertThat(bodies).as("기관이 받은 요청").hasSize(1);
+                assertThat(bodies.get(0)).isEqualTo(expected);
+                assertThat(lengths).containsExactly(String.valueOf(expected.length));
+                then(auditLogPublisher).should().publish(argThat(entry -> "WEBHOOK_DISPATCHED".equals(entry.eventAction())));
+            } finally {
+                agency.stop(0);
+            }
+        }
+
+        @Test
+        @DisplayName("서명한 글과 보내는 바이트가 같다 — 서명 대상은 'epochSec.본문' 이고, 보내는 본문은 그 본문의 UTF-8 바이트이며 Content-Length 가 그 길이다")
+        void signedTextEqualsSentBytes() {
+            pendingPayload(ENDPOINT_URL, KOREAN_PAYLOAD);
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class))).willReturn(ResponseEntity.ok("OK"));
+
+            sut.relay();
+
+            ArgumentCaptor<String> signed = ArgumentCaptor.forClass(String.class);
+            then(webhookDispatcherService).should().computeHmacSignature(signed.capture(), any());
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            ArgumentCaptor<org.springframework.http.HttpEntity<?>> sent = (ArgumentCaptor) ArgumentCaptor.forClass(org.springframework.http.HttpEntity.class);
+            then(restTemplate).should().exchange(any(URI.class), eq(HttpMethod.POST), sent.capture(), eq(String.class));
+            assertThat(sent.getValue().getBody()).isInstanceOf(byte[].class);
+            byte[] body = (byte[]) sent.getValue().getBody();
+            assertThat(new String(body, java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(KOREAN_PAYLOAD);
+            assertThat(signed.getValue()).endsWith("." + KOREAN_PAYLOAD);
+            assertThat(sent.getValue().getHeaders().getContentLength()).isEqualTo(body.length);
+            assertThat(sent.getValue().getHeaders().getContentType()).isEqualTo(org.springframework.http.MediaType.APPLICATION_JSON);
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
     // 1.1.1 G1-4 — 서명 비밀 봉인
     // ═══════════════════════════════════════════════════════════════════════
     @Nested

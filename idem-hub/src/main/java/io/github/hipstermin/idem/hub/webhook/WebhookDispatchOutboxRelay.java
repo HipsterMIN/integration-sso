@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.webhook;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.infrastructure.RegisteredUrl;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -192,14 +193,16 @@ public class WebhookDispatchOutboxRelay {
             String signTarget = timestamp + "." + payloadJson;
             String signature  = webhookDispatcherService.computeHmacSignature(signTarget, signingSecret);
 
-            // ② HTTP 헤더 구성
-            HttpHeaders headers = buildHeaders(correlationId, signature, timestamp, payloadJson.length());
+            // ② HTTP 헤더 구성 — 본문은 바이트로 보낸다: 서명한 것과 보내는 것이 같은 바이트이고 Content-Length 가 그 길이다.
+            //    종전에는 글자 수(String.length())를 적었다 — 본문에 한글이 있으면 바이트가 더 많아 요청이 나가지 못했다(2.0 PR-2.0-fix-3)
+            byte[] body = payloadJson.getBytes(StandardCharsets.UTF_8);
+            HttpHeaders headers = buildHeaders(correlationId, signature, timestamp, body.length);
 
             // ③ HTTP POST 실행
             ResponseEntity<String> response = restTemplate.exchange(
                     RegisteredUrl.toUri(endpointUrl),      // 문자열로 넘기면 URI 템플릿이 된다 — 등록된 주소의 %XX 가 한 번 더 인코딩된다
                     HttpMethod.POST,
-                    new HttpEntity<>(payloadJson, headers),
+                    new HttpEntity<>(body, headers),
                     String.class
             );
 
@@ -426,7 +429,7 @@ public class WebhookDispatchOutboxRelay {
             headers.set("X-Correlation-Id", correlationId);
         }
 
-        // Content-Length 명시 (일부 기관 방화벽 요구사항)
+        // Content-Length 명시 (일부 기관 방화벽 요구사항) — 본문의 바이트 수다
         headers.setContentLength(contentLength);
 
         // Accept: application/json (기관 응답 형식 강제)
