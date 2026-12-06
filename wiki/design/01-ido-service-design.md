@@ -308,6 +308,6 @@ GET /internal/slo/metrics
 |--------|------|------|
 | **L1 (FE)** | `Step8.tsx isSafeRedirectUri()` | `REACT_APP_REDIRECT_ALLOWED_ORIGINS` 환경변수 기반 와일드카드 매칭 |
 | **L2 (BE)** | `FeSessionServiceImpl.isValidReturnUrl()` | `ido.fe.allowed-return-urls` YAML (환경변수 `${ALLOWED_URL_*}`) |
-| **L3 (BE)** | `CallbackUrlValidator.validate()` | `agency_meta.callback_whitelist` PostgreSQL JSONB — 완전일치/와일드카드/접두사 |
+| **L3 (BE)** | `CallbackUrlValidator.validate()` | `agency_meta.callback_whitelist` PostgreSQL JSONB — 완전일치/와일드카드(https 만)/접두사. 와일드카드 · 접두사는 경로의 점 구간(`..`)을 받지 않는다 |
 
 > **참조**: GUIDE-001~004 상세 가이드 → `wiki/guide/` 디렉토리

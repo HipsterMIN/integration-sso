@@ -120,6 +120,51 @@ class AgencyAdminServiceTest {
 
     // ── 1.1.1 G1-4 웹훅 서명 비밀 ─────────────────────────────────────────────
 
+    @Test
+    @DisplayName("2.0 fix-2 등록: 주소 입력은 주소로 읽혀야 한다 — 스킴 없는 콜백 · 빈칸이 든 webhook 주소 · *.com 은 400 이고 저장하지 않는다")
+    void createAgency_addressesMustBeAddresses() {
+        for (AgencyCreateRequest bad : List.of(
+                AgencyCreateRequest.builder().agencyCode("AG_A").officialName("A").callbackWhitelist(List.of("agency.example.org/cb")).build(),
+                AgencyCreateRequest.builder().agencyCode("AG_A").officialName("A").callbackWhitelist(List.of("https://agency.example.org/cb", "*.com")).build(),
+                AgencyCreateRequest.builder().agencyCode("AG_A").officialName("A").callbackWhitelist(List.of("myapp://callback")).build(),
+                AgencyCreateRequest.builder().agencyCode("AG_A").officialName("A").webhookEndpoint("https://agency.example.org/hook path").build(),
+                AgencyCreateRequest.builder().agencyCode("AG_A").officialName("A").webhookEndpoint("agency.example.org/hook").build(),
+                AgencyCreateRequest.builder().agencyCode("AG_A").officialName("A").bridgeEndpoint("https://bridge.example.org/{tenant}").build(),
+                AgencyCreateRequest.builder().agencyCode("AG_A").officialName("A").apacheGateEndpoint("ftp://gw.example.org/x").build())) {
+            assertThatThrownBy(() -> service.createAgency(bad, "admin")).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageMatching("(callbackWhitelist|webhookEndpoint|bridgeEndpoint|apacheGateEndpoint): '.*");
+        }
+        verify(jpaRepository, never()).save(any());
+        verify(jpaRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("2.0 fix-2 등록: 맞는 주소는 종전대로 저장한다 — https · http(개발) · 와일드카드 · 인코딩된 쿼리")
+    void createAgency_goodAddressesStored() {
+        AgencyCreateRequest req = AgencyCreateRequest.builder().agencyCode("AG_OK").officialName("OK")
+                .callbackWhitelist(List.of("https://agency.example.org/cb", "http://localhost:8084/agency/callback", "*.agency.example.org"))
+                .bridgeEndpoint("https://bridge.example.org/push?zone=a%2Fb").build();
+
+        service.createAgency(req, "admin");
+
+        ArgumentCaptor<AgencyMetaJpaEntity> saved = ArgumentCaptor.forClass(AgencyMetaJpaEntity.class);
+        verify(jpaRepository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getCallbackWhitelist()).contains("https://agency.example.org/cb").contains("*.agency.example.org");
+        assertThat(saved.getValue().getBridgeEndpoint()).isEqualTo("https://bridge.example.org/push?zone=a%2Fb");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-2 수정: 같은 규칙이다 — 틀린 주소는 400 이고 저장하지 않는다")
+    void updateAgency_addressesMustBeAddresses() {
+        agencyExists("AG_U2");
+
+        assertThatThrownBy(() -> service.updateAgency("AG_U2", AgencyCreateRequest.builder().webhookEndpoint("hook.example.org").build(), "admin"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("webhookEndpoint");
+        assertThatThrownBy(() -> service.updateAgency("AG_U2", AgencyCreateRequest.builder().callbackWhitelist(List.of("https://a.example.org/c b")).build(), "admin"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("callbackWhitelist");
+        verify(jpaRepository, never()).save(any());
+    }
+
     private void agencyExists(String code) {
         lenient().when(jpaRepository.findById(code)).thenReturn(java.util.Optional.of(
                 AgencyMetaJpaEntity.builder().agencyCode(code).officialName("x").minAuthLevel("L1").policyVersion("1.0").apiKeyHash("h").active(true).build()));

@@ -229,6 +229,108 @@ class CallbackUrlValidatorTest {
     // ════════════════════════════════════════════════════════════════════════
     // Nested 4: 접두사 일치 검증 (prefix match)
     // ════════════════════════════════════════════════════════════════════════
+    // ════════════════════════════════════════════════════════════════════════
+    // 2.0 PR-2.0-fix-2: 와일드카드는 https 만 · 경로의 점 구간 · 로그에 찍는 꼴
+    // ════════════════════════════════════════════════════════════════════════
+    @Nested
+    @DisplayName("와일드카드의 스킴 · 경로의 점 구간 (2.0 fix-2)")
+    class SchemeAndDotSegments {
+
+        private void blocked(String requested, List<String> whitelist) {
+            assertThatThrownBy(() -> validator.validate(requested, whitelist, CID)).as(requested)
+                    .isInstanceOf(PlatformException.class)
+                    .satisfies(ex -> assertThat(((PlatformException) ex).getErrorCode()).isEqualTo(PlatformErrorCode.AGENCY_CALLBACK_BLOCKED));
+        }
+
+        private void allowed(String requested, List<String> whitelist) {
+            assertThatCode(() -> validator.validate(requested, whitelist, CID)).as(requested).doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("와일드카드 규칙은 https 만 맞는다 — http 로 내려간 콜백 · 다른 스킴(javascript · 앱 스킴)은 호스트가 맞아도 차단")
+        void wildcard_httpsOnly() {
+            List<String> whitelist = List.of("*.agency.example.com");
+            allowed("https://auth.agency.example.com/callback", whitelist);
+            allowed("HTTPS://auth.agency.example.com:8443/callback?x=1", whitelist);
+            blocked("http://auth.agency.example.com/callback", whitelist);
+            blocked("javascript://auth.agency.example.com/%0aalert(1)", whitelist);
+            blocked("myapp://auth.agency.example.com/callback", whitelist);
+            blocked("ftp://auth.agency.example.com/callback", whitelist);
+        }
+
+        @Test
+        @DisplayName("http 콜백은 주소를 그대로 적거나 접두사로 적으면 된다 — 와일드카드와 같이 있어도")
+        void http_viaExactOrPrefix() {
+            List<String> whitelist = List.of("*.agency.example.com", "http://dev.agency.example.com:8084", "http://legacy.agency.example.com/cb");
+            allowed("http://dev.agency.example.com:8084/agency/callback", whitelist);
+            allowed("http://legacy.agency.example.com/cb", whitelist);
+            blocked("http://other.agency.example.com/callback", whitelist);
+        }
+
+        @Test
+        @DisplayName("접두사 규칙: 경로의 점 구간은 차단 — 브라우저가 접어서 적은 경로 밖으로 나간다. 인코딩된 점(%2e)과 역슬래시도 같이 본다")
+        void prefix_dotSegmentsBlocked() {
+            List<String> whitelist = List.of("https://agency.example.com/app");
+            for (String bad : List.of("https://agency.example.com/app/../admin", "https://agency.example.com/app/./cb", "https://agency.example.com/app/..",
+                    "https://agency.example.com/app/%2e%2e/admin", "https://agency.example.com/app/%2E%2E/admin", "https://agency.example.com/app/.%2e/admin",
+                    "https://agency.example.com/app/..\\admin", "https://agency.example.com/app/x/../../admin?y=1")) {
+                blocked(bad, whitelist);
+            }
+        }
+
+        @Test
+        @DisplayName("경로 매개변수가 붙은 점 구간(..;x)도 차단 — 서블릿 컨테이너는 ; 뒤를 떼고 구간을 접는다. 이름에 붙은 매개변수는 그대로 통과한다")
+        void prefix_dotSegmentsWithPathParametersBlocked() {
+            List<String> whitelist = List.of("https://agency.example.com/app");
+            for (String bad : List.of("https://agency.example.com/app/..;/admin", "https://agency.example.com/app/..;x=1/admin",
+                    "https://agency.example.com/app/.;a/cb", "https://agency.example.com/app/%2e%2E;jsessionid=AB/admin")) {
+                blocked(bad, whitelist);
+            }
+            for (String good : List.of("https://agency.example.com/app/cb;jsessionid=AB.CD", "https://agency.example.com/app/v1;a=../cb",
+                    "https://agency.example.com/app/;a=1/cb", "https://agency.example.com/app/cb?next=..;/x")) {
+                allowed(good, whitelist);
+            }
+        }
+
+        @Test
+        @DisplayName("점이 든 이름 · 쿼리 안의 점 구간은 그대로 통과한다 — 막는 것은 경로의 . 과 .. 구간뿐이다")
+        void prefix_dotsInNamesAllowed() {
+            List<String> whitelist = List.of("https://agency.example.com/app");
+            for (String good : List.of("https://agency.example.com/app/v1.2/cb.do", "https://agency.example.com/app/.well-known/cb", "https://agency.example.com/app/a..b/cb",
+                    "https://agency.example.com/app/cb?next=../x", "https://agency.example.com/app/cb?next=%2e%2e%2Fx", "https://agency.example.com/app")) {
+                allowed(good, whitelist);
+            }
+            assertThat(CallbackUrlValidator.hasDotSegment("https://agency.example.com")).isFalse();
+            assertThat(CallbackUrlValidator.hasDotSegment("https://agency.example.com?x=/../y")).isFalse();
+            assertThat(CallbackUrlValidator.hasDotSegment("https://agency.example.com/a#/../b")).isFalse();
+        }
+
+        @Test
+        @DisplayName("와일드카드 규칙도 경로의 점 구간은 차단. 정확히 적은 주소는 적은 그대로 맞는다")
+        void wildcard_dotSegmentsBlocked() {
+            blocked("https://auth.agency.example.com/app/../admin", List.of("*.agency.example.com"));
+            allowed("https://auth.agency.example.com/app/../admin", List.of("https://auth.agency.example.com/app/../admin"));
+        }
+
+        @Test
+        @DisplayName("주소로 읽히지 않는 값은 종전대로다 — 접두사 규칙은 글자로 보고(보낼 때 인코딩된다), 와일드카드 규칙은 받지 않는다")
+        void unparsable_asBefore() {
+            allowed("https://agency.example.com/cb?name=a b", List.of("https://agency.example.com"));
+            allowed("https://agency.example.com/cb?q={x}", List.of("https://agency.example.com"));
+            blocked("https://auth.agency.example.com/cb?name=a b", List.of("*.agency.example.com"));
+            blocked("https://agency.example.com\\@evil.example/", List.of("https://agency.example.com"));
+            blocked("https://agency.example.com@evil.example/", List.of("https://agency.example.com"));
+        }
+
+        @Test
+        @DisplayName("로그에 찍는 꼴: 줄바꿈 같은 제어 문자는 물음표가 된다 — 요청이 준 값으로 로그 줄을 꾸밀 수 없다. 500자에서 자른다")
+        void printable() {
+            assertThat(CallbackUrlValidator.printable("https://evil.example/x\r\n2026-12-06 WARN 가짜 줄\t끝")).isEqualTo("https://evil.example/x??2026-12-06 WARN 가짜 줄?끝");
+            assertThat(CallbackUrlValidator.printable("https://agency.example.com/cb?name=한글")).isEqualTo("https://agency.example.com/cb?name=한글");
+            assertThat(CallbackUrlValidator.printable("a".repeat(600))).hasSize(501).endsWith("…");
+        }
+    }
+
     @Nested
     @DisplayName("접두사 일치 검증 (prefix)")
     class PrefixMatch {

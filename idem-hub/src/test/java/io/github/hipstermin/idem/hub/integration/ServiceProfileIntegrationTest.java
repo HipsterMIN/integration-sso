@@ -128,6 +128,34 @@ class ServiceProfileIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    @DisplayName("2.0 fix-2: 주소로 읽히지 않는 값은 400 E-IDO-113 이고 저장하지 않는다 — 빈칸이 든 redirect URI, 스킴 없는 콜백, *.com (실제 HTTP)")
+    void putProfile_addressesMustParse() throws Exception {
+        String code = "TC_S2_BAD";
+        String oidc = "{\"schemaVersion\":1,\"service\":{\"code\":\"" + code + "\",\"name\":\"x\"},"
+                + "\"protocol\":{\"type\":\"OIDC_RP\",\"oidc\":{\"redirectUris\":[\"%s\"],\"postLogoutRedirectUris\":[\"%s\"]}},\"policy\":{\"minAuthLevel\":\"L1\"}}";
+        ResponseEntity<String> badRedirect = put(code, oidc.formatted("https://rp.example.org/c b", "https://rp.example.org/"));
+        assertThat(badRedirect.getStatusCode().value()).as(badRedirect.getBody()).isEqualTo(400);
+        assertThat(badRedirect.getBody()).contains("E-IDO-113").contains("protocol.oidc.redirectUris");
+        ResponseEntity<String> badAfter = put(code, oidc.formatted("https://rp.example.org/cb", "https://rp.example.org/{tenant}/bye"));
+        assertThat(badAfter.getStatusCode().value()).isEqualTo(400);
+        assertThat(badAfter.getBody()).contains("E-IDO-113").contains("protocol.oidc.postLogoutRedirectUris");
+
+        String direct = "{\"schemaVersion\":1,\"service\":{\"code\":\"" + code + "\",\"name\":\"x\"},"
+                + "\"protocol\":{\"type\":\"DIRECT\",\"endpoints\":{\"callbackWhitelist\":[\"%s\"]}},\"policy\":{\"minAuthLevel\":\"L1\"}}";
+        for (String bad : List.of("agency.example.org/cb", "*.com", "https://agency.example.org/c b")) {
+            ResponseEntity<String> res = put(code, direct.formatted(bad));
+            assertThat(res.getStatusCode().value()).as(bad).isEqualTo(400);
+            assertThat(res.getBody()).contains("E-IDO-113").contains("protocol.endpoints.callbackWhitelist");
+        }
+        assertThat(jpaRepository.findById(code)).isEmpty();
+
+        // 맞는 값은 종전대로 저장된다 — http(개발) · 와일드카드 · 인코딩된 쿼리
+        ResponseEntity<String> ok = put(code, direct.formatted("https://agency.example.org/cb?next=%2Fhome\",\"http://localhost:8084/agency/callback\",\"*.agency.example.org"));
+        assertThat(ok.getStatusCode().value()).as(ok.getBody()).isIn(200, 201);
+        assertThat(jpaRepository.findById(code)).isPresent();
+    }
+
+    @Test
     @DisplayName("레거시 경로로 만든 기관은 컬럼에서 합성돼 조회되고, 도메인 저장소로 고쳐도 프로파일 전용 항목은 남는다")
     void legacyRows_synthesizeAndStayInSync() throws Exception {
         String code = "TC_S2_LEGACY";

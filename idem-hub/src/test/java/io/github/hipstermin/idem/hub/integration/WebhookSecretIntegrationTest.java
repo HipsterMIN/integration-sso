@@ -156,4 +156,25 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM idem_hub.webhook_dispatch_outbox WHERE agency_code = ? AND correlation_id = 'cid-webhook-2'",
                 String.class, AG)).isEqualTo("DISPATCHED");
     }
+
+    @Test
+    @DisplayName("2.0 fix-2: 기관 등록 API 도 주소를 본다 — 스킴 없는 webhook 주소 · 빈칸이 든 콜백은 400 이고 기관이 생기지 않는다(실제 HTTP)")
+    void registrationRejectsNonAddresses() {
+        String template = """
+                {"agencyCode":"%s","officialName":"웹훅 기관","minAuthLevel":"L1","integrationType":"DIRECT",
+                 "callbackWhitelist":["%s"],"webhookEndpoint":"%s","webhookEnabled":true}
+                """;
+        for (String[] bad : new String[][] {
+                {"https://agency.example.org/cb", "agency.example.org/hook"},
+                {"https://agency.example.org/cb", "https://agency.example.org/ho ok"},
+                {"agency.example.org/cb", "https://agency.example.org/hook"},
+                {"*.org", "https://agency.example.org/hook"}}) {
+            ResponseEntity<String> res = restTemplate.exchange(base() + "/api/v1/admin/agencies", HttpMethod.POST,
+                    new HttpEntity<>(template.formatted(AG, bad[0], bad[1]), admin()), String.class);
+            assertThat(res.getStatusCode().value()).as(res.getBody()).isEqualTo(400);
+            assertThat(res.getBody()).contains("BAD_REQUEST");
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idem_hub.agency_meta WHERE agency_code = ?", Integer.class, AG)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idem_hub.agency_webhook_config WHERE agency_code = ?", Integer.class, AG)).isZero();
+    }
 }

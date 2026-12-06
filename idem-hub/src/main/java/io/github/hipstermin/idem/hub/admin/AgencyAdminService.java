@@ -11,7 +11,9 @@ import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEntity;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.repository.AgencyMetaJpaRepository;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfileMapper;
+import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfileValidator;
 import io.github.hipstermin.idem.hub.webhook.WebhookSigningSecrets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +59,7 @@ public class AgencyAdminService {
         if (jpaRepository.existsById(req.getAgencyCode())) {
             throw new IllegalArgumentException("이미 등록된 기관 코드: " + req.getAgencyCode());
         }
+        requireAddresses(req);
 
         AgencyMetaJpaEntity entity = AgencyMetaJpaEntity.builder()
                 .agencyCode(req.getAgencyCode())
@@ -92,6 +95,7 @@ public class AgencyAdminService {
     @Transactional
     public AgencyResponse updateAgency(String agencyCode, AgencyCreateRequest req, String adminId) {
         AgencyMetaJpaEntity entity = findOrThrow(agencyCode);
+        requireAddresses(req);
 
         if (req.getOfficialName()     != null) entity.setOfficialName(req.getOfficialName());
         if (req.getMinAuthLevel()     != null) entity.setMinAuthLevel(req.getMinAuthLevel());
@@ -114,6 +118,30 @@ public class AgencyAdminService {
 
         audit("AGENCY_UPDATED", agencyCode, null, adminId, AuditLogEvent.OUTCOME_SUCCESS);
         return toResponse(entity, req.getWebhookEndpoint(), req.getWebhookEnabled());
+    }
+
+    /**
+     * 2.0 PR-2.0-fix-2 — 주소 입력은 주소로 읽혀야 한다(프로파일 검증과 같은 규칙). 이 API 는 주소를 그대로 저장했다 —
+     * 스킴 없는 값이나 빈칸이 든 값이 들어가면 콜백 대조 · webhook 발송 때에야 드러난다. 위반은 400 이다.
+     */
+    private static void requireAddresses(AgencyCreateRequest req) {
+        List<String> violations = new ArrayList<>();
+        if (req.getCallbackWhitelist() != null) {
+            for (String entry : req.getCallbackWhitelist()) {
+                String violation = ServiceProfileValidator.callbackWhitelistViolation(entry);
+                if (violation != null) violations.add("callbackWhitelist: " + violation);
+            }
+        }
+        Map<String, String> urls = new LinkedHashMap<>();
+        urls.put("bridgeEndpoint", req.getBridgeEndpoint());
+        urls.put("apacheGateEndpoint", req.getApacheGateEndpoint());
+        urls.put("webhookEndpoint", req.getWebhookEndpoint());
+        urls.forEach((field, value) -> {
+            if (value != null && !value.isBlank() && !ServiceProfileValidator.isWebUrl(value)) {
+                violations.add(field + ": '" + value + "' — 절대 http(s) URL 이어야 합니다");
+            }
+        });
+        if (!violations.isEmpty()) throw new IllegalArgumentException(String.join("; ", violations));
     }
 
     // ── 기관 목록 조회 ─────────────────────────────────────────────────────
