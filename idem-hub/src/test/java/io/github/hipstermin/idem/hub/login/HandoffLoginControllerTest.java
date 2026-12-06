@@ -493,6 +493,69 @@ class HandoffLoginControllerTest {
     void appendQuery() {
         assertThat(HandoffLoginController.appendQuery("https://a.example/cb?x=1", Map.of("ticketId", "t"), "s t"))
                 .isEqualTo("https://a.example/cb?x=1&ticketId=t&state=s%20t");
+        assertThat(HandoffLoginController.appendQuery("https://a.example/cb", Map.of("ticketId", "t"), null)).isEqualTo("https://a.example/cb?ticketId=t");
+        assertThat(HandoffLoginController.appendQuery("https://a.example/cb", Map.of("ticketId", "t"), " ")).isEqualTo("https://a.example/cb?ticketId=t");
         assertThat(ReflectionTestUtils.getField(sut, "publicUrl")).isEqualTo("http://hub.test");
+    }
+
+    @Test
+    @DisplayName("appendQuery: state 의 더하기는 %2B 다(그대로 두면 받는 쪽이 빈칸으로 읽는다). 중괄호도 인코딩한다(그대로 두면 주소가 되지 않는다)")
+    void appendQuery_plusAndBraces() {
+        assertThat(HandoffLoginController.appendQuery("https://a.example/cb", Map.of("ticketId", "t"), "a+b"))
+                .isEqualTo("https://a.example/cb?ticketId=t&state=a%2Bb");
+        assertThat(HandoffLoginController.appendQuery("https://a.example/cb", Map.of("ticketId", "t"), "{\"n\":1}"))
+                .isEqualTo("https://a.example/cb?ticketId=t&state=%7B%22n%22%3A1%7D");
+    }
+
+    @Test
+    @DisplayName("appendQuery: 콜백 주소에 이미 인코딩된 값은 그대로 둔다 — %2F 가 %252F 가 되지 않는다")
+    void appendQuery_keepsEncodedCallback() {
+        assertThat(HandoffLoginController.appendQuery("https://a.example/cb?next=%2Fhome%3Fa%3D1", Map.of("ticketId", "t"), "s"))
+                .isEqualTo("https://a.example/cb?next=%2Fhome%3Fa%3D1&ticketId=t&state=s");
+    }
+
+    /** 받는 쪽(서블릿 컨테이너)이 쿼리에서 읽는 값 — {@code +} 는 빈칸, {@code %XX} 는 풀기 */
+    private static String received(String url, String name) {
+        for (String pair : java.net.URI.create(url).getRawQuery().split("&")) {
+            int eq = pair.indexOf('=');
+            if (pair.substring(0, eq).equals(name)) return java.net.URLDecoder.decode(pair.substring(eq + 1), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return null;
+    }
+
+    @Test
+    @DisplayName("state 는 무슨 글자가 들었든 기관이 그대로 읽는다 — 더하기 · 빈칸 · 중괄호 · 한글 · & = # %. 발급은 302 로 끝난다")
+    void stateComesBackAsGiven() {
+        agency(IntegrationType.DIRECT, true);
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L2")));
+        given(handoffService.issue(any())).willReturn(HandoffTicket.builder().ticketId("t-9").agencyCode(AG).qimUserId("u1").build());
+
+        for (String state : List.of("a+b", "a b", "{\"n\":1}", "{n}", "한글/값?", "a&b=c#d", "100%", "a%2Bb", "YWJj+/8=", "AbC-_.~*'()!$,;:@")) {
+            MockHttpServletRequest request = new MockHttpServletRequest();
+            request.setCookies(new Cookie(FeSessionCookie.NAME, "fe-1"));
+
+            ResponseEntity<String> r = sut.entry(AG, CB, null, null, state, request);
+
+            assertThat(r.getStatusCode().value()).as(state).isEqualTo(302);
+            assertThat(received(location(r), "state")).as(location(r)).isEqualTo(state);
+            assertThat(received(location(r), "ticketId")).isEqualTo("t-9");
+        }
+    }
+
+    @Test
+    @DisplayName("정책 거부의 콜백도 같다 — error_description(한글 · 빈칸)과 state 가 그대로 읽힌다")
+    void denialCallbackComesBackAsGiven() {
+        agency(IntegrationType.DIRECT, true);
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L2")));
+        given(handoffService.issue(any())).willThrow(new PlatformException(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED, "cid"));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(new Cookie(FeSessionCookie.NAME, "fe-1"));
+
+        ResponseEntity<String> r = sut.entry(AG, CB, null, null, "s+1 {x}", request);
+
+        assertThat(r.getStatusCode().value()).isEqualTo(302);
+        assertThat(received(location(r), "error")).isEqualTo("E-IDO-120");
+        assertThat(received(location(r), "error_description")).isEqualTo(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED.getDefaultMessage());
+        assertThat(received(location(r), "state")).isEqualTo("s+1 {x}");
     }
 }

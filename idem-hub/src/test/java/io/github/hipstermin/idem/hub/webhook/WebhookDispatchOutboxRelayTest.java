@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.*;
 
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,10 +18,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.match.MockRestRequestMatchers;
+import org.springframework.test.web.client.response.MockRestResponseCreators;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -130,7 +135,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("HTTP 200 응답 → WEBHOOK_DISPATCHED 감사 로그 발행")
         void http200_publishesAuditDispatched() {
             stubPendingBatch(0, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willReturn(ResponseEntity.ok("OK"));
 
             sut.relay();
@@ -146,7 +151,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("HTTP 200 성공 시 WEBHOOK_DISPATCH_FAILED 감사 로그 미발행")
         void http200_doesNotPublishFailureAudit() {
             stubPendingBatch(0, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willReturn(ResponseEntity.ok("OK"));
 
             sut.relay();
@@ -163,7 +168,7 @@ class WebhookDispatchOutboxRelayTest {
 
             sut.relay();
 
-            then(restTemplate).should(never()).exchange(anyString(), any(), any(), eq(String.class));
+            then(restTemplate).shouldHaveNoInteractions();
         }
 
         @Test
@@ -188,7 +193,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("HTTP 5xx (retry_count=0, max=3) → WEBHOOK_DISPATCH_FAILED 미발행 (RETRYING)")
         void http5xx_firstAttempt_doesNotPublishFailureAudit() {
             stubPendingBatch(0, 3);  // retry_count=0 < maxRetry=3
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
 
             sut.relay();
@@ -203,7 +208,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("HTTP 5xx (retry_count=2, max=3) → WEBHOOK_DISPATCH_FAILED 미발행 (RETRYING)")
         void http5xx_secondToLastAttempt_doesNotPublishFailureAudit() {
             stubPendingBatch(2, 3);  // retry_count=2 < maxRetry=3
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new HttpServerErrorException(HttpStatus.BAD_GATEWAY));
 
             sut.relay();
@@ -217,7 +222,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("네트워크 타임아웃(ResourceAccessException, retry_count=0) → RETRYING")
         void networkTimeout_firstAttempt_doesNotPublishFailureAudit() {
             stubPendingBatch(0, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new ResourceAccessException("Connection timed out"));
 
             sut.relay();
@@ -231,14 +236,14 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("HTTP 5xx → HTTP 요청 1회만 시도 (동일 relay() 내 재시도 없음)")
         void http5xx_onlyOneHttpAttemptPerRelay() {
             stubPendingBatch(0, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
 
             sut.relay();
 
             // relay()는 1건당 1회 HTTP 시도 — next_retry_at 예약 후 종료
             then(restTemplate).should(times(1))
-                    .exchange(anyString(), any(), any(), eq(String.class));
+                    .exchange(any(URI.class), any(), any(), eq(String.class));
         }
     }
 
@@ -253,7 +258,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("retry_count=3 == maxRetry(3) 에서 5xx → WEBHOOK_DISPATCH_FAILED 발행")
         void retryExhausted_publishesAuditFailure() {
             stubPendingBatch(3, 3);  // retry_count == maxRetry → 즉시 FAILED
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new HttpServerErrorException(HttpStatus.SERVICE_UNAVAILABLE));
 
             sut.relay();
@@ -268,7 +273,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("retry_count=3 == maxRetry(3) 에서 5xx → WEBHOOK_DISPATCHED 미발행")
         void retryExhausted_doesNotPublishSuccess() {
             stubPendingBatch(3, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new HttpServerErrorException(HttpStatus.SERVICE_UNAVAILABLE));
 
             sut.relay();
@@ -282,7 +287,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("HTTP 404 → retry_count=0이어도 즉시 WEBHOOK_DISPATCH_FAILED 발행")
         void http404_immediatelyFails_publishesAuditFailure() {
             stubPendingBatch(0, 3);  // retry_count=0 이어도 404는 즉시 FAILED
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(HttpClientErrorException.create(
                             HttpStatus.NOT_FOUND, "Not Found", null, null, null));
 
@@ -298,7 +303,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("HTTP 410 → retry_count=0이어도 즉시 WEBHOOK_DISPATCH_FAILED 발행")
         void http410_immediatelyFails_publishesAuditFailure() {
             stubPendingBatch(0, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(HttpClientErrorException.create(
                             HttpStatus.GONE, "Gone", null, null, null));
 
@@ -314,7 +319,7 @@ class WebhookDispatchOutboxRelayTest {
         void threeConsecutiveRelays_thirdPublishesFailure() {
             // relay 1: retry_count=0 (< 3) → RETRYING
             stubPendingBatch(0, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
             sut.relay();
             then(auditLogPublisher).should(never()).publish(argThat(entry ->
@@ -327,7 +332,7 @@ class WebhookDispatchOutboxRelayTest {
                     .willReturn("sha256=aabbccdd");
             given(jdbcTemplate.queryForList(anyString(), (Object[]) any()))
                     .willReturn(List.of(buildRow(2, 3)));
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
             sut.relay();
             then(auditLogPublisher).should(never()).publish(argThat(entry ->
@@ -340,7 +345,7 @@ class WebhookDispatchOutboxRelayTest {
                     .willReturn("sha256=aabbccdd");
             given(jdbcTemplate.queryForList(anyString(), (Object[]) any()))
                     .willReturn(List.of(buildRow(3, 3)));
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
             sut.relay();
 
@@ -362,7 +367,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("relay()가 단건당 computeHmacSignature() 1회 호출")
         void relay_callsComputeHmacSignatureOnce() {
             stubPendingBatch(0, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willReturn(ResponseEntity.ok("OK"));
 
             sut.relay();
@@ -375,7 +380,7 @@ class WebhookDispatchOutboxRelayTest {
         @DisplayName("서명 대상은 'epochSec.payloadJson' 형식 — 재사용 공격 방지")
         void relay_signsTimestampDotPayload() {
             stubPendingBatch(0, 3);
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willReturn(ResponseEntity.ok("OK"));
 
             sut.relay();
@@ -404,6 +409,56 @@ class WebhookDispatchOutboxRelayTest {
         }
     }
 
+    // ═════════════════════════════════════════════════════════════
+    // 2.0 — 등록된 주소는 다시 인코딩하지 않는다
+    // ═════════════════════════════════════════════════════════════
+    @Nested
+    @DisplayName("기관이 등록한 주소")
+    class RegisteredAddressTests {
+
+        private void pending(String endpointUrl) {
+            Map<String, Object> row = new java.util.HashMap<>(buildRow(0, 3));
+            row.put("endpoint_url", endpointUrl);
+            given(jdbcTemplate.queryForList(anyString(), (Object[]) any())).willReturn(List.of(row));
+        }
+
+        @Test
+        @DisplayName("주소 그대로 나간다 — 주소의 %XX 를 다시 인코딩하지 않는다(종전: 문자열로 넘겨 %3D 가 %253D 가 됐다). 실제 RestTemplate 으로 본다")
+        void registeredUrlIsSentAsRegistered() {
+            String registered = "https://agency.example.org/webhook?key=abc%3D%3D&next=%2Fa";
+            RestTemplate real = new RestTemplate();
+            MockRestServiceServer server = MockRestServiceServer.bindTo(real).build();
+            server.expect(MockRestRequestMatchers.requestTo(registered))
+                    .andExpect(MockRestRequestMatchers.method(HttpMethod.POST))
+                    .andExpect(MockRestRequestMatchers.content().string(PAYLOAD_JSON))
+                    .andRespond(MockRestResponseCreators.withSuccess());
+            WebhookDispatchOutboxRelay withRealClient = new WebhookDispatchOutboxRelay(jdbcTemplate, real, webhookDispatcherService, auditLogPublisher, signingSecrets);
+            ReflectionTestUtils.setField(withRealClient, "relayEnabled", true);
+            ReflectionTestUtils.setField(withRealClient, "relayBatchSize", 50);
+            ReflectionTestUtils.setField(withRealClient, "defaultMaxRetry", 3);
+            ReflectionTestUtils.setField(withRealClient, "platformVersion", "1.0");
+            pending(registered);
+
+            withRealClient.relay();
+
+            server.verify();
+            then(auditLogPublisher).should().publish(argThat(entry -> "WEBHOOK_DISPATCHED".equals(entry.eventAction())));
+        }
+
+        @Test
+        @DisplayName("주소에 중괄호가 있어도 나간다(종전: URI 변수로 읽혀 발송이 실패했다). 쓸 수 없는 글자만 인코딩한다")
+        void bracesInRegisteredUrl() {
+            pending("https://agency.example.org/webhook?filter={all}&name=가 나");
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class))).willReturn(ResponseEntity.ok("OK"));
+
+            sut.relay();
+
+            ArgumentCaptor<URI> sent = ArgumentCaptor.forClass(URI.class);
+            then(restTemplate).should().exchange(sent.capture(), any(), any(), eq(String.class));
+            assertThat(sent.getValue()).hasToString("https://agency.example.org/webhook?filter=%7Ball%7D&name=%EA%B0%80%20%EB%82%98");
+        }
+    }
+
     // ═══════════════════════════════════════════════════════════════════════
     // 1.1.1 G1-4 — 서명 비밀 봉인
     // ═══════════════════════════════════════════════════════════════════════
@@ -417,7 +472,7 @@ class WebhookDispatchOutboxRelayTest {
             Map<String, Object> row = new java.util.HashMap<>(buildRow(0, 3));
             row.put("signing_secret_sealed", "local:v1:abc");
             given(jdbcTemplate.queryForList(anyString(), (Object[]) any())).willReturn(List.of(row));
-            given(restTemplate.exchange(anyString(), any(), any(), eq(String.class)))
+            given(restTemplate.exchange(any(URI.class), any(), any(), eq(String.class)))
                     .willReturn(ResponseEntity.ok("ok"));
 
             sut.relay();
@@ -434,7 +489,7 @@ class WebhookDispatchOutboxRelayTest {
 
             sut.relay();
 
-            verify(restTemplate, never()).exchange(anyString(), any(), any(), eq(String.class));
+            verifyNoInteractions(restTemplate);
             verify(webhookDispatcherService, never()).computeHmacSignature(any(), any());
             ArgumentCaptor<AuditLogPublisher.AuditEntry> entry = ArgumentCaptor.forClass(AuditLogPublisher.AuditEntry.class);
             verify(auditLogPublisher).publish(entry.capture());

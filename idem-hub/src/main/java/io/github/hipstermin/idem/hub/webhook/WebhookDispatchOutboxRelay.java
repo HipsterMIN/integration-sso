@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.webhook;
 
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
+import io.github.hipstermin.idem.hub.infrastructure.RegisteredUrl;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -196,7 +197,7 @@ public class WebhookDispatchOutboxRelay {
 
             // ③ HTTP POST 실행
             ResponseEntity<String> response = restTemplate.exchange(
-                    endpointUrl,
+                    RegisteredUrl.toUri(endpointUrl),      // 문자열로 넘기면 URI 템플릿이 된다 — 등록된 주소의 %XX 가 한 번 더 인코딩된다
                     HttpMethod.POST,
                     new HttpEntity<>(payloadJson, headers),
                     String.class

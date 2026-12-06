@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
@@ -13,6 +16,7 @@ import io.github.hipstermin.idem.hub.gateway.dto.OutboundNotifyRequest;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyEndpointRecord;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyEndpointRegistryRepository;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyMetaRepository;
+import java.net.URI;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,7 +27,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -157,7 +164,7 @@ class AgencyGatewayServiceTest {
         when(idempotencyStore.tryAcquireOutbound(anyString(), eq(AGENCY_CODE))).thenReturn(true);
         when(endpointRegistry.findByAgencyAndType(AGENCY_CODE, "WEBHOOK"))
                 .thenReturn(Optional.of(endpoint));
-        when(restTemplate.postForEntity(anyString(), any(HttpEntity.class), eq(String.class)))
+        when(restTemplate.postForEntity(any(URI.class), any(HttpEntity.class), eq(String.class)))
                 .thenReturn(ResponseEntity.ok("OK"));
 
         OutboundNotifyRequest request = OutboundNotifyRequest.builder()
@@ -208,7 +215,7 @@ class AgencyGatewayServiceTest {
                     assertThat(pex.getErrorCode()).isEqualTo(PlatformErrorCode.PROV_AGENCY_ENDPOINT_NOT_FOUND);
                 });
 
-        verify(restTemplate, never()).postForEntity(anyString(), any(), any());
+        verifyNoInteractions(restTemplate);
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -234,7 +241,7 @@ class AgencyGatewayServiceTest {
 
         // then: 0 반환, HTTP 발송 없음
         assertThat(result).isZero();
-        verify(restTemplate, never()).postForEntity(anyString(), any(), any());
+        verifyNoInteractions(restTemplate);
         verify(outboundRepository, never()).insert(any(), any(), any(), any(), anyInt(), any(), any(), anyBoolean());
     }
 
@@ -251,6 +258,26 @@ class AgencyGatewayServiceTest {
                 .sourceIp("10.0.0.1")
                 .correlationId(CORRELATION_ID)
                 .build();
+    }
+
+    @Test
+    @DisplayName("아웃바운드: 기관이 등록한 주소 그대로 나간다 — 주소의 %XX 를 다시 인코딩하지 않는다(종전: 문자열로 넘겨 %3D 가 %253D 가 됐다)")
+    void outbound_registeredUrlIsSentAsRegistered() {
+        String registered = "https://agency-test.go.kr/webhook?key=abc%3D%3D&next=%2Fa";
+        RestTemplate real = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(real).build();
+        server.expect(requestTo(registered)).andExpect(method(HttpMethod.POST)).andRespond(withSuccess("OK", MediaType.TEXT_PLAIN));
+        AgencyGatewayServiceImpl withRealClient = new AgencyGatewayServiceImpl(idempotencyStore, inboundRepository, outboundRepository,
+                endpointRegistry, agencyMetaRepository, real, objectMapper, hmacKeyStore);
+        when(idempotencyStore.tryAcquireOutbound(anyString(), eq(AGENCY_CODE))).thenReturn(true);
+        when(endpointRegistry.findByAgencyAndType(AGENCY_CODE, "WEBHOOK")).thenReturn(Optional.of(AgencyEndpointRecord.builder()
+                .agencyCode(AGENCY_CODE).endpointType("WEBHOOK").endpointUrl(registered).httpMethod("POST").authType("NONE").timeoutMs(5000).active(true).build()));
+
+        int httpStatus = withRealClient.sendOutbound(OutboundNotifyRequest.builder().agencyCode(AGENCY_CODE).eventType("NOTIFY_USER")
+                .payloadJson(PAYLOAD_JSON).idempotencyKey(IDEMPOTENCY_KEY).correlationId(CORRELATION_ID).build());
+
+        assertThat(httpStatus).isEqualTo(200);
+        server.verify();
     }
 
     private AgencyEndpointRecord buildWebhookEndpoint() {
