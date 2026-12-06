@@ -158,6 +158,45 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    @DisplayName("2.0 fix-3: 본문에 한글이 있는 webhook 도 나간다 — 받은 본문 그대로 서명이 맞고 줄은 DISPATCHED 다(실제 릴레이 · 실제 HTTP). 종전에는 요청이 나가지 못했다")
+    void nonAsciiPayloadIsDelivered() throws Exception {
+        String hook = "http://localhost:" + wireMockServer.port() + "/hook";
+        String body = """
+                {"agencyCode":"%s","officialName":"웹훅 기관","minAuthLevel":"L1","integrationType":"DIRECT",
+                 "callbackWhitelist":["https://agency.example.org/cb"],"webhookEndpoint":"%s","webhookEnabled":true}
+                """.formatted(AG, hook);
+        ResponseEntity<String> reg = restTemplate.exchange(base() + "/api/v1/admin/agencies", HttpMethod.POST, new HttpEntity<>(body, admin()), String.class);
+        assertThat(reg.getStatusCode().value()).as(reg.getBody()).isIn(200, 201);
+        ResponseEntity<Map> rot = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + AG + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), Map.class);
+        assertThat(rot.getStatusCode().value()).as(String.valueOf(rot.getBody())).isEqualTo(200);
+        String secret = (String) rot.getBody().get("signingSecret");
+
+        stubFor(post(urlPathEqualTo("/hook")).willReturn(aResponse().withStatus(200)));
+        int n = dispatcher.enqueueForAssignmentChanged(AG, "민원-담당자-1", "ASSIGNED", "민원 담당", Instant.now(), UUID.randomUUID().toString(), "cid-webhook-3");
+        assertThat(n).isEqualTo(1);
+        List<LoggedRequest> reqs = List.of();
+        for (int i = 0; i < 100 && reqs.isEmpty(); i++) {
+            Thread.sleep(100);
+            reqs = wireMockServer.findAll(postRequestedFor(urlPathEqualTo("/hook")));
+        }
+        assertThat(reqs).as("릴레이가 10초 안에 발송").isNotEmpty();
+        LoggedRequest req = reqs.get(0);
+        byte[] received = req.getBody();
+        String payload = new String(received, StandardCharsets.UTF_8);
+        assertThat(payload).contains("민원-담당자-1").contains("민원 담당");
+        assertThat(received.length).as("이 본문은 글자 수와 바이트 수가 다르다").isGreaterThan(payload.length());
+        assertThat(req.getHeader("Content-Length")).isEqualTo(String.valueOf(received.length));
+        String expected = "sha256=" + CryptoProviders.current().hmacSha256Hex(secret.getBytes(StandardCharsets.UTF_8), req.getHeader("X-Webhook-Timestamp") + "." + payload);
+        assertThat(req.getHeader("X-Webhook-Signature")).isEqualTo(expected);
+        for (int i = 0; i < 50; i++) {
+            if ("DISPATCHED".equals(jdbcTemplate.queryForObject("SELECT status FROM idem_hub.webhook_dispatch_outbox WHERE agency_code = ? AND correlation_id = 'cid-webhook-3'", String.class, AG))) break;
+            Thread.sleep(100);
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM idem_hub.webhook_dispatch_outbox WHERE agency_code = ? AND correlation_id = 'cid-webhook-3'",
+                String.class, AG)).isEqualTo("DISPATCHED");
+    }
+
+    @Test
     @DisplayName("2.0 fix-2: 기관 등록 API 도 주소를 본다 — 스킴 없는 webhook 주소 · 빈칸이 든 콜백은 400 이고 기관이 생기지 않는다(실제 HTTP)")
     void registrationRejectsNonAddresses() {
         String template = """

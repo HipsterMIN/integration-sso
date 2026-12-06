@@ -113,8 +113,11 @@ class InternalSigVerifierTest {
         long now = System.currentTimeMillis() / 1000L;
         String validSig = computeHmac(correlationId, now);
 
-        // 마지막 두 문자 변조
-        String tamperedSig = validSig.substring(0, validSig.length() - 2) + "ff";
+        // 마지막 문자를 다른 문자로 바꾼다. 종전에는 끝 두 글자를 "ff" 로 덮었다 — 서명이 원래 ff 로 끝나면(256번에 한 번) 변조가 되지 않아
+        // 테스트가 실패했다(2.0 fix-2 를 머지한 뒤의 main 실행에서 그랬다)
+        char last = validSig.charAt(validSig.length() - 1);
+        String tamperedSig = validSig.substring(0, validSig.length() - 1) + (last == 'f' ? '0' : 'f');
+        assertThat(tamperedSig).isNotEqualTo(validSig).hasSameSizeAs(validSig);
 
         assertThat(verifier.verify(tamperedSig, correlationId)).isFalse();
     }
