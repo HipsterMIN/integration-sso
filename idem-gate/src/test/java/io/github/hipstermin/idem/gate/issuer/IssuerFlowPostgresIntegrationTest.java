@@ -43,6 +43,7 @@ import org.testcontainers.utility.DockerImageName;
         "idem.gate.issuer.enabled=true", "idem.gate.issuer.issuer=" + IssuerFlowSupport.ISSUER,
         "idem.kms.enabled=true", "idem.kms.provider=local", "idem.kms.local.master-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",   // 시험용 32바이트
         "idem.gate.hub.internal-sig-secret=flow-it-secret",       // 발급 엔진을 켜면 있어야 뜬다(쓰이지는 않는다 — hub 는 대역)
+        "idem.gate.issuer.backchannel-logout.allow-private-hosts=true",      // 로그아웃 토큰을 받는 RP 는 이 테스트가 루프백에 띄운 것이다
         "idem.kafka.enabled=false", "idem.gate.oidc-front.rate-limit.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
         "management.health.redis.enabled=false"})
 @DisplayName("발급 엔진 — gate 전체 + 실제 PostgreSQL · Redis(hub 만 대역): 같은 흐름, 그리고 로그인 왕복의 저장, 기존 경로와 보안 헤더")

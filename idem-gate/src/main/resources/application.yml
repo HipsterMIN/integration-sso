@@ -123,6 +123,17 @@ idem.gate:
       cleanup-interval: ${IDEM_GATE_ISSUER_AUTHORIZATION_CLEANUP:5m}   # 만료된 인가 상태(코드·토큰의 해시)를 지우는 주기
     hub:
       client-cache-ttl: 5s            # client(서비스 프로파일)를 기억해 두는 시간. secret 을 회전한 뒤 이만큼은 옛 해시로 대조한다
+    # 2.0 (PR-2.0-2e-2): 세션이 끝나면 그 세션으로 토큰을 받아 간 RP 에 알린다(Back-Channel Logout — 프로파일의 backchannelLogoutUri 로 POST).
+    # RP 가 2xx 로 답할 때까지 30초 → 2분 → 10분 → 1시간마다 다시 하고, give-up-after 가 지나면 포기한다.
+    backchannel-logout:
+      interval: 5s                    # 다시 할 때가 된 줄을 살피는 주기
+      give-up-after: 24h
+      retention: 7d                   # 끝난 줄을 남겨 두는 시간
+      cleanup-interval: 1h
+      connect-timeout: 3s
+      read-timeout: 5s
+      # 내부 주소(루프백 · 사설망)로 풀리는 RP 에도 보낸다 — 기관의 RP 가 내부망에 있는 설치본만 켠다. 링크로컬(클라우드 메타데이터)은 켜도 막는다
+      allow-private-hosts: ${IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS:false}
 
   # §9.6 잠금·재시도 정책
   lock:

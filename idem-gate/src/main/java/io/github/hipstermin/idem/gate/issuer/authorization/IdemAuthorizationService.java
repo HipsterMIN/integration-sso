@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.gate.issuer.authorization;
 import java.io.Serializable;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -139,6 +140,12 @@ public class IdemAuthorizationService implements OAuth2AuthorizationService {
     public int revokeSession(String sid) {
         Assert.hasText(sid, "sid cannot be empty");
         return store.revokeBySid(sid, clock.instant());
+    }
+
+    /** 그 세션으로 토큰을 받아 간 client 들 — 세션이 끝난 것을 알릴 곳(Back-Channel Logout). client 마다 하나다. */
+    public List<SessionClient> sessionClients(String sid) {
+        Assert.hasText(sid, "sid cannot be empty");
+        return store.clientsOfSession(sid);
     }
 
     /** 인가 상태 하나를 폐기한다. @return 이 호출로 폐기됐으면 true */

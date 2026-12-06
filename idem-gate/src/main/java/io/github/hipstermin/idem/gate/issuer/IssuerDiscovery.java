@@ -36,6 +36,9 @@ final class IssuerDiscovery {
         claims.put("scopes_supported", List.of("openid", "profile"));
         claims.put("claims_supported", List.of("sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "azp", "sid",
                 "idem_service"));
+        // 세션이 끝나면 RP 에 알린다(2e-2). 로그아웃 토큰에 sid 를 싣는다
+        claims.put("backchannel_logout_supported", true);
+        claims.put("backchannel_logout_session_supported", true);
         claims.put("request_parameter_supported", false);
         claims.put("request_uri_parameter_supported", false);
         claims.put("claims_parameter_supported", false);

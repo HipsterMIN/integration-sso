@@ -11,11 +11,14 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -75,12 +78,49 @@ class AuthorizationStorePostgresIntegrationTest extends AuthorizationServiceCont
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
 
-    private AuthorizationStore store;
+    private ReadTogetherStore store;
 
     @Override
-    AuthorizationStore store() {
-        if (store == null) store = new AuthorizationStore(jdbc, new TransactionTemplate(transactionManager));
+    ReadTogetherStore store() {
+        if (store == null) store = new ReadTogetherStore(jdbc, new TransactionTemplate(transactionManager));
         return store;
+    }
+
+    /**
+     * 실제 저장소 그대로다. 하나만 더 한다 — refresh 토큰으로 줄을 읽은 요청들을 <b>모두가 읽을 때까지</b> 세워 둘 수 있다.
+     * 이긴 쪽이 저장을 마친 뒤에 읽은 요청은 줄을 찾지 못해 재사용으로 읽힌다(2e-1 — 그 인가 상태가 끝난다).
+     * "같은 순간" 을 보려면 읽기가 겹쳐야 하는데, 스레드를 같이 풀어 주는 것만으로는 그것이 보장되지 않는다.
+     */
+    static final class ReadTogetherStore extends AuthorizationStore {
+
+        private volatile CyclicBarrier refreshReaders;
+
+        ReadTogetherStore(JdbcTemplate jdbc, TransactionTemplate tx) {
+            super(jdbc, tx);
+        }
+
+        /** 지금부터 refresh 토큰으로 읽는 요청 {@code parties} 개는 서로를 기다렸다가 함께 나간다. */
+        void holdRefreshReaders(int parties) {
+            refreshReaders = new CyclicBarrier(parties);
+        }
+
+        void release() {
+            refreshReaders = null;
+        }
+
+        @Override
+        AuthorizationRow findByTokenHash(String hash, TokenKind kind) {
+            AuthorizationRow row = super.findByTokenHash(hash, kind);
+            CyclicBarrier barrier = refreshReaders;
+            if (barrier != null && kind == TokenKind.REFRESH) {
+                try {
+                    barrier.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
+                    throw new IllegalStateException("refresh 요청들의 읽기를 맞추지 못했다", e);
+                }
+            }
+            return row;
+        }
     }
 
     @Override
@@ -144,18 +184,27 @@ class AuthorizationStorePostgresIntegrationTest extends AuthorizationServiceCont
     }
 
     @Test
-    @DisplayName("같은 refresh 토큰을 동시에 써도 다음 토큰은 하나만 나간다 — 물러난 해시는 한 번만 기록된다")
+    @DisplayName("같은 refresh 토큰을 같은 순간에 써도 다음 토큰은 하나만 나간다 — 물러난 해시는 한 번만 기록되고, 진 쪽은 거절될 뿐 재사용으로 읽히지 않는다")
     void concurrentRefreshIssuesOneSuccessor() throws Exception {
         for (int round = 0; round < 15; round++) {
             Issued issued = issue(flow.clientA, login("u" + round, "svc-a", "sid-" + round), "n");
 
-            List<OAuth2AccessTokenAuthenticationToken> results = race(THREADS, () -> flow.refresh(flow.clientA, issued.refresh()));
+            // 모두가 같은 줄을 읽은 뒤에 저장을 겨룬다. 이긴 쪽이 끝난 뒤에 읽은 요청은 재사용이다 — 그쪽은 약속 테스트가 본다
+            // (reusedRefreshTokenRevokesTheWholeAuthorization). 읽기를 맞추지 않으면 어느 쪽이 될지가 스레드가 도는 순서에 달린다
+            store().holdRefreshReaders(THREADS);
+            List<OAuth2AccessTokenAuthenticationToken> results;
+            try {
+                results = race(THREADS, () -> flow.refresh(flow.clientA, issued.refresh()));
+            } finally {
+                store().release();
+            }
 
             List<OAuth2AccessTokenAuthenticationToken> winners = results.stream().filter(Objects::nonNull).toList();
             assertThat(winners).as("round %d", round).hasSize(1);
             AuthorizationRow row = store().findById(issued.authorizationId());
             assertThat(row.refresh().hash()).isEqualTo(AuthorizationMapping.hash(winners.get(0).getRefreshToken().getTokenValue()));
-            assertThat(row.version()).isEqualTo(3);                              // 인가 → 교환 → 회전 한 번
+            assertThat(row.version()).as("round %d", round).isEqualTo(3);        // 인가 → 교환 → 회전 한 번. 폐기는 없었다
+            assertThat(row.refresh().invalidated()).as("round %d", round).isFalse();
             assertThat(jdbc.queryForList("SELECT token_hash FROM idem_gate.oidc_refresh_consumed WHERE authorization_id = ?",
                     String.class, issued.authorizationId())).containsExactly(AuthorizationMapping.hash(issued.refresh()));
             // 이긴 쪽의 토큰은 쓸 수 있다
