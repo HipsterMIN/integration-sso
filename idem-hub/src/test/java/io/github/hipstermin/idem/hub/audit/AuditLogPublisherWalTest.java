@@ -60,6 +60,29 @@ class AuditLogPublisherWalTest {
     }
 
     @Test
+    @DisplayName("글의 제어 문자는 빈칸으로 바꿔 적는다 — 0 바이트가 든 글은 DB 가 받지 않아 그 항목이 WAL 로 갔다가 버려진다. 감사의 글에는 밖에서 온 글이 실린다")
+    void controlCharactersAreReplacedBeforeInsert(@TempDir Path dir) {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+        AuditWal wal = new AuditWal(OM, true, dir.toString());
+        AuditLogPublisher.AuditEntry odd = AuditLogPublisher.AuditEntry.builder()
+                .eventCategory("SCIM").eventAction("SCIM_DISPATCH_FAILED").actorType("SYSTEM").actorId("idem-hub")
+                .resourceType("SCIM_OUTBOX").resourceId("s\u00001").agencyCode("AG1").correlationId("cid").outcome("FAILURE")
+                .outcomeDetail("SCIM GET → 400 bad\u0000\u001b[31m\nnext")
+                .metadata(java.util.Map.of("note", "a\u0000b", "nested", java.util.Map.of("k", List.of("x\u0007y")), "n", 3)).build();
+
+        publisher(jdbc, wal, new SimpleMeterRegistry()).publish(odd);
+
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(anyString(), args.capture());
+        List<String> texts = java.util.Arrays.stream(args.getValue()).filter(String.class::isInstance).map(String.class::cast).toList();
+        assertThat(texts).contains("s 1", "SCIM GET → 400 bad  [31m next");
+        assertThat(texts).allMatch(text -> text.chars().noneMatch(Character::isISOControl));
+        assertThat(texts).anyMatch(text -> text.contains("a b") && text.contains("x y") && !text.contains("u0000") && !text.contains("u0007"));
+        assertThat(wal.pendingLines()).isZero();
+    }
+
+    @Test
     @DisplayName("DB 정상 → WAL 은 비어 있다")
     void dbOkNoWal(@TempDir Path dir) {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);

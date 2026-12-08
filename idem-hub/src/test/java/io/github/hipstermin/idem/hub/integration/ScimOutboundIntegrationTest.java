@@ -125,5 +125,17 @@ class ScimOutboundIntegrationTest extends IntegrationTestBase {
 
         // 같은 이벤트 재적재는 멱등(ON CONFLICT)
         assertThat(outboxService.onAssignmentChanged(profile, "pw-abc", "UNASSIGNED", null, "admin", "evt-2", "AUTHZ_UNASSIGNED", "cid-2")).isZero();
+
+        // 기관 서버가 응답 본문에 0 바이트를 실어도 결과가 적힌다 — 적지 못하면 줄이 PENDING 으로 남아 주기마다 다시 보낸다(2.0 fix-4)
+        wireMockServer.resetAll();
+        stubFor(get(urlPathEqualTo("/scim/v2/Users")).willReturn(aResponse().withStatus(400).withBody(new byte[] {'b', 'a', 'd', 0, 27, '[', '3', '1', 'm'})));
+        assertThat(outboxService.onAssignmentChanged(profile, "pw-nul", "UNASSIGNED", null, "admin", "evt-3", "AUTHZ_UNASSIGNED", "cid-3")).isEqualTo(1);
+        assertThat(relay.relayOnce()).isEqualTo(1);
+        Map<String, Object> refused = jdbcTemplate.queryForMap("SELECT status, last_http_status, last_error_message FROM idem_hub.scim_outbox WHERE source_event_id = 'evt-3'");
+        assertThat(refused.get("status")).isEqualTo("FAILED");
+        assertThat(((Number) refused.get("last_http_status")).intValue()).isEqualTo(400);
+        assertThat((String) refused.get("last_error_message")).contains("bad").contains("[31m");
+        assertThat(((String) refused.get("last_error_message")).chars().noneMatch(Character::isISOControl)).isTrue();
+        assertThat(relay.relayOnce()).isZero();
     }
 }

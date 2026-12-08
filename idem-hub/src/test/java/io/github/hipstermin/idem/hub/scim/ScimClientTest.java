@@ -49,6 +49,19 @@ class ScimClientTest {
     }
 
     @Test
+    @DisplayName("기관 서버가 응답 본문에 제어 문자(0 바이트 · ESC · 줄바꿈)를 실어도 예외 글에는 들어가지 않는다 — 그 글은 줄 · 감사 · 로그에 적힌다")
+    void errorBodyWithControlCharacters() {
+        WireMock.stubFor(get(urlPathEqualTo("/scim/v2/Users"))
+                .willReturn(aResponse().withStatus(400).withBody(new byte[] {'b', 'a', 'd', 0, 27, '[', '3', '1', 'm', '\n', 'x'})));
+
+        assertThatThrownBy(() -> client.findUserId(target, "pw-1")).isInstanceOfSatisfying(ScimClient.ScimException.class, e -> {
+            assertThat(e.status()).isEqualTo(400);
+            assertThat(e.getMessage()).contains("bad").contains("[31m");
+            assertThat(e.getMessage().chars().noneMatch(Character::isISOControl)).isTrue();
+        });
+    }
+
+    @Test
     @DisplayName("ensureUser: 없으면 POST /Users(externalId=userName=기관향 식별자, Bearer), 있으면 PATCH active")
     void ensureUser() {
         WireMock.stubFor(get(urlPathEqualTo("/scim/v2/Users")).withQueryParam("filter", equalTo("externalId eq \"pw-1\""))

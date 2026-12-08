@@ -312,7 +312,7 @@ gate 는 감사 표를 따로 두지 않는다. 발급 엔진에서 난 사건�
 - 표가 비어 있을 때 선 계획이 그렇다. 줄은 대개 비어 있고(autovacuum 이 통계를 그렇게 적는다), 같은 문장을 되풀이한 연결에는 그때 선 계획이 남는다. 줄이 쌓인 뒤에도 통계가 다시 적힐 때까지 그 계획으로 돈다.
 - 샌드박스 DB 에서 `LIMIT 10` 으로 30줄이 집혔다. 잃는 것은 없다 — hub 는 200개를 넘는 묶음을 받지 않고(400) gate 는 하나씩 보낸다. 다만 쌓였을 때 가장 느린 길로 간다.
 - 고르는 SELECT 를 CTE(`WITH … AS MATERIALIZED`)에 두면 문장마다 한 번만 돈다. 통합 테스트가 같은 조건(빈 표의 통계, 서버에 준비된 문장, 값과 무관한 계획)을 만들어 놓고 돈다.
-- `WHERE id = (SELECT … LIMIT 1 FOR UPDATE SKIP LOCKED)` 는 괜찮다(하위 질의가 문장마다 한 번 돈다) — Back-Channel 배달의 줄이 이 꼴이다. 2c-3 의 만료 정리(`AuthorizationStore.deleteExpired`)는 `IN` 의 꼴이다. 만료된 줄만 지우므로 틀린 줄을 지우지는 않지만 묶음 상한이 듣지 않는다 — 다음 수리 PR 에서 고친다.
+- `WHERE id = (SELECT … LIMIT 1 FOR UPDATE SKIP LOCKED)` 는 괜찮다(하위 질의가 문장마다 한 번 돈다) — Back-Channel 배달의 줄이 이 꼴이다. 2c-3 의 만료 정리(`AuthorizationStore.deleteExpired`)는 `IN` 의 꼴이었다. 만료된 줄만 지우므로 틀린 줄을 지우지는 않았지만 묶음 상한이 듣지 않았다 — fix-4 에서 같은 꼴(CTE)로 고쳤다.
 
 ## 8. 시제품 결과
 

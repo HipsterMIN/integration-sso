@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.hub.scim;
 
+import io.github.hipstermin.idem.common.util.PlainText;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyCredentialStore;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
@@ -179,5 +180,5 @@ public class ScimOutboxRelay {
         }
     }
 
-    private static String truncate(String s) { return s == null ? null : s.length() <= 500 ? s : s.substring(0, 500); }
+    private static String truncate(String s) { return PlainText.cut(s, 500); }
 }

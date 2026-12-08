@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.hub.webhook;
 
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
+import io.github.hipstermin.idem.common.util.PlainText;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.infrastructure.RegisteredUrl;
 import java.nio.charset.StandardCharsets;
@@ -505,7 +506,8 @@ public class WebhookDispatchOutboxRelay {
 
     private String truncate(String s, int maxLen) {
         if (s == null) return null;
-        return s.length() > maxLen ? s.substring(0, maxLen) + "..." : s;
+        String plain = PlainText.of(s);          // 기관 서버가 준 글이 로그와 줄로 간다 — 제어 문자를 빈칸으로
+        return plain.length() > maxLen ? plain.substring(0, maxLen) + "..." : plain;
     }
 
     // ═══════════════════════════════════════════════════════════════════════

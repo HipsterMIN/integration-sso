@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.gate.issuer.audit;
 
 import io.github.hipstermin.idem.common.json.JsonMappers;
+import io.github.hipstermin.idem.common.util.PlainText;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -137,27 +138,11 @@ public class IssuerAuditStore {
 
     /** 제어 문자를 빈칸으로 바꾸고 {@code max} 자에서 자른다. */
     static String cut(String text, int max) {
-        if (text == null) return null;
-        String plain = plain(text);
-        return plain.length() > max ? plain.substring(0, max) : plain;
-    }
-
-    /** 제어 문자(0 바이트 · 줄바꿈 · ESC 같은 것)를 빈칸으로 바꾼 글. */
-    static String plain(String text) {
-        StringBuilder out = null;
-        for (int i = 0; i < text.length(); i++) {
-            if (Character.isISOControl(text.charAt(i))) {
-                if (out == null) out = new StringBuilder(text);
-                out.setCharAt(i, ' ');
-            }
-        }
-        return out == null ? text : out.toString();
+        return PlainText.cut(text, max);
     }
 
     /** metadata 의 글자 값에서도 제어 문자를 뺀다 — hub 의 감사 표(JSONB)는 0 바이트의 이스케이프를 받지 않는다. */
     private static Map<String, Object> plain(Map<String, Object> metadata) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        metadata.forEach((key, value) -> out.put(key, value instanceof String text ? plain(text) : value));
-        return out;
+        return PlainText.map(metadata);
     }
 }
