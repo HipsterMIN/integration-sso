@@ -27,6 +27,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AccessTokenAuthenticationToken;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -283,6 +285,34 @@ class AuthorizationStorePostgresIntegrationTest extends AuthorizationServiceCont
         assertThat(deleted.stream().mapToInt(Integer::intValue).sum()).isEqualTo(expired);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM idem_gate.oidc_authorization", Integer.class)).isEqualTo(1);
         assertThat(service.findById(kept.authorizationId())).isNotNull();
+    }
+
+    @Test
+    @DisplayName("정리의 묶음 상한은 실행 계획에 달려 있지 않다 — 표가 비어 있을 때 선 계획이 연결에 남아 있어도 정한 수만 지운다")
+    void cleanupKeepsItsBatchLimitUnderAPlanMadeForAnEmptyTable() {
+        // 감사 줄의 집기와 같은 조건이다(IssuerAuditStorePostgresIntegrationTest) — 빈 표의 통계, 서버에 준비된 문장(드라이버는 같은 문장의
+        // 다섯 번째 실행부터), 값과 무관한 계획. 그 계획은 고르는 SELECT 를 바깥 줄마다 다시 돌린다
+        SingleConnectionDataSource one = new SingleConnectionDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
+        try {
+            JdbcTemplate single = new JdbcTemplate(one);
+            AuthorizationStore cleaner = new AuthorizationStore(single, new TransactionTemplate(new DataSourceTransactionManager(one)));
+            single.execute("VACUUM ANALYZE idem_gate.oidc_authorization");
+            single.execute("SET plan_cache_mode = force_generic_plan");
+            for (int i = 0; i < 6; i++) assertThat(cleaner.deleteExpired(Instant.now(), 3)).isZero();
+            for (int i = 0; i < 10; i++) {
+                flow.authorize(flow.clientA, login("u" + i, "svc-a", "sid-" + i), "n", VERIFIER);     // 교환하지 않은 코드(60초)
+            }
+            Instant later = Instant.now().plus(Duration.ofMinutes(2));
+
+            assertThat(cleaner.deleteExpired(later, 3)).isEqualTo(3);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM idem_gate.oidc_authorization", Integer.class)).isEqualTo(7);
+            assertThat(cleaner.deleteExpired(later, 100)).isEqualTo(7);
+            // 이 테스트가 보려는 조건이 맞았는가 — 지우는 문장이 서버에 준비돼 있고, 값과 무관한 계획으로 돌았다
+            assertThat(single.queryForObject("SELECT COALESCE(SUM(generic_plans), 0) FROM pg_prepared_statements "
+                    + "WHERE statement LIKE '%oidc_authorization%SKIP LOCKED%'", Long.class)).isGreaterThanOrEqualTo(2);
+        } finally {
+            one.destroy();
+        }
     }
 
     @Test

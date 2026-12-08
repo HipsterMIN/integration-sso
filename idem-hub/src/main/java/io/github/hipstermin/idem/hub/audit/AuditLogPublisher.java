@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.hub.audit;
 
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
+import io.github.hipstermin.idem.common.util.PlainText;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Map;
@@ -79,7 +80,10 @@ public class AuditLogPublisher {
      * try-catch 로 감싸져 있어 예외가 서비스 흐름을 방해하지 않는다.
      */
     @Async("auditExecutor")
-    public void publish(AuditEntry entry) {
+    public void publish(AuditEntry given) {
+        // 글의 제어 문자를 빈칸으로 — 0 바이트가 든 글은 DB 가 받지 않는다. 그대로 두면 그 항목은 WAL 로 갔다가 되살릴 때 버려진다.
+        // 감사의 글에는 밖에서 온 글이 실린다(기관 서버의 응답 · 요청이 준 값)
+        AuditEntry entry = plainOrSame(given);
         try {
             // F-03, F-04 모두 비활성이면 전체 건너뜀
             if (!dbSaveEnabled && !kafkaPublishEnabled) {
@@ -118,6 +122,15 @@ public class AuditLogPublisher {
             // 감사 로그 실패는 서비스 중단 금지
             log.error("[AuditLogPublisher] 감사 로그 기록 실패 (비치명적): correlationId={} action={} error={}",
                     entry.correlationId(), entry.eventAction(), e.getMessage());
+        }
+    }
+
+    /** 글의 제어 문자를 정리한 항목. 정리하다 실패하면 받은 그대로 간다 — 감사 발행은 던지지 않는다. */
+    private static AuditEntry plainOrSame(AuditEntry entry) {
+        try {
+            return entry == null ? null : entry.plain();
+        } catch (RuntimeException e) {
+            return entry;
         }
     }
 
@@ -318,6 +331,13 @@ public class AuditLogPublisher {
     ) {
         public static Builder builder() {
             return new Builder();
+        }
+
+        /** 글의 제어 문자를 빈칸으로 바꾼 사본 — 분류 · 사건 이름 · 주체 유형 · 결과는 코드가 정한 값이라 그대로 둔다. */
+        AuditEntry plain() {
+            return new AuditEntry(eventCategory, eventAction, actorType, PlainText.of(actorId), PlainText.of(resourceType),
+                    PlainText.of(resourceId), PlainText.of(agencyCode), PlainText.of(correlationId), PlainText.of(sourceIp), outcome,
+                    PlainText.of(outcomeDetail), PlainText.map(metadata));
         }
 
         public static final class Builder {

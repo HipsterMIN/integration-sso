@@ -93,6 +93,25 @@ abstract class BackchannelLogoutStoreContract {
     }
 
     @Test
+    @DisplayName("오류 글의 제어 문자는 빈칸으로 바꿔 적는다 — RP 가 깨진 응답(0 바이트)을 보내도 시도 횟수와 포기가 적힌다. 적지 못하면 영영 다시 보낸다")
+    void errorTextWithControlCharactersIsRecorded() {
+        BackchannelLogoutStore store = store();
+        store.enqueue("sid-1", List.of(A, B), T0);
+        Delivery a = store.claim(T0, at(120));
+        Delivery b = store.claim(T0, at(120));
+        // RP 가 상태 줄에 0 바이트 · BEL · ESC 를 보냈을 때 HTTP 클라이언트가 내는 예외 글의 꼴
+        String broken = "ProtocolException: Invalid status line: \"H\u0000\u0007\u001b[31m\"";
+
+        store.retry(a.id(), 1, at(10), broken, at(1));
+        store.failed(b.id(), 3, broken, at(1));
+
+        assertThat(state("sid-1", a.clientId())).isEqualTo("PENDING:1:ProtocolException: Invalid status line: \"H   [31m\"");
+        assertThat(state("sid-1", b.clientId())).isEqualTo("FAILED:3:ProtocolException: Invalid status line: \"H   [31m\"");
+        assertThat(store.claim(at(9), at(120))).isNull();                    // 다시 할 시각이 적혔다 — 그 전에는 집히지 않는다
+        assertThat(store.claim(at(10), at(130)).id()).isEqualTo(a.id());
+    }
+
+    @Test
     @DisplayName("끝난 줄(보냈다 · 포기했다)은 다시 집히지 않고, 뒤늦은 결과가 덮어쓰지 못한다. 그 세션 · client 의 줄이 다시 생기지도 않는다")
     void finishedRowsStayFinished() {
         BackchannelLogoutStore store = store();

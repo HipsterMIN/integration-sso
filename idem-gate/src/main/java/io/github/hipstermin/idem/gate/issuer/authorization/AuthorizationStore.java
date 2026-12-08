@@ -176,10 +176,15 @@ public class AuthorizationStore {
     /**
      * 만료된 줄을 한 묶음 지운다. 다른 인스턴스가 잡고 있는 줄은 건너뛴다({@code SKIP LOCKED}) — 여러 인스턴스가 같이 돌아도 서로 기다리지 않는다.
      * 물러난 refresh 해시는 외래 키가 함께 지운다.
+     *
+     * <p>지울 줄을 고르는 SELECT 는 CTE 에 둔다 — 문장마다 한 번만 돈다. {@code WHERE id IN (SELECT … LIMIT n FOR UPDATE)} 로 쓰면
+     * 실행 계획에 따라 그 SELECT 가 바깥 줄마다 다시 돌고, 그때마다 방금 지운 줄을 건너뛰어 다음 줄을 내놓는다 — {@code LIMIT} 이
+     * 듣지 않고 만료된 줄을 한 문장이 전부 지운다. 표가 비어 있을 때 선 계획이 그렇다(감사 줄의 집기와 같다 — 2e-4a).
      */
     int deleteExpired(Instant cutoff, int limit) {
-        return jdbc.update("DELETE FROM idem_gate.oidc_authorization WHERE id IN ("
-                + "SELECT id FROM idem_gate.oidc_authorization WHERE expires_at < ? ORDER BY expires_at LIMIT ? FOR UPDATE SKIP LOCKED)",
+        return jdbc.update("WITH expired AS MATERIALIZED ("
+                + "SELECT id FROM idem_gate.oidc_authorization WHERE expires_at < ? ORDER BY expires_at LIMIT ? FOR UPDATE SKIP LOCKED) "
+                + "DELETE FROM idem_gate.oidc_authorization a USING expired WHERE a.id = expired.id",
                 Timestamp.from(cutoff), limit);
     }
 

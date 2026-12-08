@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.hub.scim;
 
 import io.github.hipstermin.idem.common.json.JsonNodes;
+import io.github.hipstermin.idem.common.util.PlainText;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -61,7 +62,8 @@ public class ScimClient {
     /** 기관 응답 오류 — HTTP 상태를 릴레이가 재시도/실패 판정에 쓴다. */
     public static class ScimException extends RuntimeException {
         private final int status;
-        public ScimException(int status, String message) { super(message); this.status = status; }
+        /** 글에는 기관 서버의 응답이 실린다 — 제어 문자를 빈칸으로 바꾼다(줄 · 감사 · 로그에 적힌다. 0 바이트가 든 글은 DB 가 받지 않는다). */
+        public ScimException(int status, String message) { super(PlainText.of(message)); this.status = status; }
         public int status() { return status; }
     }
 

@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.gate.issuer.logout;
 
+import io.github.hipstermin.idem.common.util.PlainText;
 import io.github.hipstermin.idem.gate.issuer.authorization.SessionClient;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -96,8 +97,12 @@ public class BackchannelLogoutStore {
         return jdbc.update("DELETE FROM idem_gate.backchannel_logout_delivery WHERE status <> 'PENDING' AND updated_at < ?", Timestamp.from(before));
     }
 
+    /**
+     * 줄 · 로그 · 감사에 적을 오류 글 — 제어 문자를 빈칸으로 바꾸고 칸의 길이에서 자른다. RP 가 깨진 응답(상태 줄의 0 바이트)을 보내면
+     * HTTP 클라이언트의 예외 글에 그 바이트가 그대로 들어온다. DB 는 그런 글을 받지 않는다 — 그대로 적으려 하면 시도 횟수도 포기도
+     * 적히지 않아 임대가 끝날 때마다 영영 다시 보낸다.
+     */
     static String cut(String error) {
-        if (error == null) return null;
-        return error.length() > ERROR_MAX ? error.substring(0, ERROR_MAX) : error;
+        return PlainText.cut(error, ERROR_MAX);
     }
 }
