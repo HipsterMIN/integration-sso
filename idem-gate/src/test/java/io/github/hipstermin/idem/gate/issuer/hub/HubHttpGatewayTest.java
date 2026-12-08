@@ -19,6 +19,7 @@ import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonMappers;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -52,6 +53,7 @@ class HubHttpGatewayTest {
     static final String LOGIN_RESULTS = "/api/internal/v1/oidc/login-results";
     static final String ACCESS = "/api/internal/v1/oidc/access";
     static final String LOGOUT_REQUESTS = "/api/internal/v1/oidc/logout-requests";
+    static final String AUDIT = "/api/internal/v1/oidc/audit-events";
     /** hub 가 내는 그대로(2d-1 의 {@code OidcClientView}) — gate 가 쓰지 않는 항목도 실려 온다 */
     static final String CLIENT_A = """
             {"clientId":"svc-a","serviceCode":"svc-a","active":true,"clientAuthMethod":"client_secret_post",
@@ -495,5 +497,63 @@ class HubHttpGatewayTest {
         hub.stubFor(get(urlEqualTo(CLIENT_PATH + "svc-a")).willReturn(okJson(CLIENT_A)));
         Optional<OidcClient> found = gateway(hub.baseUrl() + "/", Duration.ZERO).findClient("svc-a");
         assertThat(found).isPresent();
+    }
+
+    // ── 감사 ───────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("감사 사건을 묶어 보낸다 — hub 가 읽는 꼴 그대로(시각은 ISO-8601 · 결과는 SUCCESS/FAILURE · 없는 칸은 싣지 않는다), 한글도 그대로, 내부 서명과 함께. "
+            + "빈 묶음은 보내지 않는다")
+    void recordAudit_sendsTheBatch() {
+        hub.stubFor(post(urlEqualTo(AUDIT)).willReturn(okJson("{\"accepted\":2,\"duplicates\":0}")));
+        Instant at = Instant.parse("2026-12-06T08:30:15.123Z");
+        IssuerAuditEvent issued = IssuerAuditEvent.of(IssuerAuditEvent.TOKEN_ISSUED, at, KIM).authorization("auth-1").sourceIp("203.0.113.7")
+                .with("grant", "authorization_code").build();
+        IssuerAuditEvent denied = IssuerAuditEvent.ofClient(IssuerAuditEvent.TOKEN_DENIED, at.plusMillis(1), null).failure("hub 가 거부했다").build();
+
+        gateway.recordAudit(List.of(issued, denied));
+        gateway.recordAudit(List.of());
+
+        List<LoggedRequest> sent = hub.findAll(postRequestedFor(urlEqualTo(AUDIT)));
+        assertThat(sent).hasSize(1);
+        String expected = """
+                {"events":[
+                  {"id":"%s","occurredAt":"2026-12-06T08:30:15.123Z","action":"OIDC_TOKEN_ISSUED","outcome":"SUCCESS","actorType":"USER",
+                   "actorId":"user-kim","resourceType":"OIDC_AUTHORIZATION","resourceId":"auth-1","clientId":"svc-a","sourceIp":"203.0.113.7",
+                   "metadata":{"sid":"sid-1","grant":"authorization_code"}},
+                  {"id":"%s","occurredAt":"2026-12-06T08:30:15.124Z","action":"OIDC_TOKEN_DENIED","outcome":"FAILURE","actorType":"AGENCY",
+                   "detail":"hub 가 거부했다"}]}
+                """.formatted(issued.id(), denied.id());
+        // 순서도 여분의 칸도 본다 — 여기 없는 칸(토큰 · sub)이 실려 나가면 실패한다
+        hub.verify(postRequestedFor(urlEqualTo(AUDIT)).withRequestBody(equalToJson(expected, false, false)));
+        LoggedRequest request = sent.get(0);
+        assertThat(new String(request.getBody(), StandardCharsets.UTF_8)).contains("hub 가 거부했다").doesNotContain("pairwise-kim");
+        assertThat(request.getHeader("Content-Type")).startsWith("application/json");
+        assertThat(request.getHeader("X-Internal-Caller")).isEqualTo("idem-gate");
+        assertThat(request.getHeader("X-Internal-Sig")).isEqualTo(CryptoProviders.current().hmacSha256Hex(SECRET.getBytes(StandardCharsets.UTF_8),
+                request.getHeader("X-Correlation-Id") + ":" + T0.getEpochSecond()));
+    }
+
+    @Test
+    @DisplayName("감사 전달의 답 — 200 만 받은 것이다. 400 은 '읽지 못한다'(하나씩 다시 보낼 일), 그 밖(3xx · 401 · 404 · 422 · 5xx · 연결 실패 · 읽을 수 없는 답)은 "
+            + "'닿지 않는다'(나중에 다시 보낼 일)")
+    void recordAudit_answers() {
+        List<IssuerAuditEvent> one = List.of(IssuerAuditEvent.ofClient(IssuerAuditEvent.TOKEN_DENIED, T0, "svc-a").failure("invalid_grant").build());
+
+        hub.stubFor(post(urlEqualTo(AUDIT)).willReturn(aResponse().withStatus(400)));
+        assertThatThrownBy(() -> gateway.recordAudit(one)).isInstanceOf(AuditRejectedException.class);
+
+        for (int status : new int[] {204, 302, 401, 403, 404, 409, 422, 500, 502, 503}) {
+            hub.stubFor(post(urlEqualTo(AUDIT)).willReturn(aResponse().withStatus(status).withHeader("Location", "https://elsewhere.example/")));
+            assertThatThrownBy(() -> gateway.recordAudit(one)).as("%d", status).isInstanceOf(HubUnavailableException.class);
+        }
+        hub.stubFor(post(urlEqualTo(AUDIT)).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+        assertThatThrownBy(() -> gateway.recordAudit(one)).isInstanceOf(HubUnavailableException.class);
+        hub.stubFor(post(urlEqualTo(AUDIT)).willReturn(aResponse().withStatus(200).withBody("<html>로그인</html>")));
+        assertThatThrownBy(() -> gateway.recordAudit(one)).isInstanceOf(HubUnavailableException.class);
+
+        // 200 이면 받은 것이다 — 새것인지 이미 있던 것인지는 hub 가 센다
+        hub.stubFor(post(urlEqualTo(AUDIT)).willReturn(okJson("{\"accepted\":0,\"duplicates\":1}")));
+        gateway.recordAudit(one);
     }
 }

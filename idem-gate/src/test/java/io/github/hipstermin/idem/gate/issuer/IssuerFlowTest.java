@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Browser;
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Resp;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
+import io.github.hipstermin.idem.gate.issuer.audit.RecordingIssuerAudit;
 import io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationTestBeans;
 import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
 import io.github.hipstermin.idem.gate.issuer.login.InMemoryLoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
 import io.github.hipstermin.idem.gateslim.SlimIssuerGate;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,6 +42,7 @@ class IssuerFlowTest extends IssuerFlowContract {
     @Autowired IdemAuthorizationService authorizations;
     @Autowired SlimIssuerGate.SessionCounter sessions;
     @Autowired LoginTxStore txs;
+    @Autowired RecordingIssuerAudit audit;
 
     @Override
     String base() {
@@ -63,6 +67,17 @@ class IssuerFlowTest extends IssuerFlowContract {
     @Override
     String sigSecret() {
         return "slim-test-secret";
+    }
+
+    /** 이 구성은 적힌 사건을 메모리에 모은다 — 줄(표)과 hub 로 보내는 길은 전체 구성의 통합 테스트가 지난다. */
+    @Override
+    List<IssuerAuditEvent> audited() {
+        return List.copyOf(audit.events);
+    }
+
+    @Override
+    void forgetAudited() {
+        audit.reset();
     }
 
     @AfterEach

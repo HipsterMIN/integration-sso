@@ -5,7 +5,8 @@ import type { AiAuditSummary, AuditPage } from '../lib/types';
 import { useAuth } from '../auth';
 import { Alert, ErrorBox, Field, Section, fmt } from '../ui';
 
-const CATEGORIES = ['', 'ADMIN', 'AGENCY', 'PROFILE', 'TENANT', 'AUTH', 'HANDOFF', 'SESSION', 'PROVISION', 'SYSTEM'];
+// 감사 행의 분류 — DB 의 CHECK(chk_audit_event_category)와 같아야 한다(hub 의 AuditCategoryGuardTest 가 본다). OIDC 는 gate 의 발급 엔진에서 난 사건이다
+const CATEGORIES = ['', 'ADMIN', 'AUTH', 'AUTHZ', 'HANDOFF', 'MEMBER', 'OIDC', 'SCIM', 'SESSION', 'SYSTEM', 'WEBHOOK'];
 
 export function Audit() {
   const { me } = useAuth();

@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.gate.issuer;
 
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAudit;
 import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
 import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
 import io.github.hipstermin.idem.gate.issuer.logout.BackchannelLogoutQueue;
@@ -42,8 +43,8 @@ public class IssuerLogoutConfiguration {
     /** 세션 종료 — 인가 상태 폐기와 알릴 줄 만들기를 한 트랜잭션으로. */
     @Bean
     IssuerSessionEnd issuerSessionEnd(IdemAuthorizationService authorizations, BackchannelLogoutQueue logouts,
-                                      PlatformTransactionManager transactionManager) {
-        return new IssuerSessionEnd(authorizations, logouts, new TransactionTemplate(transactionManager));
+                                      PlatformTransactionManager transactionManager, IssuerAudit audit) {
+        return new IssuerSessionEnd(authorizations, logouts, new TransactionTemplate(transactionManager), audit);
     }
 
     @Bean
@@ -63,9 +64,10 @@ public class IssuerLogoutConfiguration {
 
     @Bean(destroyMethod = "stop")
     BackchannelLogoutSender issuerBackchannelLogoutSender(BackchannelLogoutStore store, HubGateway hub, LogoutTokenFactory tokens,
-                                                          OutboundTargetGuard guard, LogoutTokenPoster poster, IssuerProperties props) {
+                                                          OutboundTargetGuard guard, LogoutTokenPoster poster, IssuerProperties props,
+                                                          IssuerAudit audit) {
         IssuerProperties.BackchannelLogout config = props.backchannelLogout();
         return new BackchannelLogoutSender(store, hub, tokens, guard, poster, Clock.systemUTC(), config.giveUpAfter(), config.retention(),
-                config.batchSize());
+                config.batchSize(), audit);
     }
 }

@@ -2,6 +2,10 @@ package io.github.hipstermin.idem.common.util;
 
 import com.fasterxml.uuid.Generators;
 import com.fasterxml.uuid.impl.TimeBasedEpochGenerator;
+import io.github.hipstermin.idem.common.crypto.CryptoProviders;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * UUID v7 생성 유틸리티 (RFC 9562)
@@ -49,6 +53,9 @@ public final class UuidV7 {
     private static final TimeBasedEpochGenerator GENERATOR =
             Generators.timeBasedEpochGenerator();
 
+    /** 소문자 · 하이픈 포함 36자의 v7 꼴. */
+    private static final Pattern V7 = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$");
+
     private UuidV7() {
         throw new UnsupportedOperationException("Utility class");
     }
@@ -74,5 +81,36 @@ public final class UuidV7 {
      */
     public static String generateCompact() {
         return GENERATOR.generate().toString().replace("-", "");
+    }
+
+    /**
+     * 주어진 시각의 UUID v7 — 앞 48bit 가 그 시각(밀리초)이고 나머지는 무작위다.
+     *
+     * <p>{@link #generate()} 는 "지금"으로 만든다. 사건이 <b>난 시각</b>으로 id 를 만들어야 할 때 이것을 쓴다 — 나중에 적히는 기록의 id 가
+     * 난 순서를 따라야 하는 곳(감사 사건을 다른 모듈로 넘길 때)이다. 같은 밀리초 안의 순서는 정해지지 않는다.
+     *
+     * @param at 시각(1970-01-01 이후)
+     * @return UUID v7 문자열 (36자, 소문자)
+     */
+    public static String generateAt(Instant at) {
+        long millis = at.toEpochMilli();
+        if (millis < 0 || millis >= (1L << 48)) throw new IllegalArgumentException("UUID v7 에 담을 수 없는 시각이다");
+        byte[] random = CryptoProviders.current().randomBytes(10);        // 난수는 암호 경계(CryptoProvider)를 거친다
+        long msb = (millis << 16) | 0x7000L | ((random[0] & 0x0FL) << 8) | (random[1] & 0xFFL);
+        long lsb = 0x8000000000000000L | ((random[2] & 0x3FL) << 56);
+        for (int i = 3; i < 10; i++) {
+            lsb |= (random[i] & 0xFFL) << (8 * (9 - i));
+        }
+        return new UUID(msb, lsb).toString();
+    }
+
+    /**
+     * UUID v7 문자열에 담긴 시각(밀리초).
+     *
+     * @return 에포크 밀리초. v7 꼴(소문자 36자)이 아니면 -1
+     */
+    public static long epochMillisOf(String uuid) {
+        if (uuid == null || !V7.matcher(uuid).matches()) return -1;
+        return Long.parseLong(uuid.substring(0, 8) + uuid.substring(9, 13), 16);
     }
 }

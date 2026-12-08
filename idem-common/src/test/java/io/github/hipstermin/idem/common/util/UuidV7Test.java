@@ -2,10 +2,12 @@ package io.github.hipstermin.idem.common.util;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -298,6 +300,83 @@ class UuidV7Test {
             for (int i = 0; i < 10; i++) {
                 assertThat(UuidV7.generateCompact()).isNotNull();
             }
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // 주어진 시각의 v7 (2.0 PR-2.0-2e-4a)
+    // ════════════════════════════════════════════════════════════════════════
+    @Nested
+    @DisplayName("주어진 시각의 v7 — generateAt · epochMillisOf")
+    class AtTests {
+
+        @Test
+        @DisplayName("generateAt 은 그 시각(밀리초)을 앞 48bit 에 담은 v7 이다 — 꼴이 맞고, 담긴 시각을 다시 읽으면 같다")
+        void generateAt_carriesTheGivenTime() {
+            Instant at = Instant.parse("2026-12-06T08:30:15.123456789Z");
+
+            String uuid = UuidV7.generateAt(at);
+
+            assertThat(uuid).matches(UUID_V7_PATTERN);
+            assertThat(UUID.fromString(uuid).version()).isEqualTo(7);
+            assertThat(UUID.fromString(uuid).variant()).isEqualTo(2);
+            assertThat(UuidV7.epochMillisOf(uuid)).isEqualTo(at.toEpochMilli());
+            assertThat(uuid).startsWith(String.format("%012x", at.toEpochMilli()).substring(0, 8) + "-");
+        }
+
+        @Test
+        @DisplayName("시각이 앞선 것이 사전순으로도 앞이다 — generate() 가 만든 것과 섞여도 시간 순서가 지켜진다")
+        void generateAt_sortsByTime_alsoAgainstGenerate() {
+            String past = UuidV7.generateAt(Instant.now().minusSeconds(60));
+            String now = UuidV7.generate();
+            String future = UuidV7.generateAt(Instant.now().plusSeconds(60));
+
+            assertThat(past.compareTo(now)).isNegative();
+            assertThat(now.compareTo(future)).isNegative();
+            assertThat(UuidV7.epochMillisOf(now)).isCloseTo(System.currentTimeMillis(), within(5_000L));
+            // 1밀리초 차이도 순서가 갈린다
+            Instant at = Instant.parse("2026-12-06T08:30:15.123Z");
+            assertThat(UuidV7.generateAt(at).compareTo(UuidV7.generateAt(at.plusMillis(1)))).isNegative();
+        }
+
+        @Test
+        @DisplayName("같은 시각으로 여러 번 만들어도 겹치지 않는다(나머지 74bit 가 무작위다)")
+        void generateAt_sameInstant_unique() {
+            Instant at = Instant.parse("2026-12-06T08:30:15.123Z");
+            Set<String> seen = new HashSet<>();
+            for (int i = 0; i < 10_000; i++) seen.add(UuidV7.generateAt(at));
+
+            assertThat(seen).hasSize(10_000);
+            assertThat(seen).allSatisfy(uuid -> {
+                assertThat(uuid).matches(UUID_V7_PATTERN);
+                assertThat(UuidV7.epochMillisOf(uuid)).isEqualTo(at.toEpochMilli());
+            });
+            // 무작위 자리가 실제로 흩어져 있다 — 끝 글자가 한 가지가 아니다
+            Set<Character> lastChars = new HashSet<>();
+            seen.forEach(uuid -> lastChars.add(uuid.charAt(35)));
+            assertThat(lastChars).hasSize(16);
+        }
+
+        @Test
+        @DisplayName("담을 수 없는 시각(1970 이전 · 48bit 밖)은 만들지 않는다")
+        void generateAt_rejectsOutOfRange() {
+            assertThatThrownBy(() -> UuidV7.generateAt(Instant.ofEpochMilli(-1))).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> UuidV7.generateAt(Instant.ofEpochMilli(1L << 48))).isInstanceOf(IllegalArgumentException.class);
+            assertThat(UuidV7.epochMillisOf(UuidV7.generateAt(Instant.ofEpochMilli((1L << 48) - 1)))).isEqualTo((1L << 48) - 1);
+            assertThat(UuidV7.epochMillisOf(UuidV7.generateAt(Instant.EPOCH))).isZero();
+        }
+
+        @Test
+        @DisplayName("epochMillisOf 는 v7 꼴(소문자 36자)이 아니면 -1 — v4 · 대문자 · 하이픈 없는 것 · variant 가 다른 것 · 빈 글자 · null")
+        void epochMillisOf_notV7() {
+            assertThat(UuidV7.epochMillisOf(UUID.randomUUID().toString())).isEqualTo(-1);
+            assertThat(UuidV7.epochMillisOf("0190B4A2-3C1D-7A4F-9B2E-1C3D4E5F6A7B")).isEqualTo(-1);
+            assertThat(UuidV7.epochMillisOf(UuidV7.generateCompact())).isEqualTo(-1);
+            assertThat(UuidV7.epochMillisOf("0190b4a2-3c1d-7a4f-cb2e-1c3d4e5f6a7b")).isEqualTo(-1);
+            assertThat(UuidV7.epochMillisOf("0190b4a2-3c1d-7a4f-9b2e-1c3d4e5f6a7b ")).isEqualTo(-1);
+            assertThat(UuidV7.epochMillisOf("")).isEqualTo(-1);
+            assertThat(UuidV7.epochMillisOf(null)).isEqualTo(-1);
+            assertThat(UuidV7.epochMillisOf("0190b4a2-3c1d-7a4f-9b2e-1c3d4e5f6a7b")).isEqualTo(0x0190b4a23c1dL);
         }
     }
 }

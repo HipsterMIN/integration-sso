@@ -13,7 +13,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "idem.gate.issuer")
 public record IssuerProperties(@DefaultValue("false") boolean enabled, String issuer, @DefaultValue Keys keys,
                                @DefaultValue Authorizations authorizations, @DefaultValue Hub hub,
-                               @DefaultValue BackchannelLogout backchannelLogout) {
+                               @DefaultValue BackchannelLogout backchannelLogout, @DefaultValue Audit audit) {
 
     /**
      * 서명 키의 회전.
@@ -59,5 +59,14 @@ public record IssuerProperties(@DefaultValue("false") boolean enabled, String is
                                     @DefaultValue("5s") Duration readTimeout, @DefaultValue("24h") Duration giveUpAfter,
                                     @DefaultValue("7d") Duration retention, @DefaultValue("false") boolean allowPrivateHosts,
                                     @DefaultValue("50") int batchSize) {
+    }
+
+    /**
+     * 사건을 hub 의 감사로 넘기기(2e-4a). 주기({@code interval} 5초)는 스케줄 표기에서 바로 읽는다.
+     *
+     * @param batchSize  한 번에 hub 로 보내는 사건의 상한(hub 는 한 요청에 200개까지 받는다)
+     * @param alarmAfter 가장 오래된 사건이 이만큼 지나도록 hub 로 가지 못했으면 ERROR 로 알린다
+     */
+    public record Audit(@DefaultValue("100") int batchSize, @DefaultValue("15m") Duration alarmAfter) {
     }
 }

@@ -195,6 +195,41 @@ public class AuditLogPublisher {
         }
     }
 
+    /**
+     * 2.0 PR-2.0-2e-4a: 다른 모듈(gate 의 발급 엔진)이 넘긴 감사 사건을 적는다. <b>사건의 id 가 {@code audit_id} 다</b> — 같은 사건이
+     * 다시 와도 한 번만 들어간다({@code ON CONFLICT DO NOTHING}). 발생 시각은 넘겨받은 것이다(받은 시각이 아니다).
+     *
+     * <p>{@link #publish} 와 달리 부른 스레드에서 곧바로 적는다. 보낸 쪽이 답을 보고 제 줄을 지우므로, 적지 못하면 던진다 —
+     * 보낸 쪽이 다시 보낸다(WAL 폴백은 쓰지 않는다. 보낸 쪽의 줄이 그 구실을 한다).
+     *
+     * @return 새로 들어갔으면 true. 이미 있던 사건이거나 감사 저장이 꺼져 있으면 false
+     * @throws org.springframework.dao.DataAccessException DB 에 적지 못했다
+     */
+    public boolean ingest(String auditId, java.time.Instant occurredAt, String sourceSystem, AuditEntry entry) {
+        if (!dbSaveEnabled) return false;
+        int inserted = jdbcTemplate.update("""
+                INSERT INTO idem_hub.audit_log (
+                    audit_id, event_category, event_action,
+                    actor_type, actor_id,
+                    resource_type, resource_id,
+                    agency_code, correlation_id, source_system, source_ip,
+                    outcome, outcome_detail,
+                    metadata, kafka_published,
+                    occurred_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?)
+                ON CONFLICT (audit_id) DO NOTHING
+                """,
+                auditId,
+                entry.eventCategory(), entry.eventAction(),
+                entry.actorType(), entry.actorId(),
+                entry.resourceType(), entry.resourceId(),
+                entry.agencyCode(), entry.correlationId(), sourceSystem, entry.sourceIp(),
+                entry.outcome(), entry.outcomeDetail(),
+                toJson(entry.metadata()), false,
+                java.sql.Timestamp.from(occurredAt));
+        return inserted > 0;
+    }
+
     private void publishToKafka(String auditId, AuditEntry entry, String metadataJson, boolean dbSaved) {
         try {
             AuditLogEvent event = new AuditLogEvent(

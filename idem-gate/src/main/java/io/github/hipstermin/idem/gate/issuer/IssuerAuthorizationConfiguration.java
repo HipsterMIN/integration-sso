@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.gate.issuer;
 
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAudit;
 import io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationCleanup;
 import io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationStore;
 import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
@@ -27,8 +28,8 @@ public class IssuerAuthorizationConfiguration {
     }
 
     @Bean
-    IdemAuthorizationService issuerAuthorizationService(AuthorizationStore store) {
-        return new IdemAuthorizationService(store, Clock.systemUTC());
+    IdemAuthorizationService issuerAuthorizationService(AuthorizationStore store, IssuerAudit audit) {
+        return new IdemAuthorizationService(store, Clock.systemUTC(), audit);
     }
 
     /** 만료된 줄의 정리 — 주기는 {@code idem.gate.issuer.authorizations.cleanup-interval}. */

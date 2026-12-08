@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Browser;
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Resp;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginStart;
 import io.github.hipstermin.idem.gate.issuer.hub.LogoutStart;
@@ -55,11 +56,18 @@ abstract class IssuerFlowContract {
     /** 이 구성의 내부 서명 비밀({@code idem.gate.hub.internal-sig-secret}) — hub 노릇을 하는 테스트가 통지에 서명한다. */
     abstract String sigSecret();
 
+    /** 지금까지 감사에 적힌 사건 — 밀린 것이 다 닿은 뒤의 것이다. 순서는 정해져 있지 않다. */
+    abstract List<IssuerAuditEvent> audited();
+
+    /** 감사에 적힌 것을 잊는다(밀린 것이 닿기를 기다린 뒤). */
+    abstract void forgetAudited();
+
     /** svc-a 가 세션 종료를 받는 경로(Back-Channel Logout) — 테스트마다 다르다. svc-b 는 받을 주소가 없다. */
     String rpALogoutPath;
 
     @BeforeEach
     void registerClients() {
+        forgetAudited();
         hub().reset();
         rpALogoutPath = "/rp-a/backchannel-logout/" + java.util.UUID.randomUUID();
         hub().clients.put("svc-a", new OidcClient("svc-a", true, List.of(secretHash(SECRET_A)), Set.of(RP_A), OidcClient.BASIC,
@@ -829,5 +837,258 @@ abstract class IssuerFlowContract {
         // 겹침 기간이 끝났다 — 옛 것은 안 된다
         hub().clients.put("svc-a", new OidcClient("svc-a", true, List.of(secretHash(rotated)), Set.of(RP_A), OidcClient.BASIC));
         assertThat(post(base(), "/oauth2/token", "svc-a", SECRET_A, form).status()).isEqualTo(401);
+    }
+
+    // ── 감사 ────────────────────────────────────────────────────────────────
+
+    List<IssuerAuditEvent> audited(String action) {
+        return audited().stream().filter(event -> event.action().equals(action)).toList();
+    }
+
+    /**
+     * 요청 안에서 적힌 사건 — Back-Channel 배달의 결과는 뺀다. 그것은 요청 밖에서 늦게 적혀, 앞선 테스트가 남긴 배달의 것이
+     * 이 테스트의 사건들 사이에 낄 수 있다.
+     */
+    List<IssuerAuditEvent> auditedInRequests() {
+        return audited().stream().filter(event -> !IssuerAuditEvent.BACKCHANNEL_LOGOUT.equals(event.action())).toList();
+    }
+
+    /** 그 세션을 RP 에 알린 결과 — 적힐 때까지 기다린다(배달은 요청 밖에서 한다). */
+    List<IssuerAuditEvent> awaitBackchannelAudit(String sid) throws InterruptedException {
+        for (int i = 0; i < 200; i++) {
+            List<IssuerAuditEvent> found = audited(IssuerAuditEvent.BACKCHANNEL_LOGOUT).stream()
+                    .filter(event -> sid.equals(event.resourceId())).toList();
+            if (!found.isEmpty()) return found;
+            Thread.sleep(50);
+        }
+        return List.of();
+    }
+
+    static IssuerAuditEvent single(List<IssuerAuditEvent> events) {
+        assertThat(events).hasSize(1);
+        return events.get(0);
+    }
+
+    @Test
+    @DisplayName("토큰 요청은 감사에 남는다 — 코드 교환은 누가 · 어느 서비스에 · 어느 세션으로 받았는지 한 줄이고, refresh 로 다시 받은 것은 적지 않는다. "
+            + "client 인증 실패는 댄 이름으로(서비스 코드의 꼴일 때만), 거절은 까닭과 함께 한 줄씩. 답은 종전과 같다. 어느 줄에도 토큰 · 코드 · secret 이 없다")
+    void tokenRequestsLeaveAnAuditTrail() throws Exception {
+        String sid = "sid-audit-0123456789abcdef";
+        Resp toRp = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, "st", "nonce=n-1"), LoginOutcome.success(kim("svc-a", sid)));
+        String code = toRp.query().get("code");
+        assertThat(auditedInRequests()).as("로그인 왕복은 hub 의 감사에 남는다 — gate 는 토큰이 나갈 때 적는다").isEmpty();
+
+        // ① 코드 교환 — 한 줄
+        Resp tokens = exchange("svc-a", SECRET_A, code, RP_A);
+        assertThat(tokens.status()).as(tokens.body()).isEqualTo(200);
+        IssuerAuditEvent issued = single(auditedInRequests());
+        assertThat(issued.action()).isEqualTo(IssuerAuditEvent.TOKEN_ISSUED);
+        assertThat(issued.success()).isTrue();
+        assertThat(issued.actorType()).isEqualTo("USER");
+        assertThat(issued.actorId()).isEqualTo("user-kim");
+        assertThat(issued.clientId()).isEqualTo("svc-a");
+        assertThat(issued.resourceType()).isEqualTo("OIDC_AUTHORIZATION");
+        assertThat(issued.resourceId()).isNotBlank();
+        assertThat(issued.sourceIp()).isIn("127.0.0.1", "0:0:0:0:0:0:0:1");
+        assertThat(issued.metadata()).containsEntry("sid", sid).containsEntry("grant", "authorization_code");
+        assertThat((String) issued.metadata().get("scope")).contains("openid");
+        assertThat(java.time.Duration.between(issued.occurredAt(), Instant.now()).abs()).isLessThan(java.time.Duration.ofMinutes(1));
+        // id 는 난 시각으로 만든 UUID v7 이다 — hub 의 감사 행은 id 가 시간 순서다
+        assertThat(io.github.hipstermin.idem.common.util.UuidV7.epochMillisOf(issued.id())).isEqualTo(issued.occurredAt().toEpochMilli());
+        String authorizationId = issued.resourceId();
+
+        // ② refresh 로 다시 받은 것은 적지 않는다
+        Resp refreshed = refresh((String) tokens.json().get("refresh_token"));
+        assertThat(refreshed.status()).as(refreshed.body()).isEqualTo(200);
+        assertThat(auditedInRequests()).hasSize(1);
+
+        // ③ client 인증 실패 — 답은 종전과 같고(401, 오류 코드뿐), 댄 이름으로 한 줄. 모르는 이름도 서비스 코드의 꼴이면 적고, 꼴이 아니면 비운다
+        Map<String, String> anyRefresh = Map.of("grant_type", "refresh_token", "refresh_token", "no-such-refresh-token");
+        Resp wrongSecret = post(base(), "/oauth2/token", "svc-a", "wrong-secret-0123456789abcdef", anyRefresh);
+        Resp unknownClient = post(base(), "/oauth2/token", "svc-nobody", "x-0123456789abcdef", anyRefresh);
+        Resp oddName = post(base(), "/oauth2/introspect", "svc a<script>", "x-0123456789abcdef", Map.of("token", "x"));
+        for (Resp rejected : List.of(wrongSecret, unknownClient, oddName)) {
+            assertThat(rejected.status()).isEqualTo(401);
+            assertThat(rejected.json()).isEqualTo(Map.of("error", "invalid_client"));
+        }
+        List<IssuerAuditEvent> authFailures = audited(IssuerAuditEvent.CLIENT_AUTH_FAILED);
+        assertThat(authFailures).hasSize(3).allSatisfy(event -> {
+            assertThat(event.success()).isFalse();
+            assertThat(event.actorType()).isEqualTo("AGENCY");
+            assertThat(event.detail()).isEqualTo("invalid_client");
+            assertThat(event.clientId()).isEqualTo(event.actorId());
+            assertThat(event.metadata()).containsEntry("error", "invalid_client");
+        });
+        assertThat(authFailures).extracting(IssuerAuditEvent::actorId).containsExactlyInAnyOrder("svc-a", "svc-nobody", null);
+        assertThat(authFailures).extracting(event -> event.metadata().get("endpoint"))
+                .containsExactlyInAnyOrder("/oauth2/token", "/oauth2/token", "/oauth2/introspect");
+
+        // ④ 토큰 요청의 거절 — 모르는 refresh 토큰 · 모르는 코드는 client 의 이름으로
+        Resp unknownRefresh = post(base(), "/oauth2/token", "svc-a", SECRET_A, anyRefresh);
+        Resp unknownCode = exchange("svc-a", SECRET_A, "no-such-code", RP_A);
+        for (Resp denied : List.of(unknownRefresh, unknownCode)) {
+            assertThat(denied.status()).isEqualTo(400);
+            assertThat(denied.json()).containsEntry("error", "invalid_grant");
+        }
+        List<IssuerAuditEvent> byClient = audited(IssuerAuditEvent.TOKEN_DENIED);
+        assertThat(byClient).hasSize(2).allSatisfy(event -> {
+            assertThat(event.success()).isFalse();
+            assertThat(event.actorType()).isEqualTo("AGENCY");
+            assertThat(event.actorId()).isEqualTo("svc-a");
+            assertThat(event.detail()).isEqualTo("invalid_grant");
+            assertThat(event.resourceId()).isNull();
+        });
+        assertThat(byClient).extracting(event -> event.metadata().get("grant")).containsExactlyInAnyOrder("refresh_token", "authorization_code");
+
+        // ⑤ 쓴 코드가 다시 왔다 — 그 코드로 나간 토큰이 폐기된다. 누구의 어느 로그인이 끊겼는지 남는다
+        Resp replayed = exchange("svc-a", SECRET_A, code, RP_A);
+        assertThat(replayed.status()).isEqualTo(400);
+        assertThat(replayed.json()).containsEntry("error", "invalid_grant");
+        IssuerAuditEvent replay = single(audited(IssuerAuditEvent.TOKEN_DENIED).stream().filter(event -> "USER".equals(event.actorType())).toList());
+        assertThat(replay.actorId()).isEqualTo("user-kim");
+        assertThat(replay.clientId()).isEqualTo("svc-a");
+        assertThat(replay.resourceId()).isEqualTo(authorizationId);
+        assertThat(replay.detail()).isEqualTo("invalid_grant");
+        assertThat(replay.metadata()).containsEntry("sid", sid).containsEntry("codeUsed", true).containsEntry("grant", "authorization_code");
+
+        // ⑥ 다른 로그인의 코드를 틀린 verifier 로 — 코드가 새어 나갔다는 신호다. 누구의 로그인인지 남고, 코드는 쓰이지 않았다
+        String sid2 = "sid-audit-2-0123456789abcdef";
+        String code2 = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, "st"), LoginOutcome.success(kim("svc-a", sid2))).query().get("code");
+        Resp wrongVerifier = post(base(), "/oauth2/token", "svc-a", SECRET_A, Map.of("grant_type", "authorization_code", "code", code2,
+                "redirect_uri", RP_A, "code_verifier", "wrong-verifier-0123456789-0123456789-012345678"));
+        assertThat(wrongVerifier.status()).isEqualTo(400);
+        assertThat(wrongVerifier.json()).isEqualTo(Map.of("error", "invalid_grant"));
+        IssuerAuditEvent leaked = single(audited(IssuerAuditEvent.TOKEN_DENIED).stream().filter(event -> sid2.equals(event.metadata().get("sid"))).toList());
+        assertThat(leaked.actorId()).isEqualTo("user-kim");
+        assertThat(leaked.detail()).isEqualTo("invalid_grant");
+        assertThat(leaked.metadata()).doesNotContainKey("codeUsed").containsEntry("endpoint", "/oauth2/token");
+        assertThat(exchange("svc-a", SECRET_A, code2, RP_A).status()).isEqualTo(200);
+
+        // ⑦ 어느 줄에도 토큰 · 코드 · secret · 서비스별 가명이 없다
+        List<IssuerAuditEvent> all = auditedInRequests();
+        assertThat(all).hasSize(1 + 3 + 2 + 1 + 1 + 1);
+        String everything = String.valueOf(all);
+        List<String> secrets = new ArrayList<>(List.of(code, code2, SECRET_A, "wrong-secret-0123456789abcdef", "no-such-refresh-token", "no-such-code",
+                VERIFIER, "wrong-verifier-0123456789-0123456789-012345678", "x-0123456789abcdef", "<script>"));
+        for (Map<String, Object> answer : List.of(tokens.json(), refreshed.json())) {
+            for (String name : List.of("access_token", "refresh_token", "id_token")) secrets.add((String) answer.get(name));
+        }
+        assertThat(secrets).allSatisfy(secret -> assertThat(everything).doesNotContain(secret));
+        assertThat(everything).doesNotContain("pairwise-kim");
+    }
+
+    @Test
+    @DisplayName("hub 의 재판정이 거부한 요청은 누구의 어느 세션인지와 hub 의 오류 코드로 남는다. hub 에 닿지 못한 것(503)은 거절이 아니다 — 적지 않는다")
+    void hubDenialsAreAuditedButOutagesAreNot() throws Exception {
+        String sid = "sid-audit-hub-0123456789abcdef";
+        Map<String, Object> tokens = tokensForA(sid);
+        forgetAudited();
+
+        hub().down = true;
+        assertThat(refresh((String) tokens.get("refresh_token")).status()).isEqualTo(503);
+        assertThat(auditedInRequests()).isEmpty();
+
+        hub().down = false;
+        hub().blocked.add("user-kim");
+        Resp denied = refresh((String) tokens.get("refresh_token"));
+        assertThat(denied.status()).isEqualTo(400);
+        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-IDO-120");
+
+        IssuerAuditEvent event = single(auditedInRequests());
+        assertThat(event.action()).isEqualTo(IssuerAuditEvent.TOKEN_DENIED);
+        assertThat(event.success()).isFalse();
+        assertThat(event.actorType()).isEqualTo("USER");
+        assertThat(event.actorId()).isEqualTo("user-kim");
+        assertThat(event.clientId()).isEqualTo("svc-a");
+        assertThat(event.resourceType()).isEqualTo("OIDC_AUTHORIZATION");
+        assertThat(event.resourceId()).isNotBlank();
+        assertThat(event.detail()).isEqualTo("E-IDO-120");
+        assertThat(event.metadata()).containsEntry("sid", sid).containsEntry("deniedBy", "hub").containsEntry("error", "invalid_grant")
+                .containsEntry("grant", "refresh_token");
+    }
+
+    @Test
+    @DisplayName("물러난 refresh 토큰이 다시 온 것은 따로 남는다 — 누구의 어느 서비스 토큰이 새어 나갔는가, 그래서 그 인가 상태를 폐기했는가. 그 요청의 거절도 한 줄")
+    void refreshReuseIsAudited() throws Exception {
+        String sid = "sid-audit-reuse-0123456789abcdef";
+        Map<String, Object> first = tokensForA(sid);
+        assertThat(refresh((String) first.get("refresh_token")).status()).isEqualTo(200);
+        String authorizationId = single(audited(IssuerAuditEvent.TOKEN_ISSUED)).resourceId();
+        forgetAudited();
+
+        Resp reused = refresh((String) first.get("refresh_token"));
+        assertThat(reused.status()).isEqualTo(400);
+
+        IssuerAuditEvent reuse = single(audited(IssuerAuditEvent.REFRESH_TOKEN_REUSED));
+        assertThat(reuse.success()).isFalse();
+        assertThat(reuse.actorType()).isEqualTo("USER");
+        assertThat(reuse.actorId()).isEqualTo("user-kim");
+        assertThat(reuse.clientId()).isEqualTo("svc-a");
+        assertThat(reuse.resourceType()).isEqualTo("OIDC_AUTHORIZATION");
+        assertThat(reuse.resourceId()).isEqualTo(authorizationId);
+        assertThat(reuse.metadata()).containsEntry("sid", sid).containsEntry("revoked", true);
+        IssuerAuditEvent denial = single(audited(IssuerAuditEvent.TOKEN_DENIED));
+        assertThat(denial.actorId()).isEqualTo("svc-a");
+        assertThat(denial.metadata()).containsEntry("error", "invalid_grant").containsEntry("grant", "refresh_token");
+        assertThat(auditedInRequests()).hasSize(2);
+
+        // 또 오면 또 남는다 — 이번에는 폐기할 것이 없었다
+        assertThat(refresh((String) first.get("refresh_token")).status()).isEqualTo(400);
+        assertThat(audited(IssuerAuditEvent.REFRESH_TOKEN_REUSED)).extracting(event -> event.metadata().get("revoked"))
+                .containsExactlyInAnyOrder(true, false);
+        assertThat(String.valueOf(audited())).doesNotContain((String) first.get("refresh_token"));
+    }
+
+    @Test
+    @DisplayName("폐기는 감사에 남는다 — RP 가 청한 폐기(누구의 어느 서비스 토큰인가), 세션이 끝나 한 폐기(어느 세션 · 몇 건 · 까닭), RP 에 알린 것. "
+            + "모르는 토큰의 폐기 요청과 두 번째 종료 통지는 적지 않는다")
+    void revocationsAndSessionEndAreAudited() throws Exception {
+        String sid = "sid-audit-end-0123456789abcdef";
+        Map<String, Object> a = tokensForA(sid);
+        String firstAuthorization = single(audited(IssuerAuditEvent.TOKEN_ISSUED)).resourceId();
+        Map<String, Object> other = tokensForA(sid);
+        forgetAudited();
+
+        // ① RP 가 청한 폐기
+        assertThat(post(base(), "/oauth2/revoke", "svc-a", SECRET_A, Map.of("token", "no-such-token")).status()).isEqualTo(200);
+        assertThat(auditedInRequests()).isEmpty();
+        Resp revoked = post(base(), "/oauth2/revoke", "svc-a", SECRET_A, Map.of("token", (String) a.get("refresh_token")));
+        assertThat(revoked.status()).isEqualTo(200);
+        assertThat(revoked.body()).isEmpty();
+        IssuerAuditEvent byRp = single(auditedInRequests());
+        assertThat(byRp.action()).isEqualTo(IssuerAuditEvent.TOKEN_REVOKED);
+        assertThat(byRp.success()).isTrue();
+        assertThat(byRp.actorType()).isEqualTo("USER");
+        assertThat(byRp.actorId()).isEqualTo("user-kim");
+        assertThat(byRp.clientId()).isEqualTo("svc-a");
+        assertThat(byRp.resourceId()).isEqualTo(firstAuthorization);
+        assertThat(byRp.metadata()).containsEntry("sid", sid).containsEntry("requestedBy", "client");
+
+        // ② 세션이 끝났다 — 남은 인가 상태를 폐기하고 RP 에 알린다
+        forgetAudited();
+        assertThat(sessionEnd("{\"sid\":\"" + sid + "\",\"reason\":\"LOGOUT\"}", true).json()).isEqualTo(Map.of("revoked", 1));
+        assertThat(IssuerFlowSupport.INBOX.await(rpALogoutPath, 1)).hasSize(1);
+        IssuerAuditEvent ended = single(audited(IssuerAuditEvent.SESSION_TOKENS_REVOKED));
+        assertThat(ended.success()).isTrue();
+        assertThat(ended.actorType()).isEqualTo("SYSTEM");
+        assertThat(ended.actorId()).isEqualTo("idem-gate");
+        assertThat(ended.resourceType()).isEqualTo("SESSION");
+        assertThat(ended.resourceId()).isEqualTo(sid);
+        assertThat(ended.sourceIp()).isNull();
+        assertThat(ended.metadata()).containsEntry("reason", "LOGOUT").containsEntry("revoked", 1).containsEntry("backchannelLogoutQueued", 1);
+        IssuerAuditEvent told = single(awaitBackchannelAudit(sid));
+        assertThat(told.success()).isTrue();
+        assertThat(told.actorType()).isEqualTo("SYSTEM");
+        assertThat(told.clientId()).isEqualTo("svc-a");
+        assertThat(told.resourceType()).isEqualTo("SESSION");
+        assertThat(told.resourceId()).isEqualTo(sid);
+        assertThat(told.metadata()).containsEntry("attempts", 1).containsKey("jti");
+
+        // ③ hub 는 같은 종료를 다시 알릴 수 있다 — 두 번째부터는 폐기할 것이 없고 적을 것도 없다
+        assertThat(sessionEnd("{\"sid\":\"" + sid + "\",\"reason\":\"LOGOUT\"}", true).json()).isEqualTo(Map.of("revoked", 0));
+        Thread.sleep(300);
+        assertThat(auditedInRequests()).hasSize(1);
+        assertThat(awaitBackchannelAudit(sid)).hasSize(1);
+        assertThat(String.valueOf(audited())).doesNotContain((String) other.get("refresh_token"), (String) a.get("access_token"));
     }
 }

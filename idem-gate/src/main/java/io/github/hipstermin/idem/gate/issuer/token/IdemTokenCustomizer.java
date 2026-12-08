@@ -58,7 +58,8 @@ public class IdemTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCon
         boolean refresh = AuthorizationGrantType.REFRESH_TOKEN.equals(context.getAuthorizationGrantType());
         if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
             // 요청 하나에 한 번 — 액세스 토큰이 먼저 만들어진다. refresh 는 활동이다(세션의 유휴 시간을 미룬다). 코드 교환은 아니다
-            recheck(context.getRegisteredClient().getClientId(), login, refresh);
+            recheck(context.getRegisteredClient().getClientId(), login, refresh,
+                    context.getAuthorization() != null ? context.getAuthorization().getId() : null);
         }
         context.getClaims().claim("sid", login.sid()).claim("idem_service", login.serviceCode());
         if (idToken) {
@@ -67,7 +68,7 @@ public class IdemTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCon
         }
     }
 
-    private void recheck(String clientId, UserLogin login, boolean touch) {
+    private void recheck(String clientId, UserLogin login, boolean touch, String authorizationId) {
         AccessCheck check;
         try {
             check = hub.checkAccess(clientId, login, touch);
@@ -76,7 +77,8 @@ public class IdemTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingCon
             throw new OAuth2AuthenticationException(new OAuth2Error(TemporarilyUnavailable.ERROR_CODE));
         }
         if (!check.allowed()) {
-            throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT, check.denyCode(), null));
+            // 누구의 어느 세션인지를 싣고 간다 — 토큰 엔드포인트의 실패 처리가 감사에 적는다(2e-4a). RP 가 받는 답은 그대로다
+            throw new AccessDeniedByHub(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT, check.denyCode(), null), login, authorizationId);
         }
     }
 }

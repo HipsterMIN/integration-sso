@@ -61,11 +61,12 @@ public class IssuerSessionEndController {
         if (!(sid instanceof String s) || !SID.matcher(s).matches()) {
             return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();
         }
-        IssuerSessionEnd.Result ended = sessionEnd.end(s);
+        String reason = loggable(body.get("reason"));
+        IssuerSessionEnd.Result ended = sessionEnd.end(s, "-".equals(reason) ? null : reason);
         if (ended.queued() > 0) logoutSender.wake();
         // sid 는 찍지 않는다 — 토큰에 실려 나가는 값이다
         log.info("[issuer-session] 세션 종료 — 인가 상태 {}건 폐기, RP 에 알릴 것 {}건 (reason={}, cid={})", ended.revoked(), ended.queued(),
-                loggable(body.get("reason")), correlationId);
+                reason, correlationId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("revoked", ended.revoked()));
     }
 

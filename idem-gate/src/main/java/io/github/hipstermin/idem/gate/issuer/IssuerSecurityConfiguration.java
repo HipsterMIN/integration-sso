@@ -2,6 +2,8 @@ package io.github.hipstermin.idem.gate.issuer;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProvider;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAudit;
+import io.github.hipstermin.idem.gate.issuer.audit.TokenEndpointAudit;
 import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
 import io.github.hipstermin.idem.gate.issuer.client.ClientSecretHashes;
 import io.github.hipstermin.idem.gate.issuer.client.ProfileRegisteredClientRepository;
@@ -45,6 +47,7 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Refr
 import org.springframework.security.oauth2.server.authorization.web.OAuth2AuthorizationEndpointFilter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.ClientSecretBasicAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.ClientSecretPostAuthenticationConverter;
+import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AccessTokenResponseAuthenticationSuccessHandler;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AuthorizationCodeAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ErrorAuthenticationFailureHandler;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2RefreshTokenAuthenticationConverter;
@@ -107,8 +110,11 @@ public class IssuerSecurityConfiguration {
     @Bean
     @Order(0)
     SecurityFilterChain issuerChain(HttpSecurity http, IssuerProperties props, HubGateway hub, LoginTxStore txs, LoginTxCookies cookies,
-                                    IdemAuthorizationService authorizations, SigningKeyRegistry keys, JwtEncoder jwtEncoder) throws Exception {
+                                    IdemAuthorizationService authorizations, SigningKeyRegistry keys, JwtEncoder jwtEncoder,
+                                    IssuerAudit audit) throws Exception {
         CryptoProvider crypto = CryptoProviders.current();
+        // 토큰 · 폐기 엔드포인트와 client 인증의 사건을 감사로(2e-4a) — 프레임워크의 처리기를 감싸 먼저 적고 넘긴다
+        TokenEndpointAudit tokenAudit = new TokenEndpointAudit(audit, authorizations);
         ClientSecretHashes secrets = new ClientSecretHashes(crypto);
         JwtGenerator jwtGenerator = new JwtGenerator(jwtEncoder);
         jwtGenerator.setJwtCustomizer(new IdemTokenCustomizer(hub));
@@ -132,7 +138,8 @@ public class IssuerSecurityConfiguration {
                                 .authenticationProviders(providers -> {
                                     providers.removeIf(p -> !(p instanceof ClientSecretAuthenticationProvider));
                                     providers.forEach(p -> ((ClientSecretAuthenticationProvider) p).setPasswordEncoder(secrets));
-                                }))
+                                })
+                                .errorResponseHandler(tokenAudit.clientRejected()))
                         // 이 설정은 기본 검증기(redirect_uri · scope)를 "대체" 한다 — 기본 검증기 뒤에 붙인다
                         .authorizationEndpoint(authorize -> authorize.authorizationCodeRequestAuthenticationValidator(
                                 new OAuth2AuthorizationCodeRequestAuthenticationValidator().andThen(new AuthorizationRequestRules())))
@@ -141,7 +148,9 @@ public class IssuerSecurityConfiguration {
                                         !(c instanceof OAuth2AuthorizationCodeAuthenticationConverter) && !(c instanceof OAuth2RefreshTokenAuthenticationConverter)))
                                 .authenticationProviders(providers -> providers.removeIf(p ->
                                         !(p instanceof OAuth2AuthorizationCodeAuthenticationProvider) && !(p instanceof OAuth2RefreshTokenAuthenticationProvider)))
-                                .errorResponseHandler(new TemporarilyUnavailable(new OAuth2ErrorAuthenticationFailureHandler())))
+                                .accessTokenResponseHandler(tokenAudit.issued(new OAuth2AccessTokenResponseAuthenticationSuccessHandler()))
+                                .errorResponseHandler(tokenAudit.denied(new TemporarilyUnavailable(new OAuth2ErrorAuthenticationFailureHandler()))))
+                        .tokenRevocationEndpoint(revocation -> revocation.revocationResponseHandler(tokenAudit.revoked()))
                         .tokenIntrospectionEndpoint(introspect -> introspect
                                 .authenticationProviders(providers -> providers.replaceAll(OwnTokenIntrospection::new)))
                         .oidc(oidc -> oidc

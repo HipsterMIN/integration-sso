@@ -1,6 +1,8 @@
 package io.github.hipstermin.idem.gate.issuer;
 
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import io.github.hipstermin.idem.gate.issuer.hub.AccessCheck;
+import io.github.hipstermin.idem.gate.issuer.hub.AuditRejectedException;
 import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
 import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableException;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
@@ -18,7 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** hub 의 대역 — 테스트가 hub 노릇을 한다: client 를 등록하고, 로그인 결과를 1회용 코드로 내주고, 재판정에 답한다. */
+/** hub 의 대역 — 테스트가 hub 노릇을 한다: client 를 등록하고, 로그인 결과를 1회용 코드로 내주고, 재판정에 답하고, 감사 사건을 받는다. */
 public class HubStub implements HubGateway {
 
     public static final String LOGIN_FRONT = "https://hub.example.org/api/v1/handoff/login";
@@ -48,6 +50,15 @@ public class HubStub implements HubGateway {
 
     private final Map<String, LoginOutcome> codes = new ConcurrentHashMap<>();
 
+    /** hub 가 받은 감사 사건 — 받은 순서대로(같은 사건이 두 번 올 수 있다). */
+    public final List<IssuerAuditEvent> audits = new CopyOnWriteArrayList<>();
+    /** hub 가 감사 사건을 받은 횟수(묶음 하나가 한 번). */
+    public final java.util.concurrent.atomic.AtomicInteger auditCalls = new java.util.concurrent.atomic.AtomicInteger();
+    /** hub 에 닿지 않는 상황 — 감사 전달. */
+    public volatile boolean auditDown;
+    /** hub 가 읽지 못하는 사건(그 사건이 든 묶음은 400 이다). */
+    public final Set<String> unreadableAuditIds = ConcurrentHashMap.newKeySet();
+
     public void reset() {
         clients.clear();
         starts.clear();
@@ -58,6 +69,18 @@ public class HubStub implements HubGateway {
         codes.clear();
         down = false;
         clientsDown = false;
+        audits.clear();
+        auditCalls.set(0);
+        auditDown = false;
+        unreadableAuditIds.clear();
+    }
+
+    @Override
+    public void recordAudit(List<IssuerAuditEvent> events) {
+        auditCalls.incrementAndGet();
+        if (auditDown) throw new HubUnavailableException("대역: hub 가 내려가 있다");
+        if (events.stream().anyMatch(event -> unreadableAuditIds.contains(event.id()))) throw new AuditRejectedException("대역: 읽지 못하는 사건이 있다");
+        audits.addAll(events);
     }
 
     /** hub 로그인 프런트가 로그인을 마쳤다 — 콜백에 실어 보낼 1회용 코드를 낸다. */
