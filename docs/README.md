@@ -2,6 +2,7 @@
 
 > **개명 안내 (2026-09-04)**: 제품명 **OnePass → Idem**, 모듈 `q-sign/q-im/ido/…` → `idem-gate/idem-registry/idem-hub/…`. 본 디렉토리의 기존 문서는 작성 시점의 이름을 그대로 담고 있으며 경로 참조만 새 디렉터리로 갱신했다. 대응표와 미변경 항목: [`naming.md`](naming.md)
 
+> **2026-12-08**: 중간 점검 문서 [`status-report.md`](status-report.md) 추가 — 개발된 목록 · SSO/IM 기능별 상태 · 남은 일 · 결정이 필요한 것
 > **최종 정리일**: 2026-05-22
 > **변경 사항**: Sprint α-1/α-2/α-3 결과 반영, `analysis/sso-im-readiness/` 추가, 시점 산출물·구버전 23건을 `_archive/2026-05-22/`로 이동
 > **상위 README**: 루트 [`README.md`](../README.md)
@@ -13,6 +14,7 @@
 ```
 docs/
 ├── README.md                       ← 이 파일 (전체 안내)
+├── status-report.md                ← ★중간 점검 (2026-12-08) — 개발된 목록 · SSO/IM 기능별 상태 · 남은 일 · 결정이 필요한 것
 ├── project-overview.md             ← ★프로젝트 소개 (처음 접하는 분용, docx 배포본과 동일 내용)
 ├── local-dev-workflow.md           ← 로컬 개발 워크플로 (git 훅: pre-commit Spotless, pre-push 변경 모듈 테스트)
 ├── execution-plan.md               ← 실행 계획 (PR #221 마무리 → 범위 고정 → 보안 보완 → 암호모듈 → GS → CC)
