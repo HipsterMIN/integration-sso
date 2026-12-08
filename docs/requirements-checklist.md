@@ -18,12 +18,12 @@
 | ☐ | "사용자 식별자를 다른 기관과 공유하지 말 것" | `identity.subjectScheme=PAIRWISE_HMAC`(기본) | 두 기관의 `sub` 가 다르다 |
 | ☐ | "세션 30분, 동시 1개" | `policy.session.idleMinutes/absoluteMinutes/concurrent` | 두 브라우저 로그인 |
 | ☐ | "점검 시간에는 차단" | `policy.maintenance[]` | 시뮬레이션 `at` |
-| ☐ | "콜백은 우리 도메인만, mTLS, IP 제한" | `protocol.security` · `protocol.oidc.redirectUris` | 다른 redirect_uri 로 400 |
+| ☐ | "콜백은 우리 도메인만, mTLS, IP 제한" | `protocol.security` · `protocol.oidc.redirectUris` — **주의(2026-12-08)**: 콜백 주소의 대조는 된다. `protocol.security` 의 `ipAllowlist` · `mtlsRequired` 는 스키마에만 있고 본 코드에서 쓰이지 않는다(구현하거나 뺀다 — `status-report.md` §5) | 다른 redirect_uri 로 400 |
 | ☐ | "초당 50건 제한" | `limits.tps`, `limits.daily` | 넘기면 429 |
 | ☐ | "우리 기관 사용자만 / 특정 그룹만" | `policy.assignment.required=true` (+ `selfSignup`) → authz 할당 | 미할당 사용자 `E-IDO-120` |
 | ☐ | "역할(관리자·심사자)을 SSO 가 내려줬으면" | authz 앱 역할 → 어설션/`idem_roles` 클레임 (S8-b) | 클레임 확인 |
 | ☐ | "로그아웃하면 우리 세션도 끊어 달라" | `protocol.oidc.backchannelLogoutUri` / Handoff 는 웹훅 | RP 백채널 수신 로그 |
-| ☐ | "로고·기관명 표시" | `ui.brandName`, `ui.logoUrl`, `ui.locale` | 로그인 화면 |
+| ☐ | "로고·기관명 표시" | `ui.brandName`, `ui.logoUrl`, `ui.locale` — **주의(2026-12-08)**: 스키마에만 있고 본 코드에서 쓰이지 않는다(구현하거나 뺀다 — `status-report.md` §5) | 로그인 화면 |
 | ☐ | "우리 기관 관리자가 직접 설정하고 싶다" | Tenant 분리 + `POLICY_ADMIN` 계정(Tenant 범위) | `docs/admin-auth.md` |
 | ☐ | "기존 회원 계정과 자동으로 이어 달라" | 기관 측 첫 로그인 연결(이메일·사번 클레임, `sso-agency-integration-guide.md` §5) · KR: 일회성 회원 이관 `scripts/kr-member-import` | 연결 뒤 같은 `sub` |
 | ☐ | "특수 규칙(특정 회원 유형만)" | `policy.rules[{type=CUSTOM…}]` → `PolicyRule` SPI 플러그인 | 시뮬레이션 `decisions` |
@@ -33,7 +33,7 @@
 
 | ☐ | 요구 | 어디서 |
 |---|---|---|
-| ☐ | "Keycloak 화면을 보이지 말라" | 기본 — issuer 가 gate 공개 URL, Keycloak 은 숨김(S6) |
+| ☐ | "Keycloak 화면을 보이지 말라" | 기본 — issuer 가 gate 공개 URL, Keycloak 은 숨김(S6). 2.0 에서는 Keycloak 자체가 없다(개발 중 — gate 가 발급 엔진이 된다) |
 | ☐ | "Kafka 없이" | 기본(D1). `infra.kafka.enabled=false` |
 | ☐ | "K8s 로 / compose 로" | `infra/helm/idem` / `infra/docker/compose.install.yml` — 같은 계약 |
 | ☐ | "관리자 2단계 필수" | 기본(S7 TOTP) |
@@ -44,7 +44,7 @@
 
 | 요구 | 상태 | 대안 |
 |---|---|---|
-| SAML SP 로 붙겠다 | 설계만(S6 PR-2 문서) | OIDC 브리지(기관 쪽 SAML→OIDC 게이트웨이) 또는 1.x 로드맵 |
+| SAML SP 로 붙겠다 | 2.1 이후(D13, 2026-12-05). Keycloak 의 SAML client 를 쓰는 설계(S6 PR-2 문서)는 쓰지 않는다 | OIDC 브리지(기관 쪽 SAML→OIDC 게이트웨이) |
 | SCIM 으로 회원을 우리 쪽에 동기화 | **1.1 에서 지원** — 프로파일 `protocol.scim` 을 켜면 Idem 이 기관 SCIM 서버의 Users·Groups 를 채운다(개발자 가이드 §8.4). 1.0.x 설치본은 웹훅 + 폴링 | 기관이 SCIM 서버(부분집합) 구현, 토큰 교환 |
 | 기관이 셀프서비스로 프로파일 신청 | 콘솔은 운영기관 관리자용 | 접수 양식 → `POLICY_ADMIN` 이 입력 |
 | 동의 문구·항목을 기관마다 | **1.1 에서 지원** — registry 동의 카탈로그에 플랫폼 공통/서비스 전용 버전, 콘솔 "동의 항목"·기관 상세 카드에서 발행·종료, 프로파일 `consent.enabled` 면 코어 로그인 프런트가 발급 전에 묻고 기록한다(관리자 매뉴얼 §13). OIDC_RP 는 기관 RP 화면 | 기관 화면에서 동의 후 로그인 진입(OIDC_RP·운영기관 자체 프런트) |

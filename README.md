@@ -20,6 +20,7 @@
 | `idem-common` | 공통 라이브러리 | — |
 
 > **현재 버전**: **v1.2.0** (2026-12-05, Keycloak 24.0 → 26.8.2 — 설치본의 Keycloak 환경변수 계약 변경·26.8.2 관리 API 강화 대응·이미지 태그 패치 고정, 설치 realm 정리(비밀번호가 공개된 기본 계정 제거·표시 이름 Idem·한국어 로그인 화면·`sslRequired=external`), `snappy-java` 1.1.10.12; Idem 의 API·DB 스키마 변경 없음. **Keycloak 을 쓰는 마지막 판이다** — 2.0 에서 자체 발급 엔진으로 간다(`wiki/adr/ADR-016-own-oidc-provider.md`); 1.1.7 은 2026-10-27, 보안 패치(프런트엔드) + CI 정의 — 취약점 점검 2회차(G2-22)의 관리 콘솔 `vite` 7.3.7·KR 포털 `dompurify` 3.4.17/`js-cookie` 3.0.7·KR 포털 빌더 Node 20 → 22, CI 액션 Node 24 세대·`trivy-action` 고정(G2-23); 제품 코드·설정·API·DB 변경 없음 — 콘솔·KR 포털 이미지의 정적 번들만 바뀜; 1.1.6 은 2026-10-21, 보안 패치(이미지 OS 층) — 1.1.5 머지 뒤 Trivy 가 보인 alpine libexpat CVE-2026-77214(앱 이미지 8종)·libx11 CVE-2026-88806(KR 포털)을 앱 이미지 런타임 단계 `apk upgrade` 와 CI 빌드 캐시 규칙(`no-cache-filters`)으로 메움(G2-19); 제품 코드·설정·API·DB 변경 없음; 1.1.5 는 2026-10-17, 결함 패치(LOW) + 시험 자동화 — 매핑 없는 브로커 이름에 `kc_idp_hint` 를 붙이지 않음(Keycloak 26 WARN 노이즈, G2-12), 시험 항목표 수동 항목 7건을 UT·IT·CI 리허설로(A-2·G-2·B-8·A-5·C-7·E-6·G-5, G2-13~G2-17)·D-8 SLO 프로브; 설정·API·DB 변경 없음; 1.1.4 는 2026-10-16, 결함 패치 — Keycloak 26 시험이 드러낸 Keycloak 중계 로그인 경로 결함 5건 수정(hub 캐시 SpEL·완료 콜백 화이트리스트, gate 주체 키·jsonb 바인딩·`idp_provider` V6), Keycloak 26 올림 영향 평가(`docs/analysis/keycloak-26-assessment.md`); 1.1.3 은 2026-10-15, 보안·결함 패치 — 성능 측정이 드러낸 감사 유실 결함 2건 수정(Flyway V32·`X-Correlation-Id` 규격), 성능 보고 자산(k6 1.1 시나리오·실행기·보고서)·Spring Boot 4 이행 평가·서드파티 이미지 Trivy; 1.1.2 는 2026-10-10, 보안·결함 패치 — 의존성·이미지 취약점 점검 1회차 조치(Spring Boot 3.5.16 등), 동의 화면 CSP·변경 사유 헤더 결함 수정, 문서 정합성 검사; 1.1.1 은 2026-10-09 G1 시험 준비 — 오프라인 설치본·백업/복구 스크립트, 웹훅 서명 비밀 KMS 봉인·회전 API, 네 앱 Prometheus 지표, 할당 관리 화면·기관 목록 페이징·TOTP 등록 QR; 1.1.0(2026-10-08) 은 1.1 기능 공백 해소 — 코어 로그인 프런트·SCIM 아웃바운드·감사 WAL·SLO 재시도·규칙 할당·할당 변경 전파·K8s 실배포 리허설·AI 운영 보조·감사 이상 탐지·동의 카탈로그, PR #251~#259 — `CHANGELOG.md`; 1.0.1 은 3차 적대적 점검 후속, 1.0 동결은 S9 PR-4, 태그 `v1.0.0`, 릴리스 브랜치 `release/1.0`). 이 README 의 아래 절들은 개발 과정의 기록이며 최신 구조·절차는 다음 문서가 기준이다.
+> **개발 중(2.0)**: gate 가 OIDC 발급 엔진이 되고 Keycloak 을 뺀다(ADR-016). 아직 출시하지 않았다 — 현황은 [`docs/status-report.md`](docs/status-report.md)(2026-12-08 중간 점검: 개발된 목록 · SSO/IM 기능별 상태 · 남은 일)
 > **1.0 문서**: 설치 [`docs/install.md`](docs/install.md)(compose) · [`infra/helm/idem/README.md`](infra/helm/idem/README.md)(Helm) · 입력값 [`docs/install-inputs.md`](docs/install-inputs.md) · 매뉴얼 [`docs/manuals/`](docs/manuals/README.md)(설치·관리자·제품 설명·시험 항목표) · 온보딩 [`docs/onboarding-guide.md`](docs/onboarding-guide.md) · 요구사항 [`docs/requirements-checklist.md`](docs/requirements-checklist.md) · 관리자 인증 [`docs/admin-auth.md`](docs/admin-auth.md) · 개명 [`docs/naming.md`](docs/naming.md)
 > **계획**: 범용화 [`docs/generalization-plan.md`](docs/generalization-plan.md)(S1~S9 완료) · 인증 [`docs/execution-plan.md`](docs/execution-plan.md)(P3 GS 착수) · GS 시작 [`docs/certification/gs-kickoff.md`](docs/certification/gs-kickoff.md)
 > **에디션**: core(Idem SSO + IM) · kr(코어 + KR 에디션 — SMES 회원·NICE/Any-ID 플러그인·회원 포털). 이미지 `<tag>-<edition>`
@@ -63,6 +64,11 @@
 
 | 버전 | PR | 주요 내용 |
 |------|----|---------|
+| **2.0 (개발 중)** | #299~#319 | **Keycloak 제거 — gate 가 발급 엔진이 된다.** Spring Boot 4.2.0 · Jackson 3, 자체 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 인가 상태 · 로그인 위임 · 로그아웃 · 감사 — 기본은 꺼짐), 수리 PR 넷. 요청 한도 · 이용자용 아이디/비밀번호 · 전환 · Keycloak 제거 · 적합성 시험이 남았다 — [`docs/status-report.md`](docs/status-report.md) |
+| **v1.2.0** | #292~#298 | **Keycloak 을 쓰는 마지막 판** — Keycloak 24.0 → 26.8.2(설치본의 환경변수 계약 · 관리 API 강화 대응), 설치 realm 정리, `snappy-java` 보안 패치, 방향 전환 기록(ADR-016) |
+| **v1.1.1 ~ v1.1.7** | #261~#288 | **시험 준비와 패치** — 오프라인 설치본 · 백업과 복구, 웹훅 서명 비밀 관리 API, docs-lint, 성능 보고(k6), 시험 항목 자동화, 결함 · 보안 패치(감사 유실 2건, Keycloak 중계 로그인 5건, 이미지 OS 층, 프런트엔드) |
+| **v1.1.0** | #251~#259 | **기능 공백 8건** — 코어 로그인 프런트(Handoff 의 브라우저 진입), SCIM 2.0 아웃바운드, 동의 카탈로그, 감사 이상 탐지(관찰 모드), AI 운영 보조, 감사 WAL 폴백 · 규칙 할당, 할당 변경 전파 · SLO 재시도, K8s 실배포 리허설 |
+| **v1.0.1** | PR-A · B · C | 3차 적대적 점검의 후속 — 보안 · 설치본 수리 |
 | **v1.0.0** | [#237](https://github.com/HipsterMIN/integration-sso/pull/237)·[#238](https://github.com/HipsterMIN/integration-sso/pull/238)·[#239](https://github.com/HipsterMIN/integration-sso/pull/239)·S9 PR-4 | **1.0 동결** — 개명 완료(설정 키·환경변수·DB·스키마·Keycloak `idem`), 에디션 패키징(Helm 재작성 core/kr·이미지 변형·온보딩·체크리스트·입력값·KR 회원 이관), 1.0 매뉴얼 4종·GS 착수 문서. 앞선 단계: 다이어트 D1~D3, 관리자 인증·콘솔 S7, 표준 OIDC S6, 할당·역할 S8 |
 | **authz-2** | [#206](https://github.com/HipsterMIN/integration-sso/pull/206) | **연합 인가 — 인가 이벤트 전파(회수 무효화)** — q-authz 트랜잭셔널 아웃박스(`idem_authz.authz_outbox`, V2) → `outbox-relay-batch`가 `idem.authz.assignment.events` Kafka 토픽으로 릴레이(`FOR UPDATE SKIP LOCKED` + ShedLock, 파티션 키 `qimUserId`). `GRANTED`/`REVOKED`/`EXPIRED` 이벤트를 기관 게이트웨이·세션 캐시·ido가 구독 → **토큰 만료 전 역할 회수 전파**(연합 인가 회수 지연 약점 해소). |
 | **authz-1** | [#205](https://github.com/HipsterMIN/integration-sso/pull/205) | **연합 인가 평면 신설(L1+L2)** — `q-authz` 모듈 신규(역할 부여 SoR, 포트 8086, 스키마 `authz`, RLS 테넌트 격리) + 토큰 `roles[]` 클레임 주입(CAST JWT + Handoff 암호화 payload, q-authz `effective-roles` 조회 fail-open) + `/api/ext` 게이트웨이 PEP 속성 전파(`X-Authz-User/Scope/Roles`, 클라이언트 헤더 anti-spoofing, 비강제) + 한시 권한 만료 전이 스케줄러(ACTIVE→EXPIRED) + SCIM 2.0 Groups 프로비저닝(`/scim/v2/Groups`). |
@@ -90,26 +96,28 @@
 
 ## 전체 구현 진행률
 
-> **기준일**: 2026-05-18 | **총 테스트**: 219개 통과 + 30개 skipped (q-im 기준; 전체 모듈 포함 시 ido 202 + platform-common 59 + q-sign 23 + **onepass-agency-sdk 36**) | v0.8.11 반영
+> **기준일**: 2026-12-08 — 자세한 것은 [`docs/status-report.md`](docs/status-report.md)(중간 점검: 개발된 목록 · SSO/IM 기능별 상태 · 남은 일 · 결정이 필요한 것)에 있다.
+
+출시된 판은 **1.2.0** 이다. 지금은 **2.0** 을 개발하고 있다 — Keycloak 에 기대던 부분(OIDC 발급 · 이용자 로그인 · 로그아웃 전파)을 자체 구현으로 바꾼다. 기능별 상태(출시 · 개발분 · 남음)는 중간 점검 문서의 표에 있다. 줄마다 크기가 달라 백분율로 적지 않는다.
 
 ### 모듈별 구현 완성도
 
-```
-platform-common  ████████████████████ 100%  (도메인·이벤트·에러코드 완비, UUID v7, HandoffPayload.GUEST, E-CONV-601~603 ★신규)
-Q-Sign           ████████████████████  97%  (InternalSig 수신 검증 완료, SLO 완료)
-Q-IM             ████████████████████  98%  (소셜 SSO API, CI 암호화 v{n}, 파기 스케줄러, InternalApiKeyInterceptor)
-IdO              ████████████████████  95%  (Keycloak OIDC 브로커, SSO 소셜 계정 연동, AES 키 로테이션, NICE/OACX BFF, ConversionInit API ★신규, addAuthHeader() ★신규)
-q-authz          ██████████████████░░  90%  (L1 역할부여 SoR + roles[] 클레임 + /api/ext PEP + 만료 스케줄러 + SCIM 2.0 Groups + 회수 아웃박스 완료 🆕; 다운스트림 이벤트 소비자 미구현)
-agency-stub      ████████████████████  90%  (E2E 시뮬레이터, GUEST 정책 처리 완비)
-onepass-fe       █████████████████░░░  87%  (SLO 연동·useAuthState·ErrorBoundary·회원정보수정·Step8 isSafeRedirectUri B-1수정 ★신규)
-인프라/Docker    ████████████████████ 100%  (모니터링 스택 완비, Feature Flag K8s ConfigMap 완료)
-보안             ████████████████████  99%  (InternalApiKeyInterceptor, redirectUri 검증, UNIQUE 복합 키)
-테스트 커버리지  █████████████░░░░░░░  65%  (q-im 219개 통과+30 skipped, S8/S9 V6 E2E 통합 10종)
-```
+| 모듈 | 1.2.0(출시) | 2.0(개발 중 — main) |
+|---|---|---|
+| `idem-gate` | 로그인 프런트 · OIDC 파사드(Keycloak 프록시) | **자체 OIDC 발급 엔진** — 발급 · 서명 키 · 인가 상태 · 로그아웃 · 감사가 들어와 있다(기본은 꺼짐). 요청 한도 · 전환 · Keycloak 제거가 남았다 |
+| `idem-hub` | Handoff · 서비스 프로파일 · 정책 · 프로비저닝(웹훅 · SCIM) · 감사 · 본인확인 브로커 | 발급 엔진의 로그인 위임(client · 로그인 요청과 결과 · 세션 종료 통지 · gate 사건의 감사 수신)이 들어와 있다. 이용자용 아이디/비밀번호가 남았다 |
+| `idem-registry` | 회원 원장 · 가명 ID · 동의 · 탈퇴와 파기 | 바뀌는 것 없음 |
+| `idem-authz` | 역할 원장 · 할당 · 만료와 회수 · SCIM 2.0 Groups | 바뀌는 것 없음 |
+| `idem-relay` | Kafka 를 켠 구성의 아웃박스 릴레이 | Kafka 모드를 뺄지 결정 대기 |
+| `idem-console-admin` | 관리 콘솔 | 감사 분류 목록 수리. 이용자 계정 화면이 남았다 |
+| KR 에디션 | SMES 회원 · 회원 포털 · 이관 도구 | 바뀌는 것 없음 |
+| 공통 | Spring Boot 3.5 · Jackson 2 | Spring Boot 4.2.0 · Jackson 3 |
 
-**전체 완성도**: 약 **96%** — 운영 배포 환경변수 설정 후 즉시 가동 가능 (v0.8.11 반영 — SDK GAP-1~5 수정, 분석 보고서 추가)
+**테스트**(2026-12-08, 로컬 push 훅 — 실패 0): hub 1,003 · idem-common 526 · gate 444 · registry 237 · tenant-sample 91 · authz 72 · KR 에디션 hub 42 · SDK 40 · 관리 콘솔 30 · KR 에디션 registry 29 · relay 10.
 
 ### Sprint별 완료 현황
+
+> 0.x 시절(2026-05 까지)의 기록이다. 모듈 이름은 당시의 것이다(Q-Sign = `idem-gate`, Q-IM = `idem-registry`, IdO = `idem-hub`). 그 뒤의 일은 위 "버전 히스토리" 와 `CHANGELOG.md` 에 있다.
 
 | Sprint | 목표 | 상태 | 완료 항목 |
 |--------|------|------|-----------|
