@@ -3,6 +3,8 @@ package io.github.hipstermin.idem.gate.issuer.logout;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.hipstermin.idem.gate.issuer.HubStub;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
+import io.github.hipstermin.idem.gate.issuer.audit.RecordingIssuerAudit;
 import io.github.hipstermin.idem.gate.issuer.authorization.SessionClient;
 import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
 import io.github.hipstermin.idem.gate.issuer.key.IssuerKeyTestSupport;
@@ -69,6 +71,7 @@ class BackchannelLogoutSenderTest {
     final MutableClock clock = new MutableClock(T0);
     final BackchannelLogoutQueue queue = new BackchannelLogoutQueue(store, clock);
     final Map<String, String> dns = new HashMap<>();
+    final RecordingIssuerAudit audit = new RecordingIssuerAudit();
     BackchannelLogoutSender sut;
 
     @BeforeEach
@@ -91,7 +94,7 @@ class BackchannelLogoutSenderTest {
     BackchannelLogoutSender sender(int batchSize) {
         LogoutTokenFactory tokens = new LogoutTokenFactory(IssuerKeyTestSupport.newEncoder(), "https://gate.example.org", Duration.ofMinutes(2), clock);
         OutboundTargetGuard guard = new OutboundTargetGuard(false, host -> new InetAddress[] {InetAddress.getByName(dns.getOrDefault(host, "203.0.113.10"))});
-        return new BackchannelLogoutSender(store, hub, tokens, guard, rp, clock, Duration.ofHours(24), Duration.ofDays(7), batchSize);
+        return new BackchannelLogoutSender(store, hub, tokens, guard, rp, clock, Duration.ofHours(24), Duration.ofDays(7), batchSize, audit);
     }
 
     Row row(String sid, String clientId) {
@@ -205,6 +208,70 @@ class BackchannelLogoutSenderTest {
     }
 
     @Test
+    @DisplayName("배달의 결과는 감사에 남는다 — 알린 것(몇 번째에)과 포기한 것(까닭과 함께). 다시 해 보는 동안의 실패와, 보낼 곳이 없어 지운 줄은 적지 않는다. "
+            + "로그아웃 토큰은 적지 않는다")
+    void deliveryResultsAreAudited() {
+        rp.always.put(RP_C, 500);
+        ended("sid-1", "svc-a", "svc-b", "svc-c");
+
+        sut.sendOnce();
+
+        // svc-a 는 갔고, svc-c 는 다시 해 볼 것이고, svc-b 는 보낼 곳이 없다 — 지금은 한 줄이다
+        assertThat(audit.events).hasSize(1);
+        IssuerAuditEvent told = audit.events.get(0);
+        assertThat(told.action()).isEqualTo("OIDC_BACKCHANNEL_LOGOUT");
+        assertThat(told.success()).isTrue();
+        assertThat(told.actorType()).isEqualTo("SYSTEM");
+        assertThat(told.actorId()).isEqualTo("idem-gate");
+        assertThat(told.clientId()).isEqualTo("svc-a");
+        assertThat(told.resourceType()).isEqualTo("SESSION");
+        assertThat(told.resourceId()).isEqualTo("sid-1");
+        assertThat(told.sourceIp()).isNull();
+        assertThat(told.occurredAt()).isEqualTo(T0);
+        assertThat(told.metadata()).isEqualTo(Map.of("attempts", 1, "jti", row("sid-1", "svc-a").id));
+        assertThat(String.valueOf(told)).doesNotContain(rp.to(RP_A).get(0).token());
+
+        // svc-c 를 포기할 때까지 — 그동안의 실패는 적지 않는다
+        for (int i = 0; i < 100 && row("sid-1", "svc-c").status.equals("PENDING"); i++) {
+            assertThat(audit.events).hasSize(1);
+            clock.advance(Duration.ofMinutes(30));
+            sut.sendOnce();
+        }
+        Row gone = row("sid-1", "svc-c");
+        assertThat(gone.status).isEqualTo("FAILED");
+        assertThat(audit.events).hasSize(2);
+        IssuerAuditEvent gaveUp = audit.events.get(1);
+        assertThat(gaveUp.action()).isEqualTo("OIDC_BACKCHANNEL_LOGOUT");
+        assertThat(gaveUp.success()).isFalse();
+        assertThat(gaveUp.clientId()).isEqualTo("svc-c");
+        assertThat(gaveUp.resourceId()).isEqualTo("sid-1");
+        assertThat(gaveUp.detail()).isEqualTo("RP 응답 500");
+        assertThat(gaveUp.metadata()).isEqualTo(Map.of("attempts", gone.attempts, "jti", gone.id));
+        assertThat(gaveUp.occurredAt()).isEqualTo(clock.instant());
+        // 포기한 뒤에는 더 적지 않는다
+        clock.advance(Duration.ofHours(5));
+        sut.sendOnce();
+        assertThat(audit.events).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("hub 에 닿지 않아 끝내 보내지 못한 줄도 감사에 남는다 — 한 번도 보내지 못했다는 것과 까닭")
+    void givingUpWithoutEverSendingIsAudited() {
+        ended("sid-1", "svc-a");
+        hub.clientsDown = true;
+        clock.advance(Duration.ofHours(24));
+
+        sut.sendOnce();
+
+        assertThat(audit.events).hasSize(1);
+        IssuerAuditEvent gaveUp = audit.events.get(0);
+        assertThat(gaveUp.success()).isFalse();
+        assertThat(gaveUp.clientId()).isEqualTo("svc-a");
+        assertThat(gaveUp.detail()).contains("hub");
+        assertThat(gaveUp.metadata()).containsEntry("attempts", 0);
+    }
+
+    @Test
     @DisplayName("보낼 곳이 없으면 보내지 않고 줄을 지운다 — 받을 주소가 없는 client, 꺼진 client, 없어진 client")
     void nothingToSendDropsTheRow() {
         hub.clients.put("svc-off", client("svc-off", false, "https://rp-off.agency.example/logout"));
@@ -215,6 +282,7 @@ class BackchannelLogoutSenderTest {
 
         assertThat(rp.calls).isEmpty();
         assertThat(store.rows()).isEmpty();
+        assertThat(audit.events).as("알릴 곳이 없었던 것은 사건이 아니다").isEmpty();
     }
 
     @Test

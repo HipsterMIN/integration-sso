@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.hipstermin.idem.gate.QSignApplication;
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Browser;
 import io.github.hipstermin.idem.gate.issuer.IssuerFlowSupport.Resp;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditRelay;
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
 import io.github.hipstermin.idem.gate.issuer.login.LoginTxStore;
 import io.github.hipstermin.idem.gate.issuer.login.RedisLoginTxStore;
@@ -96,6 +98,7 @@ class IssuerFlowPostgresIntegrationTest extends IssuerFlowContract {
     @Autowired SlimIssuerGate.SessionCounter sessions;
     @Autowired LoginTxStore txs;
     @Autowired StringRedisTemplate redis;
+    @Autowired IssuerAuditRelay auditRelay;
 
     @Override
     String base() {
@@ -122,6 +125,41 @@ class IssuerFlowPostgresIntegrationTest extends IssuerFlowContract {
     @Override
     String sigSecret() {
         return "flow-it-secret";
+    }
+
+    /**
+     * 이 구성의 감사는 실제 길을 전부 지난다 — 사건이 줄(표)에 적히고, 보내는 쪽이 집어 hub(대역)로 넘긴 뒤 지운다.
+     * 줄이 빌 때까지 기다린 뒤 hub 가 받은 것을 준다.
+     */
+    @Override
+    List<IssuerAuditEvent> audited() {
+        drainAuditOutbox();
+        return List.copyOf(hub.audits);
+    }
+
+    @Override
+    void forgetAudited() {
+        hub.auditDown = false;
+        drainAuditOutbox();
+        hub.audits.clear();
+    }
+
+    private int auditOutboxRows() {
+        return jdbc.queryForObject("SELECT count(*) FROM idem_gate.issuer_audit_outbox", Integer.class);
+    }
+
+    private void drainAuditOutbox() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (auditOutboxRows() > 0 && System.nanoTime() < deadline) {
+            auditRelay.wake();
+            try {
+                Thread.sleep(30);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+        assertThat(auditOutboxRows()).as("감사 줄이 비지 않는다 — hub 로 넘어가지 않았다").isZero();
     }
 
     @Test
@@ -171,5 +209,40 @@ class IssuerFlowPostgresIntegrationTest extends IssuerFlowContract {
             }
         }
         assertThat(String.join(",", token.headers().get("cache-control"))).contains("no-store");
+    }
+
+    @Test
+    @DisplayName("감사 사건은 줄(표)을 거쳐 hub 로 간다 — hub 에 닿지 않는 동안에도 토큰은 나가고 사건은 줄에 남는다(토큰 없이). 돌아오면 넘어가고 줄이 빈다")
+    void auditEventsWaitInTheOutboxWhileHubIsUnreachable() throws Exception {
+        hub.auditDown = true;
+        Map<String, Object> tokens = tokensForA("sid-outbox-0123456789abcdef");            // 감사가 밀려도 발급은 된다
+
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, action, outcome, actor_type, actor_id, client_id FROM idem_gate.issuer_audit_outbox");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0)).containsEntry("action", "OIDC_TOKEN_ISSUED").containsEntry("outcome", "SUCCESS").containsEntry("actor_type", "USER")
+                .containsEntry("actor_id", "user-kim").containsEntry("client_id", "svc-a");
+        String id = (String) rows.get(0).get("id");
+        String row = jdbc.queryForObject("SELECT row_to_json(o)::text FROM idem_gate.issuer_audit_outbox o WHERE id = ?", String.class, id);
+        assertThat(row).contains("sid-outbox-0123456789abcdef")
+                .doesNotContain((String) tokens.get("access_token"), (String) tokens.get("refresh_token"), (String) tokens.get("id_token"));
+
+        // 보내 본다 — hub 가 받지 않는다. 줄은 남고 횟수가 오른다
+        for (int i = 0; i < 200 && attempts(id) == 0; i++) {
+            auditRelay.wake();
+            Thread.sleep(30);
+        }
+        assertThat(attempts(id)).isEqualTo(1);
+        assertThat(hub.audits).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT last_error FROM idem_gate.issuer_audit_outbox WHERE id = ?", String.class, id)).isNotBlank();
+
+        // hub 가 돌아왔다 — 다시 할 때(5초 뒤)가 되면 간다
+        hub.auditDown = false;
+        List<IssuerAuditEvent> arrived = audited();
+        assertThat(arrived).extracting(IssuerAuditEvent::id).containsExactly(id);
+        assertThat(arrived.get(0).metadata()).containsEntry("sid", "sid-outbox-0123456789abcdef").containsEntry("grant", "authorization_code");
+    }
+
+    private int attempts(String id) {
+        return jdbc.queryForObject("SELECT attempts FROM idem_gate.issuer_audit_outbox WHERE id = ?", Integer.class, id);
     }
 }

@@ -38,7 +38,7 @@ class RpInitiatedLogoutControllerTest {
     final SigningKeyRegistry registry = IssuerKeyTestSupport.newRegistry();
     final IdemJwtEncoder encoder = new IdemJwtEncoder(registry);
     final HubStub hub = new HubStub();
-    final RpInitiatedLogoutController sut = new RpInitiatedLogoutController(hub, registry, new IssuerProperties(true, ISSUER, null, null, null, null));
+    final RpInitiatedLogoutController sut = new RpInitiatedLogoutController(hub, registry, new IssuerProperties(true, ISSUER, null, null, null, null, null));
 
     @BeforeEach
     void clients() {

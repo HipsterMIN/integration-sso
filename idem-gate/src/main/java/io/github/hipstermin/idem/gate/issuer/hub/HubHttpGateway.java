@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.gate.issuer.hub;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProvider;
 import io.github.hipstermin.idem.common.json.JsonNodes;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -191,6 +192,35 @@ public class HubHttpGateway implements HubGateway {
             throw new HubUnavailableException("로그아웃 요청 등록: 로그아웃 프런트의 주소가 오지 않았다");
         }
         return logoutUrl;
+    }
+
+    // ── 감사 ─────────────────────────────────────────────────────────────
+
+    @Override
+    public void recordAudit(List<IssuerAuditEvent> events) {
+        if (events.isEmpty()) return;
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (IssuerAuditEvent event : events) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", event.id());
+            item.put("occurredAt", event.occurredAt().toString());
+            item.put("action", event.action());
+            item.put("outcome", event.success() ? "SUCCESS" : "FAILURE");
+            item.put("actorType", event.actorType());
+            if (event.actorId() != null) item.put("actorId", event.actorId());
+            if (event.resourceType() != null) item.put("resourceType", event.resourceType());
+            if (event.resourceId() != null) item.put("resourceId", event.resourceId());
+            if (event.clientId() != null) item.put("clientId", event.clientId());
+            if (event.sourceIp() != null) item.put("sourceIp", event.sourceIp());
+            if (event.detail() != null) item.put("detail", event.detail());
+            if (!event.metadata().isEmpty()) item.put("metadata", event.metadata());
+            items.add(item);
+        }
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("events", items);
+        Answer answer = call(HttpMethod.POST, "/api/internal/v1/oidc/audit-events", request);
+        if (answer.status() == 400) throw new AuditRejectedException("hub 가 감사 사건의 묶음을 읽지 못했다");
+        if (answer.status() != 200) throw new HubUnavailableException("감사 전달: hub 의 답이 이상하다 (" + answer.status() + ")");
     }
 
     // ── 호출 ────────────────────────────────────────────────────────────────────

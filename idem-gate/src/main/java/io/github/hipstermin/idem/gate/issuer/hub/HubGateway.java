@@ -1,6 +1,8 @@
 package io.github.hipstermin.idem.gate.issuer.hub;
 
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -45,4 +47,12 @@ public interface HubGateway {
      * @throws LogoutRefusedException hub 가 요청을 받아들이지 않았다(돌아갈 곳이 프로파일과 맞지 않는다 등)
      */
     String startLogout(LogoutStart start);
+
+    /**
+     * 발급 엔진에서 난 사건을 hub 의 감사로 넘긴다(2.0 PR-2.0-2e-4a). hub 는 사건의 id 로 한 번만 적는다 — 같은 묶음을 다시 보내도 된다.
+     *
+     * @throws AuditRejectedException  hub 가 묶음을 읽지 못했다(400) — 다시 보내도 같다
+     * @throws HubUnavailableException hub 에 닿지 않았다 — 나중에 다시 보낸다
+     */
+    void recordAudit(List<IssuerAuditEvent> events);
 }

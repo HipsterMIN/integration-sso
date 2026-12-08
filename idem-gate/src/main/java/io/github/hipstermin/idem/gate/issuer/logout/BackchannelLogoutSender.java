@@ -1,5 +1,7 @@
 package io.github.hipstermin.idem.gate.issuer.logout;
 
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAudit;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
 import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableException;
 import io.github.hipstermin.idem.gate.issuer.hub.OidcClient;
@@ -54,6 +56,7 @@ public class BackchannelLogoutSender {
     private final Duration giveUpAfter;
     private final Duration retention;
     private final int batchSize;
+    private final IssuerAudit audit;
 
     /** client → 이때까지는 보내지 않는다(방금 닿지 못했다). 인스턴스마다 따로 안다 — 맞추지 않아도 된다. */
     private final Map<String, Instant> paused = new ConcurrentHashMap<>();
@@ -67,6 +70,13 @@ public class BackchannelLogoutSender {
 
     public BackchannelLogoutSender(BackchannelLogoutStore store, HubGateway hub, LogoutTokenFactory tokens, OutboundTargetGuard guard,
                                    LogoutTokenPoster poster, Clock clock, Duration giveUpAfter, Duration retention, int batchSize) {
+        this(store, hub, tokens, guard, poster, clock, giveUpAfter, retention, batchSize, IssuerAudit.NONE);
+    }
+
+    public BackchannelLogoutSender(BackchannelLogoutStore store, HubGateway hub, LogoutTokenFactory tokens, OutboundTargetGuard guard,
+                                   LogoutTokenPoster poster, Clock clock, Duration giveUpAfter, Duration retention, int batchSize,
+                                   IssuerAudit audit) {
+        this.audit = audit;
         this.store = store;
         this.hub = hub;
         this.tokens = tokens;
@@ -170,6 +180,8 @@ public class BackchannelLogoutSender {
         if (status >= 200 && status < 300) {
             store.delivered(d.id(), d.attempts() + 1, done);
             log.info("Back-Channel Logout: RP 에 알렸다 (client={}, {}번째, jti={})", d.clientId(), d.attempts() + 1, d.id());
+            audit.record(IssuerAuditEvent.ofSystem(IssuerAuditEvent.BACKCHANNEL_LOGOUT, done, d.clientId()).session(d.sid())
+                    .with("attempts", d.attempts() + 1).with("jti", d.id()).build());
         } else {
             notSent(d, "RP 응답 " + status, false, done);
         }
@@ -202,6 +214,8 @@ public class BackchannelLogoutSender {
         store.failed(d.id(), attempts, error, now);
         log.error("Back-Channel Logout: RP 에 알리지 못하고 포기한다 — 그 RP 의 세션은 스스로 끝날 때까지 남는다 (client={}, {}번 보냈다, jti={}, 까닭={})",
                 d.clientId(), attempts, d.id(), BackchannelLogoutStore.cut(error));
+        audit.record(IssuerAuditEvent.ofSystem(IssuerAuditEvent.BACKCHANNEL_LOGOUT, now, d.clientId()).session(d.sid())
+                .failure(BackchannelLogoutStore.cut(error)).with("attempts", attempts).with("jti", d.id()).build());
     }
 
     private boolean tooOld(Delivery d, Instant now) {

@@ -154,6 +154,10 @@ class GateExistingPathsGuardTest {
         assertThat(context.getBeanNamesForType(org.springframework.security.oauth2.jwt.JwtEncoder.class)).isEmpty();
         assertThat(context.getBeanNamesForType(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class)).isEmpty();
         assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationCleanup.class)).isEmpty();
+        // 감사 줄도 보내는 쪽도 없다(2e-4a) — hub 를 부르는 스레드가 생기지 않는다
+        assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.audit.IssuerAudit.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditStore.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditRelay.class)).isEmpty();
     }
 
     @Test

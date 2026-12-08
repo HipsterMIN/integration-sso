@@ -1,5 +1,7 @@
 package io.github.hipstermin.idem.gate.issuer.authorization;
 
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAudit;
+import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import java.io.Serializable;
 import java.time.Clock;
 import java.time.Instant;
@@ -42,10 +44,16 @@ public class IdemAuthorizationService implements OAuth2AuthorizationService {
 
     private final AuthorizationStore store;
     private final Clock clock;
+    private final IssuerAudit audit;
 
     public IdemAuthorizationService(AuthorizationStore store, Clock clock) {
+        this(store, clock, IssuerAudit.NONE);
+    }
+
+    public IdemAuthorizationService(AuthorizationStore store, Clock clock, IssuerAudit audit) {
         this.store = store;
         this.clock = clock;
+        this.audit = audit;
     }
 
     /** 시험용. */
@@ -120,6 +128,11 @@ public class IdemAuthorizationService implements OAuth2AuthorizationService {
         // 토큰도 해시도 sid 도 찍지 않는다
         log.warn("물러난 refresh 토큰이 다시 왔다 — 탈취 신호로 보고 인가 상태를 폐기한다 (id={}, client={}, 이번에 폐기={})",
                 authorizationId, row == null ? "-" : row.clientId(), revoked);
+        if (row != null) {
+            // 감사에도 남긴다(2e-4a) — 누구의 어느 세션 · 어느 서비스의 토큰이 새어 나갔는가. 요청의 거절은 토큰 엔드포인트가 따로 적는다
+            audit.record(IssuerAuditEvent.of(IssuerAuditEvent.REFRESH_TOKEN_REUSED, clock.instant(), row.login()).authorization(authorizationId)
+                    .failure("물러난 refresh 토큰이 다시 왔다").with("revoked", revoked).build());
+        }
     }
 
     /**

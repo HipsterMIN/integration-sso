@@ -57,4 +57,6 @@ AuditLogPublisher ──INSERT──▶ idem_hub.audit_log (불변)
 
 - 규칙은 다섯 개뿐이고 통계 모델이 아니다 — 새로운 패턴은 잡지 못한다. 기준선은 기관별 7일 평균 하나(계절성 없음).
 - `ADMIN_OFF_HOURS_WRITE` 는 설계상 오탐이 많다(야간 점검 작업). 정밀도가 낮게 나오면 §4 대로 조정·제거한다.
+- **커서는 감사 행의 id 순서(UUID v7 = 시간 순서)에 기댄다.** 시각과 무관한 id 의 행이 하나 들어가면 커서가 그 뒤로 넘어가 그 사이의 행을 읽지 않는다. 2.0 부터 gate 의 발급 엔진이 넘기는 사건(분류 `OIDC`)도 감사 행이다 — 그 id 는 사건이 난 시각으로 만든 v7 이고, hub 가 받을 때 꼴과 시각을 본다(`docs/oidc-issuer-design.md` §7.1). 그 실패 사건은 `AGENCY_FAILURE_BURST` 가 센다(client = 기관 코드).
+- **늦게 적힌 행은 방아쇠가 되지 못한다.** id 가 커서보다 앞인 행 — WAL 에서 되살린 행, hub 에 닿지 못하다가 온 gate 의 사건 — 은 읽히지 않는다. 감사 조회에는 보이고, 다른 행이 규칙을 건드릴 때 창 안의 건수에는 든다.
 - 검증: 단위 테스트(`AnomalyRulesTest` 규칙·창·중복 억제·시간대, `AnomalyAdminControllerTest`), 통합 테스트(`AuditAnomalyIntegrationTest` — 적재 → 커서·배치 → 플래그 → 목록·통계 → 검토 → 정밀도 → 감사). 실제 운영 기준선은 설치 뒤 쌓인다.

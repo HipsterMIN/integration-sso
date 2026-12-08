@@ -8,6 +8,7 @@ import io.github.hipstermin.idem.gate.config.GateSecurityConfig;
 import io.github.hipstermin.idem.gate.issuer.HubStub;
 import io.github.hipstermin.idem.gate.issuer.IssuerProperties;
 import io.github.hipstermin.idem.gate.issuer.IssuerSecurityConfiguration;
+import io.github.hipstermin.idem.gate.issuer.audit.RecordingIssuerAudit;
 import io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationTestBeans;
 import io.github.hipstermin.idem.gate.issuer.authorization.IdemAuthorizationService;
 import io.github.hipstermin.idem.gate.issuer.hub.HubGateway;
@@ -67,9 +68,15 @@ public class SlimIssuerGate {
         return (selector, context) -> selector.select(new JWKSet(keys.publicJwks()));
     }
 
+    /** 감사는 메모리에 모은다 — 테스트가 "무엇이 적혔는가" 를 본다. 줄 · 전달은 따로 본다. */
     @Bean
-    IdemAuthorizationService issuerAuthorizationService() {
-        return AuthorizationTestBeans.memoryService();
+    RecordingIssuerAudit issuerAudit() {
+        return new RecordingIssuerAudit();
+    }
+
+    @Bean
+    IdemAuthorizationService issuerAuthorizationService(RecordingIssuerAudit audit) {
+        return AuthorizationTestBeans.memoryService(audit);
     }
 
     @Bean
@@ -85,16 +92,18 @@ public class SlimIssuerGate {
     }
 
     @Bean
-    IssuerSessionEnd issuerSessionEnd(IdemAuthorizationService authorizations, MemoryBackchannelLogoutStore store) {
-        return new IssuerSessionEnd(authorizations, new BackchannelLogoutQueue(store, Clock.systemUTC()), TransactionOperations.withoutTransaction());
+    IssuerSessionEnd issuerSessionEnd(IdemAuthorizationService authorizations, MemoryBackchannelLogoutStore store, RecordingIssuerAudit audit) {
+        return new IssuerSessionEnd(authorizations, new BackchannelLogoutQueue(store, Clock.systemUTC()), TransactionOperations.withoutTransaction(),
+                audit);
     }
 
     /** RP 는 테스트가 루프백에 띄운 받는 곳이다 — 내부 주소를 허용한다(기본값은 막는다 — 스프링 연결 테스트가 본다). */
     @Bean(destroyMethod = "stop")
-    BackchannelLogoutSender backchannelLogoutSender(MemoryBackchannelLogoutStore store, HubGateway hub, JwtEncoder encoder, IssuerProperties props) {
+    BackchannelLogoutSender backchannelLogoutSender(MemoryBackchannelLogoutStore store, HubGateway hub, JwtEncoder encoder, IssuerProperties props,
+                                                    RecordingIssuerAudit audit) {
         return new BackchannelLogoutSender(store, hub, new LogoutTokenFactory(encoder, props.issuer(), Duration.ofMinutes(2), Clock.systemUTC()),
                 new OutboundTargetGuard(true), new HttpLogoutTokenPoster(Duration.ofSeconds(2), Duration.ofSeconds(3)), Clock.systemUTC(),
-                Duration.ofHours(24), Duration.ofDays(7), 50);
+                Duration.ofHours(24), Duration.ofDays(7), 50, audit);
     }
 
     /** 로그인 왕복은 메모리에 — 이 구성에는 Redis 가 없다. Redis 구현은 gate 전체를 띄우는 통합 테스트가 같은 흐름으로 본다. */

@@ -134,6 +134,12 @@ idem.gate:
       read-timeout: 5s
       # 내부 주소(루프백 · 사설망)로 풀리는 RP 에도 보낸다 — 기관의 RP 가 내부망에 있는 설치본만 켠다. 링크로컬(클라우드 메타데이터)은 켜도 막는다
       allow-private-hosts: ${IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS:false}
+    # 2.0 (PR-2.0-2e-4a): 발급 엔진의 사건(토큰 발급 · 거절 · client 인증 실패 · 폐기 · refresh 재사용 · Back-Channel 배달의 결과)을 hub 의 감사로 넘긴다.
+    # 사건은 줄(idem_gate.issuer_audit_outbox)에 적히고 묶여서 간다. hub 에 닿지 않으면 5초 → 15초 → 1분 → 5분마다 다시 하고 포기하지 않는다.
+    audit:
+      interval: 5s                    # 줄을 살피는 주기
+      batch-size: 100                 # 한 번에 보내는 사건의 수(hub 는 200개까지 받는다)
+      alarm-after: 15m                # 이보다 오래 못 간 줄이 있으면 ERROR 로 알린다(10분에 한 번)
 
   # §9.6 잠금·재시도 정책
   lock:
