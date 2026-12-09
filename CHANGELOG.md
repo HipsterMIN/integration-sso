@@ -6,6 +6,25 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2g-1 — 전환 ①: 설치본에서 발급 엔진과 아이디 · 비밀번호 로그인을 켠다 (2026-12-09, 플랜 §6 #2~#4)
+
+- **무엇**: 전환(2g)의 첫 조각이다. 설치본(compose · Helm)이 자체 발급 엔진(gate)과 이용자용 아이디 · 비밀번호 로그인(hub)을 켜고 올라오고, 설치본 스모크가 새 엔진으로 끝-끝을 돈다. 제품 코드(Java)는 바뀌지 않았다 — 앱의 기본값은 그대로(끔)이고 설치본이 켠다. Keycloak 은 아직 함께 뜬다(2h 에서 걷어낸다) — 그동안 두 issuer 가 모두 통한다.
+- **새 설치 입력값**(`docs/install-inputs.md`):
+  - 비밀 `IDEM_GATE_KMS_MASTER_KEY`(base64 32바이트) — 발급 엔진 서명 키의 봉인. 없으면 compose 가 올라오지 않는다. 바꾸면 gate 가 기동을 거부한다(리허설에서 봤다 — "로컬 마스터 키 복호화 실패").
+  - 선택: `IDEM_GATE_ISSUER_ENABLED`(true) · `IDEM_GATE_KMS_PROVIDER`(local) · `IDEM_HUB_LOCAL_LOGIN_ENABLED`(true) · `IDEM_HUB_LOCAL_MFA_REQUIRED`(false) · `IDEM_HUB_LOCAL_MFA_ISSUER`(Idem) · 서명 키의 회전(`IDEM_GATE_ISSUER_KEY_*`) · 내부망 RP 로 가는 로그아웃 통지(`IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS`).
+- **설치본**: compose(gate · hub 의 환경 — 발급 엔진의 선택 입력값 8개도 컨테이너에 넘긴다) · Helm(`gate.issuer.enabled` · `gate.kms.*` · Secret 의 새 키 · `hub.config.IDEM_HUB_LOCAL_LOGIN_ENABLED`) · 비밀 생성기와 예시 파일 · CI 의 부트 jar 기동(`scripts/ci/start-apps.sh`).
+- **스모크 ⑨**(`scripts/ci/install-smoke.sh` — 검사가 76건에서 109건이 됐다): Discovery · JWKS → 인가 코드(Mock 본인확인) → 토큰 · userinfo · introspect → refresh 회전과 재사용 탐지(그 로그인의 토큰이 모두 끝난다) → SSO(화면 없이) → RP 가 시작하는 로그아웃(세션의 토큰 폐기 · 다시 로그인 화면) → 이용자 계정으로 로그인(임시 비밀번호 → 틀린 비밀번호 → 첫 로그인 변경 → `amr` 에 `LOCAL_PASSWORD`) → 계정을 끄면 세션과 토큰이 끝난다 → 발급 엔진의 사건이 hub 의 감사에 남는다(발급 · 재사용 · 폐기 · client 인증 실패) → 지어낸 `X-Forwarded-For` 가 감사의 주소가 되지 않는다. 새 엔진의 client_id 는 서비스 코드이고 secret 은 ③ 에서 회전한 것 그대로다.
+- **리허설**(샌드박스의 실제 스택 — PostgreSQL 16 · Redis · Keycloak 26.8.2 · 부트 jar 넷): 고친 생성기로 만든 `install.env` 와 고친 기동 스크립트로 빈 DB 에서 올리고, 고친 스모크를 첫 로그인 조건으로 돌렸다 — 통과. 실제 브라우저(Chromium)로 콘솔의 "이용자 계정" 화면과 로그인 프런트의 화면(선택 → 비밀번호 → 틀린 비밀번호 → 첫 로그인 변경 → 2단계 등록 → 콜백)을 한 번 밟았다 — 2f-2 · 2f-3 에서 미룬 확인이다.
+- **알게 된 것**(`docs/oidc-issuer-design.md` §11):
+  - 관리 콘솔은 아직 Keycloak 의 issuer 와 client_id(`idem-svc-{코드}`)를 보인다 — 새 엔진의 값(issuer = gate 의 공개 URL · client_id = 서비스 코드)으로는 2h 에서 바뀐다.
+  - **compose 설치본이 넘기지 않는 선택 입력값이 있다**(1.0.1 · 1.1 부터): 문서가 `install.env` 의 입력값으로 적은 이름 가운데 30개가 compose 에 없어 컨테이너에 닿지 않았다. 이 PR 은 발급 엔진의 것만 넘기게 했다. 나머지 26개는 순서 밖의 수리 PR 로 고친다.
+  - 이용자의 2단계 등록 화면에 QR 이 없다(키와 링크만).
+- **확인하지 못한 것**:
+  - **Helm 차트를 로컬에서 그려 보지 못했다**(helm 을 받을 수 없었다). CI 의 helm lint · template · kubeconform 과 K8s 리허설(이 PR 은 차트와 스모크를 고쳐 리허설이 돈다)이 본다.
+  - compose 로 컨테이너를 올려 보지 않았다 — 리허설은 부트 jar 다. CI 는 `docker compose config` 로 그려 보기만 한다.
+  - 마스터 키를 잃은 뒤의 복구(서명 키 표를 비우고 새로 시작)는 돌려 보지 않았다. Vault 로 봉인하는 구성도 돌려 보지 않았다.
+  - 변이 점검은 하지 않았다(`CLAUDE.md` 의 검증 지시).
+
 ### 2.0 · PR-2.0-2f-3 — 콘솔의 이용자 계정 화면 (2026-12-09, 플랜 §6 #3)
 
 - **무엇**: 2f 의 셋째 조각이다. 관리 콘솔에 "이용자 계정" 화면을 더했다 — 2f-1 의 관리 API 를 쓴다. 이것으로 2f(이용자용 아이디 · 비밀번호)가 끝났다. 제품 코드(Java)는 바뀌지 않았다.

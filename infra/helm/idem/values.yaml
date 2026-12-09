@@ -60,7 +60,8 @@ secrets:
   #   KEYCLOAK_PROVISIONER_CLIENT_SECRET, KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET, KEYCLOAK_ADMIN_PASSWORD,
   #   IDEM_HUB_HANDOFF_AES_KEY, IDEM_HUB_HANDOFF_HMAC_KEY, IDEM_HUB_WEBHOOK_SIGNING_SECRET, IDEM_REGISTRY_AES_SHARED_KEY,
   #   IDEM_REGISTRY_DI_SECRET, IDEM_REGISTRY_CI_AES_KEY_V1, IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD, IDEM_HUB_ADMIN_SECRET_KEY,
-  #   IDEM_HUB_CAST_PRIVATE_KEY, IDEM_HUB_CAST_PUBLIC_KEY, IDEM_HUB_KMS_MASTER_KEY (hub.kms.provider=local 일 때)
+  #   IDEM_HUB_CAST_PRIVATE_KEY, IDEM_HUB_CAST_PUBLIC_KEY, IDEM_HUB_KMS_MASTER_KEY (hub.kms.provider=local 일 때),
+#   IDEM_GATE_KMS_MASTER_KEY (2.0 — gate.issuer.enabled 이고 gate.kms.provider=local 일 때)
   existingSecret: idem-app-secrets
   # true 면 아래 values 로 Secret 을 차트가 만든다 — 개발·시험용. 운영은 External Secrets 등 바깥 도구로 만들고 false.
   create: false
@@ -125,6 +126,14 @@ gate:
     limits:   { cpu: "1",  memory: 1Gi }
   config:                       # 비민감 환경변수 (ConfigMap). 필요한 것만 더한다
     IDEM_GATE_INTERNAL_SIG_STRICT: "true"
+  # 2.0 (2g): 자체 발급 엔진 — gate 가 표준 OIDC 토큰을 발급한다. issuer 는 global.publicUrl.gate(경로 없이)다.
+  issuer:
+    enabled: true
+  # 발급 엔진 서명 키의 봉인: 기본은 로컬 마스터 키(Secret 의 IDEM_GATE_KMS_MASTER_KEY). Vault Transit 을 쓰면 provider: vault 로 바꾸고
+  # config 에 VAULT_ADDR/VAULT_AUTH_METHOD 등, Secret 에 VAULT_TOKEN 을 넣는다(gate application.yml 의 idem.kms.vault.*)
+  kms:
+    enabled: true
+    provider: local             # local | vault
   extraEnv: {}
 
 hub:
@@ -139,6 +148,7 @@ hub:
   config:
     IDEM_HUB_AUTHZ_ENABLED: "true"          # D2: authz 조회 실패 = 거부. authz.enabled=false 면 "false"
     IDEM_PLUGINS_MOCK_AUTH_ENABLED: "false"  # 설치 검증(docs/install.md §5)에만 잠시 true
+    IDEM_HUB_LOCAL_LOGIN_ENABLED: "true"     # 2.0: 이용자용 아이디 · 비밀번호 로그인(LOCAL_PASSWORD). "false" 면 계정 관리만 된다
   # 회전된 Handoff 키 재료 봉인 (1.0.1): 기본은 로컬 마스터 키(Secret 의 IDEM_HUB_KMS_MASTER_KEY). Vault Transit 을 쓰면 provider: vault 로 바꾸고
   # config 에 VAULT_ADDR/VAULT_AUTH_METHOD 등, Secret 에 VAULT_TOKEN 을 넣는다(hub application.yml 의 idem.kms.vault.*)
   kms:

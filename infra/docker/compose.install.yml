@@ -171,6 +171,21 @@ services:
       IDEM_PUBLIC_URL_GATE: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}
       # S6 PR-2: SLO 의 Keycloak 세션 종료 (Back-Channel Logout 수신은 /api/v1/oidc/backchannel-logout — realm-export 의 내부 client 가 가리킨다)
       KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET: ${KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET}
+      # 2.0 (2g): 자체 발급 엔진 — gate 가 표준 OIDC 토큰을 발급한다. issuer 는 위 IDEM_PUBLIC_URL_GATE(경로 없이)다.
+      # 서명 키는 gate 가 만들어 KMS 로 봉인해 DB 에 둔다. Vault 없이 뜨도록 로컬 마스터 키 KMS 가 기본이다(hub 의 IDEM_HUB_KMS_* 와 같은 구조)
+      IDEM_GATE_ISSUER_ENABLED: ${IDEM_GATE_ISSUER_ENABLED:-true}
+      IDEM_GATE_KMS_ENABLED: "true"
+      IDEM_GATE_KMS_PROVIDER: ${IDEM_GATE_KMS_PROVIDER:-local}
+      IDEM_GATE_KMS_MASTER_KEY: ${IDEM_GATE_KMS_MASTER_KEY:?IDEM_GATE_KMS_MASTER_KEY(32바이트 Base64, 발급 엔진 서명 키 봉인) 를 install.env 에 설정하세요}
+      # 발급 엔진의 선택 입력값(docs/install-inputs.md §4) — install.env 에 적으면 여기로 온다. 기본값은 gate 의 application.yml 과 같다
+      IDEM_GATE_ISSUER_RL_ENABLED: ${IDEM_GATE_ISSUER_RL_ENABLED:-true}
+      IDEM_GATE_ISSUER_RL_PER_SECOND: ${IDEM_GATE_ISSUER_RL_PER_SECOND:-100}
+      IDEM_GATE_ISSUER_RL_PER_MINUTE: ${IDEM_GATE_ISSUER_RL_PER_MINUTE:-3000}
+      IDEM_GATE_ISSUER_RL_AUDITED_AUTH_FAILURES: ${IDEM_GATE_ISSUER_RL_AUDITED_AUTH_FAILURES:-30}
+      IDEM_GATE_ISSUER_KEY_ROTATION: ${IDEM_GATE_ISSUER_KEY_ROTATION:-90d}
+      IDEM_GATE_ISSUER_KEY_ANNOUNCE: ${IDEM_GATE_ISSUER_KEY_ANNOUNCE:-24h}
+      IDEM_GATE_ISSUER_KEY_RETIRE: ${IDEM_GATE_ISSUER_KEY_RETIRE:-24h}
+      IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS: ${IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS:-false}
     ports:
       - "127.0.0.1:${IDEM_PORT_GATE:-8081}:8081"
     networks: [idem-net]
@@ -237,6 +252,10 @@ services:
       IDEM_PUBLIC_URL_GATE: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}
       # 1.1: 코어 로그인 프런트가 브라우저를 되돌릴 자기 주소 (리버스 프록시 뒤에서는 바깥 주소)
       IDEM_PUBLIC_URL_HUB: ${IDEM_PUBLIC_URL_HUB:-http://localhost:8083}
+      # 2.0 (2g): 이용자용 아이디 · 비밀번호 로그인(인증 수단 LOCAL_PASSWORD) — 계정은 관리 콘솔의 "이용자 계정"에서 만든다. false 면 계정 관리만 된다
+      IDEM_HUB_LOCAL_LOGIN_ENABLED: ${IDEM_HUB_LOCAL_LOGIN_ENABLED:-true}
+      IDEM_HUB_LOCAL_MFA_REQUIRED: ${IDEM_HUB_LOCAL_MFA_REQUIRED:-false}
+      IDEM_HUB_LOCAL_MFA_ISSUER: ${IDEM_HUB_LOCAL_MFA_ISSUER:-Idem}
       IDEM_HUB_WEBHOOK_SIGNING_SECRET: ${IDEM_HUB_WEBHOOK_SIGNING_SECRET:?IDEM_HUB_WEBHOOK_SIGNING_SECRET 를 install.env 에 설정하세요}
       IDEM_HUB_HANDOFF_AES_KEY: ${IDEM_HUB_HANDOFF_AES_KEY:?IDEM_HUB_HANDOFF_AES_KEY 를 install.env 에 설정하세요}
       IDEM_HUB_HANDOFF_HMAC_KEY: ${IDEM_HUB_HANDOFF_HMAC_KEY:?IDEM_HUB_HANDOFF_HMAC_KEY 를 install.env 에 설정하세요}

@@ -50,6 +50,18 @@ spec:
             # S6 OIDC 프런트: 기관 RP 가 보는 issuer = gate 공개 URL/realms/idem (Keycloak KC_HOSTNAME 과 같다)
             - name: IDEM_PUBLIC_URL_GATE
               value: {{ .Values.global.publicUrl.gate | quote }}
+            # 2.0 (2g): 자체 발급 엔진 — issuer = 위 gate 공개 URL(경로 없이). 서명 키는 KMS 로 봉인해 DB 에 둔다(기본: 로컬 마스터 키)
+            - name: IDEM_GATE_ISSUER_ENABLED
+              value: {{ $c.issuer.enabled | quote }}
+            {{- if $c.issuer.enabled }}
+            - name: IDEM_GATE_KMS_ENABLED
+              value: {{ $c.kms.enabled | quote }}
+            - name: IDEM_GATE_KMS_PROVIDER
+              value: {{ $c.kms.provider | quote }}
+            {{- if and $c.kms.enabled (eq $c.kms.provider "local") }}
+            {{ include "idem.secretEnv" (dict "name" "IDEM_GATE_KMS_MASTER_KEY" "secret" .Values.secrets.existingSecret "key" "IDEM_GATE_KMS_MASTER_KEY") | nindent 12 }}
+            {{- end }}
+            {{- end }}
             {{- include "idem.appSecretEnv" (dict "root" . "keys" (list "IDEM_HUB_INTERNAL_SIG_SECRET" "IDEM_GATE_KEYCLOAK_CLIENT_SECRET" "KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET")) | nindent 12 }}
             {{- include "idem.mapEnv" $c.extraEnv | nindent 12 }}
           {{- include "idem.probes" (dict "root" . "port" 8081) | nindent 10 }}
