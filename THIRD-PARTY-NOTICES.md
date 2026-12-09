@@ -2,7 +2,7 @@
 
 Idem 은 Apache-2.0 으로 배포되며 아래 제3자 구성요소를 사용한다. 이 목록은 **직접 의존성** 기준이다. 전체 전이 의존성은
 `./gradlew :<module>:dependencies --configuration runtimeClasspath` 와 `editions/idem-kr-portal/frontend/yarn.lock`·`idem-console-admin/package-lock.json` 으로 확인한다.
-런타임에 함께 배포되지만 이 저장소에 포함되지 않는 것(Keycloak·PostgreSQL·Redis·Kafka·Nginx 컨테이너 이미지, 벤더 SDK)은 각자의 라이선스를 따른다.
+런타임에 함께 배포되지만 이 저장소에 포함되지 않는 것(PostgreSQL·Redis·Kafka·Nginx 컨테이너 이미지, 벤더 SDK)은 각자의 라이선스를 따른다.
 
 ## 백엔드 (Gradle)
 
@@ -85,7 +85,6 @@ SOFTWARE.
 
 | 구성요소 | 라이선스 | 비고 |
 |---|---|---|
-| Keycloak 24 | Apache-2.0 | 설치본 내부 구성요소 |
 | PostgreSQL 16 | PostgreSQL License | |
 | Redis 7.2 | BSD-3-Clause | 7.4 이후는 RSALv2/SSPL — 이미지 태그를 7.2 에 고정한 이유 |
 | Apache Kafka · Confluent 이미지 | Apache-2.0 / Confluent Community License | 선택 의존 |

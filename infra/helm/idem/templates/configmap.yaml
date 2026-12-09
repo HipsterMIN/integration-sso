@@ -16,20 +16,6 @@ data:
 ---
 {{- end }}
 {{- end }}
-{{- if and .Values.keycloak.enabled .Values.keycloak.realmImport }}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: idem-keycloak-realm
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "idem.labels" . | nindent 4 }}
-    {{- include "idem.selectorLabels" "idem-keycloak" | nindent 4 }}
-data:
-  # infra/docker/keycloak/realm-export.json 과 같은 파일 (CI helm-lint 가 두 사본이 같은지 대조한다)
-  realm-export.json: |-
-{{ .Files.Get "files/realm-export.json" | indent 4 }}
-{{- end }}
 {{- if .Values.dbInit.enabled }}
 ---
 apiVersion: v1

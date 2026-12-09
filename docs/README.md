@@ -81,7 +81,7 @@ docs/
 | 파일 | 내용 |
 |---|---|
 | [`public-release-checklist.md`](public-release-checklist.md) | **공개 전 점검 (D0)** — Apache-2.0 전환에서 한 일, 자격증명 교체·히스토리 정리·고객 문서 결정 목록, 전환 직후 GitHub 설정 |
-| [`install.md`](install.md) | **설치 가이드 — 단일 설치본 (D1-b)** — PostgreSQL·Redis·Keycloak·SSO·IM 을 compose 하나로, Kafka 없음. 30분 설치·로그인 확인·Kafka 없이 도는 흐름 표 |
+| [`install.md`](install.md) | **설치 가이드 — 단일 설치본 (D1-b)** — PostgreSQL·Redis·SSO·IM 을 compose 하나로(2.0: Keycloak 없음), Kafka 없음. 30분 설치·로그인 확인·Kafka 없이 도는 흐름 표 |
 | [`oidc-issuer-design.md`](oidc-issuer-design.md) | **자체 발급 엔진 설계 (2.0, 2026-12-05)** — gate 가 OIDC Provider 가 된다(Spring Security authorization server), 로그인은 hub 로그인 프런트로 위임, 정책이 인가 코드 앞에, 토큰은 해시만 저장. 시제품 결과와 함정, ADR-016 미결 항목의 결정, 구현 PR 순서 |
 | [`analysis/spring-boot-4-assessment.md`](analysis/spring-boot-4-assessment.md) | **Spring Boot 4 이행 영향 평가 (2026-10-13, 1.1.2 기준)** — 4.1.1 BOM 차이, 생태계 호환(Redisson 4.8·Resilience4j spring-boot4·springdoc 3·networknt 3·jjwt), 코드 영향(Jackson 3 154 파일·모듈화·테스트 슬라이스), 시험 컴파일 2회 기록, 단계 계획·공수, 2026-11 결정 사항 · **§8 1단계 실행 기록(2026-12-05, Spring Boot 4.2.0 — PR-2.0-1a)** · **§9 2단계 — Jackson 3(2.21.8 ↔ 3.1.8 실측 차이, 직렬화 계약 테스트, 준비 리팩터링, 전환 결과와 실스택 앞뒤 대조 — PR-2.0-1b-1~3)** |
 | [`analysis/keycloak-26-assessment.md`](analysis/keycloak-26-assessment.md) | **Keycloak 26 올림 영향 평가 (2026-10-15, 1.1.3 기준)** — 26.8.1 샌드박스 시험(24 스키마 마이그레이션·새 설치·설치본 스모크 ①~⑧·k6 12·브로커 로그인 끝-끝), 설치본 계약 변경(hostname v2·proxy-headers·bootstrap admin·`KC_HTTP_HOST`·Helm 프로브 9000·업그레이드 창 세션 유실), Idem 코드 영향 없음, 시험이 드러낸 Keycloak 중계 로그인 경로 결함 5건, 단계 계획·2026-11 결정 사항(1.2 에서 올림). **추록 §8(2026-11-12, PR-1.2-2)**: 26.8.2 의 관리 API 강화 2건(scope·audience 401, protocol mapper 허용 목록 403)과 대응, 이미지 태그 패치 고정, 최종 계약 리허설(새 설치·업그레이드·롤백·D-19), `third-party-scan` 첫 결과, 설치 realm 관찰 |
@@ -92,7 +92,7 @@ docs/
 | [`certification/vulnerability-review-2026-10.md`](certification/vulnerability-review-2026-10.md) | **의존성·이미지 취약점 점검 1회차 (2026-10, PR-G2-5)** — 1.1.1 이미지 10종 Trivy·OWASP·npm/yarn audit 결과, 조치(Spring Boot 3.5.16·BOM 덮어쓰기·nginx 1.30), 억제 3건의 근거와 가드, 잔여 위험, 월 1회 절차 |
 | [`certification/vulnerability-review-2026-11.md`](certification/vulnerability-review-2026-11.md) | **의존성·이미지 취약점 점검 2회차 (2026-11, 2026-10-27 착수, PR-G2-22)** — 1.1.6 이미지 10종 0건·서드파티 변화, Java 최신판 조사(CVE 없음 → 유지), 콘솔 vite 7.3.7·KR 포털 dompurify 3.4.17/js-cookie 3.0.7·빌더 Node 22, CI 액션 Node 24 세대(별도 PR), Spring Boot 4·Keycloak 26 → 1.2 결정안 |
 | [`install-inputs.md`](install-inputs.md) | **설치 입력값 목록 (S9 PR-3)** — 비밀·설정 전부, 생성 규칙, 회전 영향, compose ↔ Helm 키 대응, 기관에 전달하는 값 |
-| [`../infra/helm/idem/README.md`](../infra/helm/idem/README.md) | **Helm 차트 (S9 PR-3)** — 단일 설치본과 같은 계약을 K8s 로: 숨긴 Keycloak·앱 5종·콘솔(+KR 포털), `global.edition` core/kr, 비밀 한 벌, pre-install 스키마 Job |
+| [`../infra/helm/idem/README.md`](../infra/helm/idem/README.md) | **Helm 차트 (S9 PR-3)** — 단일 설치본과 같은 계약을 K8s 로: 앱 4종·콘솔(+KR 포털 — 2.0: Keycloak 없음), `global.edition` core/kr, 비밀 한 벌, pre-install 스키마 Job |
 | [`onboarding-guide.md`](onboarding-guide.md) | **기관 온보딩 가이드 (S9 PR-3)** — 운영기관 관리자용: 프로파일 작성 → 검증(스키마·client·시뮬레이션) → 시험 → 승인(ACTIVE), 역할, 흔한 문제 |
 | [`requirements-checklist.md`](requirements-checklist.md) | **기관 요구사항 수용 체크리스트 (S9 PR-3)** — 요구 → 프로파일 키 → 확인 방법, 설치본 쪽 수용, 아직 안 되는 것 |
 | [`admin-auth.md`](admin-auth.md) | **관리자 인증·인가 (S7)** — 관리 API 뒤의 관리자 세션·2단계(TOTP)·역할 3종·테넌트 범위·잠금·비밀번호 정책·감사, 설정 키·API·인가 매트릭스·오류 코드 E-IDO-130~139 |

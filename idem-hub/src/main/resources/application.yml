@@ -385,7 +385,7 @@ idem.hub:
   kafka:
     topic-handoff-events: idem.hub.handoff.events
     topic-session-advisory: platform.session.advisory
-    # P1 수정: KeycloakOidcService / NonOidcAuthService @Value(${idem.hub.kafka.topic-auth-events}) 키와 일치
+    # P1 수정: NonOidcAuthService @Value(${idem.hub.kafka.topic-auth-events}) 키와 일치
     topic-auth-events: ${IDEM_HUB_KAFKA_TOPIC_AUTH_EVENTS:idem.gate.auth.events}
     consumer-group-qim: idem-hub-registry-consumer               # idem.registry.user.events 구독
     consumer-group-qsign: ido-qsign-consumer            # idem.gate.auth.events 구독

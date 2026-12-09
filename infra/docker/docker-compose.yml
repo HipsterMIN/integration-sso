@@ -2,12 +2,11 @@
 # 통합인증 플랫폼 — 로컬/개발 인프라 (Docker Compose)
 #
 # [DB 구조] (D1, 2026-09-21: MariaDB 제거 — 엔진 1종)
-#   PostgreSQL 16 (port 5432) : Q-Sign(qsign) / IdO(ido) / Q-IM(qim) / agency-stub / Keycloak — 스키마로 분리
+#   PostgreSQL 16 (port 5432) : Q-Sign(qsign) / IdO(ido) / Q-IM(qim) / agency-stub — 스키마로 분리
 #
 # [프로파일 구성]
 #   기본(프로파일 없음) : 인프라만 (DB / Redis / Kafka / Kafka-UI / Redis-Insight)
 #   app               : + Q-Sign / Q-IM / IdO / Agency-Stub
-#   keycloak          : + Keycloak OIDC 브로커
 #   optionB           : + React SPA (Nginx)
 #   tools             : + pgAdmin
 #   monitoring        : + Prometheus / Grafana / Loki / Promtail
@@ -20,7 +19,7 @@
 #   infra 기동  : docker compose -f infra/docker/docker-compose.yml up -d
 #   앱 포함     : docker compose -f infra/docker/docker-compose.yml --profile app up -d
 #   전체        : docker compose -f infra/docker/docker-compose.yml \
-#                   --profile app --profile keycloak --profile monitoring up -d
+#                   --profile app --profile monitoring up -d
 # ══════════════════════════════════════════════════════════════════════════════
 
 # ── 기본값 정의 (YAML 앵커) ─────────────────────────────────────────────────
@@ -53,7 +52,6 @@ volumes:
   kafka-data:
   zookeeper-data:
   zookeeper-log:
-  keycloak-data:
   prometheus-data:
   grafana-data:
   loki-data:
@@ -61,7 +59,7 @@ volumes:
 services:
 
   # ════════════════════════════════════════════════════════════
-  # PostgreSQL 16 — Q-Sign(qsign) / IdO(ido) / Q-IM(qim, D1) / agency-stub / Keycloak
+  # PostgreSQL 16 — Q-Sign(qsign) / IdO(ido) / Q-IM(qim, D1) / agency-stub
   # ════════════════════════════════════════════════════════════
   postgres:
     image: postgres:16-alpine
@@ -398,55 +396,6 @@ services:
     logging: *log-small
 
   # ════════════════════════════════════════════════════════════
-  # Keycloak 24.0 — OIDC 브로커 — http://localhost:8088
-  # profile: keycloak
-  #
-  # Client secrets: realm-export.json과 반드시 일치해야 함
-  #   idem-gate → IDEM_GATE_KEYCLOAK_CLIENT_SECRET
-  #   idem-hub  → KEYCLOAK_CLIENT_SECRET
-  # 초기 기본값은 .env 파일의 change-me 값과 realm-export.json이 동일해야 함
-  # ════════════════════════════════════════════════════════════
-  keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2   # 1.2: 설치본(compose.install.yml)과 같은 26.8.2 (패치 고정)
-    container_name: idem-keycloak
-    restart: unless-stopped
-    command: start-dev --http-port=8080 --import-realm
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin   # 1.2 (Keycloak 26): 임시 부트스트랩 관리자(첫 기동에만)
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
-      KC_DB:              postgres
-      KC_DB_URL:          jdbc:postgresql://postgres:5432/idem?currentSchema=keycloak
-      KC_DB_USERNAME:     idem
-      KC_DB_PASSWORD:     idem
-      KC_DB_SCHEMA:       keycloak
-      KC_HOSTNAME_STRICT:       "false"
-      KC_HTTP_ENABLED:          "true"
-      KC_HTTP_HOST:             0.0.0.0        # 1.2: 26.6+ start-dev 기본 바인드가 localhost
-      KC_PROXY_HEADERS:         xforwarded     # 1.2: KC_PROXY=edge 는 26 에서 제거
-      KC_LOG_LEVEL:             INFO
-    ports:
-      - "8088:8080"
-    volumes:
-      - keycloak-data:/opt/keycloak/data
-      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
-    networks:
-      idem-net:
-        ipv4_address: 172.20.0.18
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      # 1.2: 이미지에 curl 이 없고 26 의 health 는 관리 포트 9000 — 설치본과 같이 realm 엔드포인트 200 으로 본다(import 완료 = 준비됨)
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/idem HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
-      interval: 20s
-      timeout: 10s
-      retries: 10
-      start_period: 90s
-    profiles:
-      - keycloak
-    logging: *log-defaults
-
-  # ════════════════════════════════════════════════════════════
   # ★ Q-Sign — 인증 결과 SoR — http://localhost:8081
   # profile: app
   #
@@ -477,13 +426,6 @@ services:
       # ── IdO 내부 통신 ───────────────────────────────────────
       IDEM_HUB_BASE_URL:             http://idem-hub:8083
       IDEM_HUB_INTERNAL_SIG_SECRET:  ${IDEM_HUB_INTERNAL_SIG_SECRET:-change-me-32bytes-internal-sig-secret}
-      # ── Keycloak 어댑터 ─────────────────────────────────────
-      KEYCLOAK_URL:                  http://keycloak:8080
-      KEYCLOAK_REALM:                idem
-      IDEM_GATE_KEYCLOAK_CLIENT_ID:      idem-gate
-      # Sprint γ-1 / F2.1 후속: docker-compose 에서도 placeholder default 제거.
-      IDEM_GATE_KEYCLOAK_CLIENT_SECRET:  ${IDEM_GATE_KEYCLOAK_CLIENT_SECRET:?IDEM_GATE_KEYCLOAK_CLIENT_SECRET 환경변수가 설정되지 않았습니다. 호스트 .env 또는 셸에서 주입하십시오.}
-      IDEM_GATE_KEYCLOAK_REDIRECT_URI:   http://localhost:8081/api/v1/oidc/keycloak/callback
       IDEM_GATE_INTERNAL_SIG_STRICT:     "false"
     ports:
       - "8081:8081"
@@ -609,18 +551,6 @@ services:
       # ── CORS ─────────────────────────────────────────────────
       CORS_ORIGIN_DEV:  http://localhost:3000
       CORS_ORIGIN_PROD: http://localhost:3001
-      # ── 브로커 모드 (qsign 또는 keycloak) ───────────────────
-      IDEM_HUB_BROKER_MODE: ${IDEM_HUB_BROKER_MODE:-qsign}
-      # ── Keycloak OIDC 브로커 (mode=keycloak 전환 시 활성화) ──
-      KEYCLOAK_BASE_URL:      http://keycloak:8080
-      KEYCLOAK_REALM:         idem
-      KEYCLOAK_CLIENT_ID:     idem-hub
-      # Sprint γ-1 / γ-3 후속: docker-compose 에서도 placeholder default 제거.
-      # 호스트 .env 또는 셸에서 환경변수 주입 필수. 미주입 시 컨테이너가
-      # CrashLoopBackOff 로 빠져 운영자가 즉시 인지 가능 (의도된 동작).
-      # 32바이트 키 생성: openssl rand -base64 32
-      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?KEYCLOAK_CLIENT_SECRET 환경변수가 설정되지 않았습니다. 호스트 .env 또는 셸에서 주입하십시오.}
-      KEYCLOAK_REDIRECT_URI:  http://localhost:8083/api/v1/broker/callback
       # ── Webhook ──────────────────────────────────────────────
       IDEM_HUB_WEBHOOK_SIGNING_SECRET: ${IDEM_HUB_WEBHOOK_SIGNING_SECRET:?IDEM_HUB_WEBHOOK_SIGNING_SECRET 환경변수가 설정되지 않았습니다. openssl rand -hex 32 로 생성하여 주입하십시오.}
       # ── Handoff 암호화 키 (운영: Vault/KMS 주입, 로컬: 무작위 32바이트 키) ──

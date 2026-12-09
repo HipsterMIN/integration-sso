@@ -1,6 +1,6 @@
 # Idem — k6 성능·부하 시나리오 (1.1)
 
-> 대상: Idem 1.1.x 설치본(코어 에디션) — hub·registry·authz(+ gate·Keycloak). 실행기 `scripts/perf/run-k6.sh`, 보고서 양식·측정 결과
+> 대상: Idem 1.1.x 설치본(코어 에디션) — hub·registry·authz(+ gate — 12 번은 gate 의 자체 발급 엔진을 잰다, 2.0). 실행기 `scripts/perf/run-k6.sh`, 보고서 양식·측정 결과
 > `docs/manuals/performance-report.md`. 2026-05 의 OnePass·Mock 서버 스위트는 `legacy/`(참고용, 1.1 실서버에 맞지 않음).
 
 ## 1. 무엇을 재는가 (GS 성능 항목 ↔ 시나리오)
@@ -18,14 +18,12 @@
 ## 2. 실행
 
 ```bash
-# 설치본이 떠 있고(hub·registry·authz, 12 번은 gate+Keycloak 도), 관리자 로그인 정보가 있다
+# 설치본이 떠 있고(hub·registry·authz, 12 번은 gate 도), 관리자 로그인 정보가 있다
 export IDEM_ADMIN_PASSWORD=…            # 또는 IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD
 export IDEM_ADMIN_TOTP_SECRET=…         # 2단계 등록이 끝난 관리자의 비밀 (또는 IDEM_ADMIN_TOTP_SECRET_FILE)
-export KC_ADMIN_PASSWORD=…              # 12 번: Keycloak 관리자(설치본의 KEYCLOAK_ADMIN_PASSWORD; KC_ADMIN_URL 기본 http://localhost:8088) — 실행기가 임시 시험 사용자를 만들어 쓰고 지운다
-                                        #        이미 있는 사용자로 돌리려면 대신 OIDC_USER=… OIDC_PASSWORD=…
 export HUB_URL=https://idem.example.org GATE_URL=https://sso.example.org   # 기본 localhost:8083 / 8081
 PERF_LABEL="GS 시험 환경" scripts/perf/run-k6.sh                 # 10·11·12 → k6/reports/<일시>/
-PERF_SCENARIOS="10 11" scripts/perf/run-k6.sh                   # gate·Keycloak 없이
+PERF_SCENARIOS="10 11" scripts/perf/run-k6.sh                   # gate 없이
 PERF_DRY_RUN=1 scripts/perf/run-k6.sh                           # 1 VU × 1 반복 — 자격·계약 확인(측정값 아님)
 ```
 
@@ -70,7 +68,7 @@ k6/
 
 - **10 번**은 반복마다 새 브라우저(빈 cookie jar)다. VU 마다 다른 사람(`name/phone` 을 MOCK 콜백 파라미터로 — 콜백 값이 우선) → 첫 반복은 registry 신규 등록, 이후는 기존 회원 조회. `continue` 홉 하나에 MOCK complete → registry 확정 → FE 세션 → 발급(정책·한도·KMS 암호화·서명·Redis·감사)이 다 들어 있어 "로그인+발급" 의 서버 처리 시간이다.
 - **11 번**은 VU 당 한 번만 로그인해 FE 세션 쿠키를 받고(로그인 요청은 `phase:login` 으로 분리) 이후 `POST /api/v1/handoff/issue` → `verify` 만 반복한다. 도착률(arrival-rate) 실행기라 VU 수가 아니라 **초당 요청 수**를 고정한다. 발급은 기관별 초 단위 창(`idem:rl:tps:<기관>:<초>`)으로 200 건을 넘기면 429 다 — 300 rps 면 약 1/3 이 429 여야 한다.
-- **12 번**은 Keycloak 쿠키를 jar 에 맡기지 않고 응답에서 읽어 직접 보낸다(http 대상이면 Secure 쿠키를 jar 가 보내지 않는다). 토큰 교환 응답 뒤 `userinfo` 로 `idem_state` 를 확인하고 `logout`(측정 제외)으로 Keycloak 세션을 정리한다. 같은 사용자로 반복하므로 registry 는 첫 교환에서만 등록한다.
+- **12 번**은 기관 RP 가 하는 Authorization Code + PKCE 흐름을 브라우저 없이 그대로 한다: gate `/oauth2/authorize` → hub 로그인 프런트(MOCK 본인확인, VU 마다 다른 사람) → gate 가 로그인 결과를 받아 `code` 를 낸다 → `/oauth2/token`(★ 잰다 — hub 의 재판정 포함) → `userinfo` → `/connect/logout`(측정 제외, 세션 정리). 세션 쿠키는 jar 에 맡기지 않고 응답에서 읽어 직접 보낸다(http 대상이면 Secure 쿠키를 jar 가 보내지 않는다).
 - Location 이 공개 주소(`IDEM_PUBLIC_URL_HUB`/`GATE`)로 오고 부하 대상 주소가 다르면 `HUB_PUBLIC_URL`/`GATE_PUBLIC_URL` 로 알려 준다(스크립트가 바꿔 친다).
 
 ## 5. 결과 읽기
@@ -79,4 +77,4 @@ k6/
 
 ## 6. CI
 
-`.github/workflows/ci.yml` 의 `k6 Smoke Test` 잡이 PR 마다 `scenarios/smoke.js` 를 실기동 스택(registry·authz·gate·hub + Keycloak) 앞에서 돌린다. 부하 시나리오(10~12)는 CI 에서 돌리지 않는다 — 러너는 측정 환경이 아니다.
+`.github/workflows/ci.yml` 의 `k6 Smoke Test` 잡이 PR 마다 `scenarios/smoke.js` 를 실기동 스택(registry·authz·gate·hub) 앞에서 돌린다. 부하 시나리오(10~12)는 CI 에서 돌리지 않는다 — 러너는 측정 환경이 아니다.

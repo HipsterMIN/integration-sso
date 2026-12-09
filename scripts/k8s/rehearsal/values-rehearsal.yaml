@@ -10,12 +10,7 @@ appDefaults:
   podAntiAffinity: none            # 노드 1대 — soft 도 무해하지만 스케줄링 이유를 단순하게
   springProfile: default           # 스모크의 Mock 본인확인 플러그인은 prod/stage 에서 켤 수 없다(D2 @Profile("!prod & !stage")).
                                    # upgrade 단계가 values-prod-switch.yaml 로 prod 로 전환하고, rollback 이 이 값으로 되돌린다
-  startupProbe: { failureThreshold: 60, periodSeconds: 5 }   # 운영 30×5s=150s. JVM 5개가 러너 1대에서 동시에 부팅 — 300s 까지 기다린다
-
-keycloak:
-  resources:
-    requests: { cpu: 100m, memory: 768Mi }
-    limits:   { cpu: "2",  memory: 2Gi }      # 메모리 한도는 운영 기본값 그대로 — production 모드(start)의 첫 기동 auto-build 가 1536Mi 에서는 OOMKilled 됐다(리허설 1회차)
+  startupProbe: { failureThreshold: 60, periodSeconds: 5 }   # 운영 30×5s=150s. JVM 4개가 러너 1대에서 동시에 부팅 — 300s 까지 기다린다
 
 hub:
   resources:
@@ -54,7 +49,7 @@ infra:
 secrets:
   existingSecret: idem-app-secrets   # 스크립트가 scripts/lib/gen-install-env.sh 출력으로 만든다 (secrets.create 는 쓰지 않는다 — 운영과 같은 경로)
 
-# TLS Ingress — 스크립트가 만든 자체 CA 의 인증서(Secret idem-tls). Secure 쿠키(관리 세션·FE 세션)와 KC_PROXY_HEADERS=xforwarded 가 실제 조건으로 검증된다
+# TLS Ingress — 스크립트가 만든 자체 CA 의 인증서(Secret idem-tls). Secure 쿠키(관리 세션·FE 세션)와 프록시 뒤의 주소 조립(X-Forwarded-*)이 실제 조건으로 검증된다
 ingress:
   enabled: true
   className: nginx

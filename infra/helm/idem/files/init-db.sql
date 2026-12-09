@@ -12,7 +12,7 @@
 --     · idem-tenant-sample/src/main/resources/db/migration/V*.sql
 --     · idem-registry/src/main/resources/db/migration/postgresql/V*.sql (D1 부터 PostgreSQL)
 --
--- [DB 구조] PostgreSQL 16 하나: idem_gate / idem_hub / idem_registry / agency_stub / keycloak 스키마 (D1: MariaDB 제거, S9 PR-2 개명 5단계)
+-- [DB 구조] PostgreSQL 16 하나: idem_gate / idem_hub / idem_registry / idem_authz / agency_stub 스키마 (D1: MariaDB 제거, S9 PR-2 개명 5단계)
 --
 -- [업그레이드 가드 — 1.0.1, 3차 점검 H7]
 --   구 이름(0.x: ido / qsign / qim / authz)의 스키마가 아직 있으면 새 이름의 스키마를 **만들지 않는다**.
@@ -36,5 +36,3 @@ END $$;
 -- Agency-Stub 스키마
 CREATE SCHEMA IF NOT EXISTS agency_stub;
 
--- Keycloak 스키마 (§10 — 테이블은 Keycloak이 자동 생성)
-CREATE SCHEMA IF NOT EXISTS keycloak;

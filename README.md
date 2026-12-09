@@ -7,7 +7,7 @@
 
 | 모듈 | 역할 | 포트 |
 |---|---|---|
-| `idem-gate` | 인증 관문 — 로그인 프론트, OIDC 파사드(Keycloak 프록시), PKCE | 8081 |
+| `idem-gate` | 인증 관문 — 표준 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 로그아웃), 인증 결과 원장 | 8081 |
 | `idem-registry` | 회원 원장 — 골든 레코드, 가명 ID(DI), 탈퇴 | 8082 |
 | `idem-hub` | 오케스트레이션 — 세션 핸드오프, 프로비저닝, 웹훅, KMS, 본인인증 브로커 | 8083 |
 | `editions/idem-kr-hub` · `editions/idem-kr-registry` | KR 에디션 부트 모듈 — 코어 + SMES 회원 개념(CI 조회·기업인증·회원전환·회원조회·기업회원). `IDEM_EDITION=kr` | 8083 · 8082 |
@@ -20,7 +20,7 @@
 | `idem-common` | 공통 라이브러리 | — |
 
 > **현재 버전**: **v1.2.0** (2026-12-05, Keycloak 24.0 → 26.8.2 — 설치본의 Keycloak 환경변수 계약 변경·26.8.2 관리 API 강화 대응·이미지 태그 패치 고정, 설치 realm 정리(비밀번호가 공개된 기본 계정 제거·표시 이름 Idem·한국어 로그인 화면·`sslRequired=external`), `snappy-java` 1.1.10.12; Idem 의 API·DB 스키마 변경 없음. **Keycloak 을 쓰는 마지막 판이다** — 2.0 에서 자체 발급 엔진으로 간다(`wiki/adr/ADR-016-own-oidc-provider.md`); 1.1.7 은 2026-10-27, 보안 패치(프런트엔드) + CI 정의 — 취약점 점검 2회차(G2-22)의 관리 콘솔 `vite` 7.3.7·KR 포털 `dompurify` 3.4.17/`js-cookie` 3.0.7·KR 포털 빌더 Node 20 → 22, CI 액션 Node 24 세대·`trivy-action` 고정(G2-23); 제품 코드·설정·API·DB 변경 없음 — 콘솔·KR 포털 이미지의 정적 번들만 바뀜; 1.1.6 은 2026-10-21, 보안 패치(이미지 OS 층) — 1.1.5 머지 뒤 Trivy 가 보인 alpine libexpat CVE-2026-77214(앱 이미지 8종)·libx11 CVE-2026-88806(KR 포털)을 앱 이미지 런타임 단계 `apk upgrade` 와 CI 빌드 캐시 규칙(`no-cache-filters`)으로 메움(G2-19); 제품 코드·설정·API·DB 변경 없음; 1.1.5 는 2026-10-17, 결함 패치(LOW) + 시험 자동화 — 매핑 없는 브로커 이름에 `kc_idp_hint` 를 붙이지 않음(Keycloak 26 WARN 노이즈, G2-12), 시험 항목표 수동 항목 7건을 UT·IT·CI 리허설로(A-2·G-2·B-8·A-5·C-7·E-6·G-5, G2-13~G2-17)·D-8 SLO 프로브; 설정·API·DB 변경 없음; 1.1.4 는 2026-10-16, 결함 패치 — Keycloak 26 시험이 드러낸 Keycloak 중계 로그인 경로 결함 5건 수정(hub 캐시 SpEL·완료 콜백 화이트리스트, gate 주체 키·jsonb 바인딩·`idp_provider` V6), Keycloak 26 올림 영향 평가(`docs/analysis/keycloak-26-assessment.md`); 1.1.3 은 2026-10-15, 보안·결함 패치 — 성능 측정이 드러낸 감사 유실 결함 2건 수정(Flyway V32·`X-Correlation-Id` 규격), 성능 보고 자산(k6 1.1 시나리오·실행기·보고서)·Spring Boot 4 이행 평가·서드파티 이미지 Trivy; 1.1.2 는 2026-10-10, 보안·결함 패치 — 의존성·이미지 취약점 점검 1회차 조치(Spring Boot 3.5.16 등), 동의 화면 CSP·변경 사유 헤더 결함 수정, 문서 정합성 검사; 1.1.1 은 2026-10-09 G1 시험 준비 — 오프라인 설치본·백업/복구 스크립트, 웹훅 서명 비밀 KMS 봉인·회전 API, 네 앱 Prometheus 지표, 할당 관리 화면·기관 목록 페이징·TOTP 등록 QR; 1.1.0(2026-10-08) 은 1.1 기능 공백 해소 — 코어 로그인 프런트·SCIM 아웃바운드·감사 WAL·SLO 재시도·규칙 할당·할당 변경 전파·K8s 실배포 리허설·AI 운영 보조·감사 이상 탐지·동의 카탈로그, PR #251~#259 — `CHANGELOG.md`; 1.0.1 은 3차 적대적 점검 후속, 1.0 동결은 S9 PR-4, 태그 `v1.0.0`, 릴리스 브랜치 `release/1.0`). 이 README 의 아래 절들은 개발 과정의 기록이며 최신 구조·절차는 다음 문서가 기준이다.
-> **개발 중(2.0)**: gate 가 OIDC 발급 엔진이 되고 Keycloak 을 뺀다(ADR-016). 아직 출시하지 않았다 — 현황은 [`docs/status-report.md`](docs/status-report.md)(2026-12-08 중간 점검: 개발된 목록 · SSO/IM 기능별 상태 · 남은 일)
+> **개발 중(2.0)**: gate 가 OIDC 발급 엔진이 되고 Keycloak 을 뺀다(ADR-016). **main 에는 Keycloak 이 없다**(2026-12-09 — 코드 · 설치본 · CI 에서 걷어냈다). 아직 출시하지 않았다 — 순서와 진행은 [`docs/post-1.0-plan.md`](docs/post-1.0-plan.md) §0.2 · §9, 기능별 상태는 [`docs/status-report.md`](docs/status-report.md)(2026-12-08 중간 점검)
 > **1.0 문서**: 설치 [`docs/install.md`](docs/install.md)(compose) · [`infra/helm/idem/README.md`](infra/helm/idem/README.md)(Helm) · 입력값 [`docs/install-inputs.md`](docs/install-inputs.md) · 매뉴얼 [`docs/manuals/`](docs/manuals/README.md)(설치·관리자·제품 설명·시험 항목표) · 온보딩 [`docs/onboarding-guide.md`](docs/onboarding-guide.md) · 요구사항 [`docs/requirements-checklist.md`](docs/requirements-checklist.md) · 관리자 인증 [`docs/admin-auth.md`](docs/admin-auth.md) · 개명 [`docs/naming.md`](docs/naming.md)
 > **계획**: 범용화 [`docs/generalization-plan.md`](docs/generalization-plan.md)(S1~S9 완료) · 인증 [`docs/execution-plan.md`](docs/execution-plan.md)(P3 GS 착수) · GS 시작 [`docs/certification/gs-kickoff.md`](docs/certification/gs-kickoff.md)
 > **에디션**: core(Idem SSO + IM) · kr(코어 + KR 에디션 — SMES 회원·NICE/Any-ID 플러그인·회원 포털). 이미지 `<tag>-<edition>`
@@ -64,7 +64,7 @@
 
 | 버전 | PR | 주요 내용 |
 |------|----|---------|
-| **2.0 (개발 중)** | #299~#319 | **Keycloak 제거 — gate 가 발급 엔진이 된다.** Spring Boot 4.2.0 · Jackson 3, 자체 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 인가 상태 · 로그인 위임 · 로그아웃 · 감사 — 기본은 꺼짐), 수리 PR 넷. 요청 한도 · 이용자용 아이디/비밀번호 · 전환 · Keycloak 제거 · 적합성 시험이 남았다 — [`docs/status-report.md`](docs/status-report.md) |
+| **2.0 (개발 중)** | #299 이후 | **Keycloak 제거 — gate 가 발급 엔진이 된다.** Spring Boot 4.2.0 · Jackson 3, 자체 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 인가 상태 · 로그인 위임 · 로그아웃 · 감사 · 요청 한도), 이용자용 아이디/비밀번호 로그인, 설치본 전환, Keycloak 제거(코드 · 설치본 · CI)가 main 에 있다. 적합성 시험 · 개명과 호환 제거 · 재시험이 남았다 — [`docs/post-1.0-plan.md`](docs/post-1.0-plan.md) §0.2 |
 | **v1.2.0** | #292~#298 | **Keycloak 을 쓰는 마지막 판** — Keycloak 24.0 → 26.8.2(설치본의 환경변수 계약 · 관리 API 강화 대응), 설치 realm 정리, `snappy-java` 보안 패치, 방향 전환 기록(ADR-016) |
 | **v1.1.1 ~ v1.1.7** | #261~#288 | **시험 준비와 패치** — 오프라인 설치본 · 백업과 복구, 웹훅 서명 비밀 관리 API, docs-lint, 성능 보고(k6), 시험 항목 자동화, 결함 · 보안 패치(감사 유실 2건, Keycloak 중계 로그인 5건, 이미지 OS 층, 프런트엔드) |
 | **v1.1.0** | #251~#259 | **기능 공백 8건** — 코어 로그인 프런트(Handoff 의 브라우저 진입), SCIM 2.0 아웃바운드, 동의 카탈로그, 감사 이상 탐지(관찰 모드), AI 운영 보조, 감사 WAL 폴백 · 규칙 할당, 할당 변경 전파 · SLO 재시도, K8s 실배포 리허설 |
@@ -96,20 +96,20 @@
 
 ## 전체 구현 진행률
 
-> **기준일**: 2026-12-08 — 자세한 것은 [`docs/status-report.md`](docs/status-report.md)(중간 점검: 개발된 목록 · SSO/IM 기능별 상태 · 남은 일 · 결정이 필요한 것)에 있다.
+> **기준일**: 2026-12-09(아래 모듈 표) — 기능별 상태는 2026-12-08 의 중간 점검 [`docs/status-report.md`](docs/status-report.md)(개발된 목록 · SSO/IM 기능별 상태 · 남은 일 · 결정이 필요한 것)에 있다.
 
-출시된 판은 **1.2.0** 이다. 지금은 **2.0** 을 개발하고 있다 — Keycloak 에 기대던 부분(OIDC 발급 · 이용자 로그인 · 로그아웃 전파)을 자체 구현으로 바꾼다. 기능별 상태(출시 · 개발분 · 남음)는 중간 점검 문서의 표에 있다. 줄마다 크기가 달라 백분율로 적지 않는다.
+출시된 판은 **1.2.0** 이다. 지금은 **2.0** 을 개발하고 있다 — Keycloak 에 기대던 부분(OIDC 발급 · 이용자 로그인 · 로그아웃 전파)을 자체 구현으로 바꿨고, 2026-12-09 에 main 에서 Keycloak 을 걷어냈다. 기능별 상태(출시 · 개발분 · 남음)는 중간 점검 문서의 표에 있다. 줄마다 크기가 달라 백분율로 적지 않는다.
 
 ### 모듈별 구현 완성도
 
 | 모듈 | 1.2.0(출시) | 2.0(개발 중 — main) |
 |---|---|---|
-| `idem-gate` | 로그인 프런트 · OIDC 파사드(Keycloak 프록시) | **자체 OIDC 발급 엔진** — 발급 · 서명 키 · 인가 상태 · 로그아웃 · 감사가 들어와 있다(기본은 꺼짐). 요청 한도 · 전환 · Keycloak 제거가 남았다 |
-| `idem-hub` | Handoff · 서비스 프로파일 · 정책 · 프로비저닝(웹훅 · SCIM) · 감사 · 본인확인 브로커 | 발급 엔진의 로그인 위임(client · 로그인 요청과 결과 · 세션 종료 통지 · gate 사건의 감사 수신)이 들어와 있다. 이용자용 아이디/비밀번호가 남았다 |
+| `idem-gate` | 로그인 프런트 · OIDC 파사드(Keycloak 프록시) | **자체 OIDC 발급 엔진** — 발급 · 서명 키 · 인가 상태 · 로그아웃 · 감사 · 요청 한도. 설치본에서 기본으로 켜진다. Keycloak 프록시와 중계 로그인은 없어졌다. 적합성 시험이 남았다 |
+| `idem-hub` | Handoff · 서비스 프로파일 · 정책 · 프로비저닝(웹훅 · SCIM) · 감사 · 본인확인 브로커 | 발급 엔진의 로그인 위임 · 이용자용 아이디/비밀번호(`LOCAL_PASSWORD`) · 표준 OIDC client 의 secret 발급. 외부 OIDC · 소셜 사업자의 중계(Keycloak)는 없어졌다 — 대체는 넣지 않았다(결정 대기) |
 | `idem-registry` | 회원 원장 · 가명 ID · 동의 · 탈퇴와 파기 | 바뀌는 것 없음 |
 | `idem-authz` | 역할 원장 · 할당 · 만료와 회수 · SCIM 2.0 Groups | 바뀌는 것 없음 |
 | `idem-relay` | Kafka 를 켠 구성의 아웃박스 릴레이 | Kafka 모드를 뺄지 결정 대기 |
-| `idem-console-admin` | 관리 콘솔 | 감사 분류 목록 수리. 이용자 계정 화면이 남았다 |
+| `idem-console-admin` | 관리 콘솔 | 이용자 계정 화면 · 표준 OIDC client 카드(secret 발급 · 회전) |
 | KR 에디션 | SMES 회원 · 회원 포털 · 이관 도구 | 바뀌는 것 없음 |
 | 공통 | Spring Boot 3.5 · Jackson 2 | Spring Boot 4.2.0 · Jackson 3 |
 
@@ -139,6 +139,8 @@
 ---
 
 ## 아키텍처 개요
+
+> **기록이다 (0.x ~ 1.x).** 이 절부터 "빠른 시작" 앞까지는 옛 구조를 그대로 적고 있다 — 옛 모듈 이름(ido · q-sign · q-im)과 Keycloak 중계 로그인이 남아 있다. 2.0 에는 Keycloak 이 없다. 지금의 구조는 [`docs/oidc-issuer-design.md`](docs/oidc-issuer-design.md)(발급 엔진) · [`docs/install.md`](docs/install.md)(설치본) · [`docs/status-report.md`](docs/status-report.md)(기능별 상태)를 본다. 이 본문은 2.0 동결의 문서 재작성 때 다시 쓴다(`docs/post-1.0-plan.md` §9).
 
 > **⚠️ 설계 원칙**: 모든 유관기관(기관 시스템)은 **외부망**에 위치합니다.  
 > 기관은 내부 Kafka·DB에 직접 접근하지 않으며, **IdO 공개 API(HTTPS)** 만을 통해 통신합니다.
@@ -481,6 +483,8 @@ IDEM_AUTHZ_ASSIGNMENT_EVENTS_TOPIC=idem.authz.assignment.events
 
 ## 유관기관 SSO (v3.0)
 
+> **2.0 에서 없어졌다.** 이 절이 적는 Keycloak 소셜 로그인 중계(브로커 모드 `keycloak` · `/broker/callback` · 소셜 계정 연결)는 PR-2.0-2h-2 에서 지웠다. 아래는 1.x 의 기록이다.
+
 > **Sprint 11 완료** (v2.4.0 → v3.0.0) — Keycloak 소셜 로그인 후 유관기관 Handoff까지 전 과정 완성.
 
 ### SSO 전체 흐름
@@ -771,7 +775,7 @@ export const Logout = (): void => {
 | Spring WebFlux | BOM 관리 | ido (WebClient 전용, Tomcat 유지) |
 | Flyway | BOM 관리 (12.11) | DB 마이그레이션 |
 | Resilience4j | **2.4.0** | Circuit Breaker, Retry (`resilience4j-spring-boot4`) |
-| JJWT | **0.12.6** | JWT 서명 검증 (Keycloak id_token) |
+| JJWT | **0.12.6** | JWT 서명 · 검증 |
 | Micrometer | BOM 관리 | Prometheus 메트릭 |
 | BouncyCastle | **1.78.1** | NICE 암호화 (AES-256-GCM, PBKDF2) |
 | OACX SDK | **v1.3.2** | OACX 전자서명 중계모듈 (로컬 libs/ JAR) |
@@ -796,7 +800,6 @@ export const Logout = (): void => {
 | PostgreSQL | `postgres:16-alpine` | q-sign, ido 스키마 |
 | Redis | `redis:7.2-alpine` | 세션, PKCE, 캐시, Rate Limit, NICE 토큰/세션 |
 | Kafka | `confluentinc/cp-kafka:7.6.1` | 이벤트 버스 |
-| Keycloak | `quay.io/keycloak/keycloak:26.8.2` | OIDC IdP 브로커 (SSO) |
 | Prometheus | `prom/prometheus:v2.51.2` | 메트릭 수집 |
 | Grafana | `grafana/grafana-oss:10.4.2` | 대시보드 |
 | Loki | `grafana/loki:2.9.6` | 로그 집계 |
@@ -1123,12 +1126,12 @@ cd docker && docker compose down
 
 ## 빠른 시작
 
-> **설치해서 써 보려면** `docs/install.md` — compose 하나(`infra/docker/compose.install.yml`)로 PostgreSQL·Redis·Keycloak·SSO·IM 을 올린다. **Kafka 는 필요 없다**(`IDEM_KAFKA_ENABLED=false` 기본, D1-b). 아래는 개발자용 절차다.
+> **설치해서 써 보려면** `docs/install.md` — compose 하나(`infra/docker/compose.install.yml`)로 PostgreSQL·Redis·SSO·IM 을 올린다. **Kafka 는 필요 없다**(`IDEM_KAFKA_ENABLED=false` 기본, D1-b). 아래는 개발자용 절차다.
 
 ### 1. 인프라 기동
 
 ```bash
-# 개발용 전체 인프라 (PostgreSQL, Redis, Kafka, Keycloak) — 앱은 IDEM_KAFKA_ENABLED=true 로 Kafka 경로
+# 개발용 전체 인프라 (PostgreSQL, Redis, Kafka) — 앱은 IDEM_KAFKA_ENABLED=true 로 Kafka 경로
 docker compose -f infra/docker/docker-compose.yml up -d
 
 # 모니터링 스택 (Prometheus, Grafana, Loki, Promtail)
@@ -1163,8 +1166,6 @@ cd editions/idem-kr-portal/frontend && yarn && yarn dev   # KR 회원 포털 (we
 ```yaml
 # idem-hub/src/main/resources/application-local.yml
 ido:
-  broker:
-    mode: keycloak             # ★SSO 활성화 (기본값 qsign)
   auth-rl:
     enabled: false             # IP Rate Limit OFF (로컬)
   audit:
@@ -1182,7 +1183,6 @@ ido:
 
 ```bash
 # 환경변수 (로컬 개발 — docker-compose.yml에 설정 권장)
-IDEM_HUB_BROKER_MODE=keycloak
 IDEM_HUB_REGISTRY_INTERNAL_API_KEY=local-dev-key-change-in-production
 IDEM_REGISTRY_INTERNAL_API_KEY=local-dev-key-change-in-production
 ```
@@ -1199,7 +1199,6 @@ IDEM_REGISTRY_INTERNAL_API_KEY=local-dev-key-change-in-production
 | q-sign API | http://localhost:8081 | 인증 SoR |
 | q-im API | http://localhost:8082 | 식별 SoR |
 | agency-stub | http://localhost:8084 | 기관 시뮬레이터 |
-| Keycloak | http://localhost:8080 | OIDC IdP (SSO) |
 | Grafana | http://localhost:3000 | 모니터링 |
 | Kafka UI | http://localhost:8090 | 이벤트 브라우저 |
 
@@ -1245,14 +1244,12 @@ Annotation Processors: 활성화 (Lombok)
 
 | 우선순위 | 항목 | 담당 | 비고 |
 |---------|------|------|------|
-| **P1** | SSO 단위/통합 테스트 작성 | IdO/Q-IM BE | `KeycloakOidcService`, `QimClientImpl` 소셜 경로 |
 | **P1** | 통합 테스트 (Spring Boot Test + Testcontainers) | 전 팀 | 현재 0개 |
 | **P1** | ConversionInit JTI 재사용 방지 (Redis 블랙리스트) | IdO BE | JWT replay attack 방어 — 단기 보안 과제 |
 | **P1** | `agency_meta.callback_whitelist` DB 등록 | 운영/DevOps | 68개 기관 callback URL 등록 |
 | **P2** | `REACT_APP_REDIRECT_ALLOWED_ORIGINS` FE 환경변수 설정 | 운영/FE | 68개 기관 URL 설정 (B-1 수정 후 필수) |
 | **P2** | K8s ConfigMap `ALLOWED_URL_*` 실제 기관 URL 주입 | 운영/DevOps | B-2 수정 후 필수 |
 | **P2** | K8s Secret `SECRETS_AGENCY_{CODE}_API_KEY` 기관별 등록 | 운영/DevOps | JWT Signed Request 인증 키 |
-| **P2** | Keycloak realm 구성 문서화 | DevOps | social IDP 설정, ACR mapper |
 | **P2** | agency-stub Kafka 직접 구독 → 공개 API 전환 | IdO BE | 망 분리 원칙 |
 | **P2** | CSR(관리자 UI) 미구현 기관 관리 화면 | FE | — |
 | **P2** | DLQ 전략 구현 (`KafkaConsumerConfig`) | IdO BE | GAP-IDO-09 |

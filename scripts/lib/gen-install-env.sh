@@ -20,16 +20,11 @@ openssl genpkey -algorithm ed25519 -out "$tmp/cast.pem" 2>/dev/null
 
 out=$(cat <<ENV
 IDEM_DB_PASSWORD=${IDEM_DB_PASSWORD:-idem}
-KEYCLOAK_ADMIN_PASSWORD=$(openssl rand -hex 16)
 IDEM_HUB_INTERNAL_SIG_SECRET=$(openssl rand -base64 32)
 IDEM_HUB_INTERNAL_API_KEY_GATE=$(openssl rand -hex 32)
 IDEM_HUB_INTERNAL_API_KEY_RELAY=$(openssl rand -hex 32)
 IDEM_REGISTRY_INTERNAL_API_KEY=$(openssl rand -hex 32)
 IDEM_AUTHZ_INTERNAL_API_KEY=$(openssl rand -hex 32)
-IDEM_GATE_KEYCLOAK_CLIENT_SECRET=$(openssl rand -hex 32)
-KEYCLOAK_CLIENT_SECRET=$(openssl rand -hex 32)
-KEYCLOAK_PROVISIONER_CLIENT_SECRET=$(openssl rand -hex 32)
-KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET=$(openssl rand -hex 32)
 IDEM_HUB_HANDOFF_AES_KEY=$(openssl rand -base64 32)
 IDEM_HUB_HANDOFF_HMAC_KEY=$(openssl rand -base64 32)
 IDEM_HUB_WEBHOOK_SIGNING_SECRET=$(openssl rand -hex 32)

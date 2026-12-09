@@ -34,13 +34,12 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-aspectj")
 
     // JWT 검증: Java 표준 라이브러리만 사용 (java.security.Signature, java.security.KeyFactory)
-    // Keycloak JWKS RS256 검증 시 외부 JWT 라이브러리 불필요 — jjwt 의존성 제거됨
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation(testFixtures(project(":idem-common")))   // 2.0 PR-2.0-1b: 직렬화 계약 탐침(JsonContractProbe)
     testImplementation("org.springframework.kafka:spring-kafka-test")
     testImplementation("com.h2database:h2")
-    testImplementation("org.wiremock:wiremock-standalone:3.10.0")   // S6: OIDC 프런트(Keycloak·hub 스텁)
+    testImplementation("org.wiremock:wiremock-standalone:3.10.0")   // hub 내부 API 의 스텁(발급 엔진 흐름 테스트)
 }
 
 // ── 1.1.4 G2-10: Testcontainers 통합 테스트(PostgreSQL, @Tag("integration")) — 단위 테스트(test)에서 제외,

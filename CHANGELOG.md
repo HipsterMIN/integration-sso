@@ -6,6 +6,20 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2h-3 — Keycloak 제거 ③: 설치본 · 스크립트 · CI · 문서 (2026-12-09)
+
+- **설치본에 Keycloak 이 없다.** compose(`compose.install.yml`)의 `keycloak` 서비스 · 볼륨 · gate 의 `depends_on`, Helm 차트의 `deployment-keycloak` · realm ConfigMap · Service · Ingress(`exposeKeycloakAdmin`) · PDB · `values.keycloak.*` 를 지웠다. 컨테이너는 7개다(postgres · redis · gate · hub · registry · authz · console).
+- **설치 입력값이 여섯 줄었다**: `KEYCLOAK_ADMIN_PASSWORD` · `IDEM_GATE_KEYCLOAK_CLIENT_SECRET` · `KEYCLOAK_CLIENT_SECRET` · `KEYCLOAK_PROVISIONER_CLIENT_SECRET` · `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` · `IDEM_PORT_KEYCLOAK`. 앱에 넘기던 `KEYCLOAK_*` 환경변수(주소 · realm · client id · redirect URI)도 없다. Helm 의 Secret 필수 키에서 다섯이 빠졌다. 비밀 생성기(`gen-install-env.sh`)가 내는 키는 25 → 20개다.
+- **realm 파일 두 벌**(`infra/docker/keycloak/realm-export.json` · Helm 사본)과 DB 의 `keycloak` 스키마(`init-db.sql`)를 지웠다.
+- **스크립트**: `scripts/upgrade/keycloak-realm-1.2.sh` · `scripts/dev/kc-test-user.py` 를 지웠다. 백업 · 복구의 주요 표 확인은 `keycloak.realm` · `keycloak.client` 대신 `idem_gate.signing_key` · `idem_hub.local_account` 를 본다. 오프라인 번들은 Keycloak 이미지를 담지 않는다.
+- **CI**: 스모크 잡의 Keycloak 컨테이너 기동 단계, 서드파티 이미지 스캔의 Keycloak, Helm 회귀의 Keycloak 검사(이미지 태그 · UID 1000 · admin URL · replica 가드)를 지웠다. Helm 회귀에 "렌더링한 어느 변형에도 Keycloak 이 없다"를 더했다.
+- **docs-lint**: K(이미지 태그 단일 출처) · R(설치 realm 의 기본 계정) 규칙을 지웠다 — 대상이 없어졌다. K 는 "설치본에 Keycloak 이 없다"가 됐다(compose 3종 · install.env 견본 · 비밀 생성기 · Helm 차트 · 기동 스크립트 — 32개 파일). 컨테이너 · 입력값 · 비밀이 다시 생기는 것을 막는다.
+- **개발용 compose**(`docker-compose.yml` · `compose.sso-im.yml` · `compose.sso-im-apps.yml` · `.env.example`)에서도 Keycloak 서비스 · `--profile keycloak` · 브로커 모드를 지웠다.
+- **문서**: 설치 가이드, 설치 입력값, 운영 매뉴얼(§2.4 의 1.2 보수 창 절차는 없어졌다 — 2.0 은 새 설치만 지원한다. 단일 로그아웃의 확인 방법을 2.0 의 로그로 고쳤다), 기관 운영 · 개발자 가이드, k6 README(시나리오 12 의 설명이 1.x 의 것이었다), Helm README, 루트 README(머리 부분을 지금에 맞추고 옛 본문에는 기록이라는 표시를 달았다).
+- **남은 것**: DB 표 `idem_hub.slo_idp_logout_retry` · registry 의 소셜 계정 내부 API · gate 의 resilience4j 의존성 · `scripts/upgrade/rename-db-1.0.sh` 는 호환 제거 단계에서 지운다. 동결 문서(매뉴얼 · 시험 항목표 · GS 증적)와 `docs/internal` · `wiki` · README 옛 본문의 Keycloak 서술은 2.0 동결의 재작성 때 고친다. KR 포털의 로그인 화면은 결정 대기다(Keycloak 로그인 테마에 기대던 화면이다).
+- **검증**: Keycloak 없는 실제 스택 리허설(샌드박스) — Keycloak 을 내리고, 빈 DB 에 이 PR 의 `init-db.sql` · 비밀 생성기(20개 키) · jar · 기동 스크립트로 새로 설치했다. 앱 넷이 30초에 떴고(ERROR 0) DB 에 `keycloak` 스키마가 없고 앱 프로세스의 환경에 `KEYCLOAK_*` 가 없다. 설치본 스모크 116/116(첫 로그인 방식), 단일 로그아웃 프로브 12/12(RP 둘 · 아이디 · 비밀번호 로그인 — SSO · Back-Channel Logout · 옛 토큰 폐기), 백업 → 새 DB 로 복구 → 표 수 대조(새 주요 표 `signing_key` 1 · `local_account` 2). compose 4종이 `docker compose config` 를 통과했다(`compose.install.yml` 은 생성기의 값으로 — 컨테이너 7개). docs-lint 통과 — 설치 입력값 54개, 설치본에 Keycloak 없음 32개 파일. 입력값 하나를 되돌려 넣어 K 규칙이 잡는 것을 봤다. 이 PR 은 앱 코드의 동작을 바꾸지 않는다(주석 · 스키마 설명 · 빌드 파일의 주석). 단위 · 통합 테스트는 push 훅과 CI 가 돌린다.
+- **확인하지 못한 것**: Helm 차트를 이 환경에서 렌더링하지 못했다(helm 이 없다) — CI 의 helm-lint 와 K8s 리허설이 본다. 메모리 권장값(8 GB)은 Keycloak 이 빠진 뒤로 다시 재지 않았다.
+
 ### 2.0 · PR-2.0-2h-2 — Keycloak 제거 ②: 중계 로그인과 Keycloak 세션 (2026-12-09)
 
 - **이 PR 뒤로 gate 와 hub 는 Keycloak 을 부르지 않는다.** Keycloak 의 주소와 client secret 없이 뜬다(기동 가드 `KeycloakProperties` 가 없어졌다). 설치본의 Keycloak 컨테이너와 그 입력값은 2h-3 이 걷는다.

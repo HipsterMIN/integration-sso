@@ -33,7 +33,7 @@
 
 | ☐ | 요구 | 어디서 |
 |---|---|---|
-| ☐ | "Keycloak 화면을 보이지 말라" | 기본 — issuer 가 gate 공개 URL, Keycloak 은 숨김(S6). 2.0 에서는 Keycloak 자체가 없다(개발 중 — gate 가 발급 엔진이 된다) |
+| ☐ | "Keycloak 화면을 보이지 말라" | 2.0 에는 Keycloak 이 없다 — gate 가 발급 엔진이고 issuer 는 gate 공개 URL 이다. 로그인 화면은 hub 의 로그인 프런트 하나다 (1.2 까지는 gate 뒤에 숨겼다 — S6) |
 | ☐ | "Kafka 없이" | 기본(D1). `infra.kafka.enabled=false` |
 | ☐ | "K8s 로 / compose 로" | `infra/helm/idem` / `infra/docker/compose.install.yml` — 같은 계약 |
 | ☐ | "관리자 2단계 필수" | 기본(S7 TOTP) |

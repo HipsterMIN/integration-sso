@@ -31,7 +31,7 @@ app.kubernetes.io/component: {{ . }}
 이미지 레퍼런스 — 인자: dict "root" $ "image" .Values.x.image "edition" (bool)
   edition=true 인 컴포넌트(hub·registry)는 <tag>-<global.edition> 을 쓴다 (compose.install.yml 과 같은 규칙)
   1.0.1 (3차 점검 H5): global.imageRegistry 는 Idem 이미지(레지스트리 없는 짧은 이름)에만 붙는다. image.registry 키가 있으면 그 값이 우선한다
-  (빈 문자열 = 접두 없음) — keycloak·dbInit 같은 서드파티 이미지는 values 가 registry: "" 를 준다.
+  (빈 문자열 = 접두 없음) — dbInit 같은 서드파티 이미지는 values 가 registry: "" 를 준다.
 */}}
 {{- define "idem.image" -}}
 {{- $root := .root -}}
@@ -43,15 +43,6 @@ app.kubernetes.io/component: {{ . }}
 {{ printf "%s/%s:%s" $registry .image.repository $tag }}
 {{- else -}}
 {{ printf "%s:%s" .image.repository $tag }}
-{{- end -}}
-{{- end }}
-
-{{/* Keycloak 내부 URL — 차트가 올리면 클러스터 안 서비스, 아니면 externalUrl */}}
-{{- define "idem.keycloakUrl" -}}
-{{- if .Values.keycloak.enabled -}}
-http://idem-keycloak:8080
-{{- else -}}
-{{ required "keycloak.enabled=false 면 keycloak.externalUrl 이 필요합니다" .Values.keycloak.externalUrl }}
 {{- end -}}
 {{- end }}
 

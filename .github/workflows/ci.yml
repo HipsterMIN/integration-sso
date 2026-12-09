@@ -11,7 +11,7 @@
 #   1. build-and-test   — Gradle 빌드 + 단위 테스트 (모든 모듈)            [PR·main]
 #   2. frontend-check   — FE 빌드: 관리 콘솔(npm/Vite) · frontend-check-kr: KR 포털(yarn/Webpack)   [PR·main]
 #   3. security-scan    — OWASP Dependency-Check (수동 전용)                [dispatch]
-#   4. smoke-test       — 설치본 스모크 (D3: compose 환경 계약으로 Keycloak·registry·authz·gate·hub 실기동 + install-smoke.sh + k6) [PR·main]
+#   4. smoke-test       — 설치본 스모크 (D3: compose 환경 계약으로 registry·authz·gate·hub 실기동 + install-smoke.sh + k6) [PR·main]
 #   5. docker-build     — 8개 이미지(hub·registry 는 core/kr 변형) 빌드 + GHCR push [main] · docker-build-check(PR, 전 Dockerfile 매트릭스) · helm-lint(차트 lint·렌더·kubeconform)
 #   6. k8s-rehearsal    — 1.1 PR-6: kind 클러스터에 Helm 차트 실배포 → 설치본 스모크(TLS Ingress) → 운영 전환 업그레이드 → 롤백 → 제거 (scripts/k8s/rehearsal.sh)
 #                         PR 은 차트·스크립트·워크플로가 바뀔 때만(changes 잡, 이미지는 docker-build-check 산출물) · main push 는 매번(GHCR 의 :<sha> 이미지) · dispatch(:latest)
@@ -113,7 +113,7 @@ jobs:
   #   frontend-check-kr — KR 에디션 회원 포털 editions/idem-kr-portal/frontend (yarn·Webpack, 구 idem-console): typecheck + 빌드
   docs-lint:
     name: 문서 정합성
-    # 플랜 §7 — NamingGuard 의 문서판: 버전 단일 출처·Keycloak 이미지 태그 단일 출처(1.2, 패치 고정)·시험 항목표 집계·오류 코드·구 이름·링크 (scripts/ci/docs-lint.py, 의존성 없음)
+    # 플랜 §7 — NamingGuard 의 문서판: 버전 단일 출처·설치본에 Keycloak 이 없음(2.0)·시험 항목표 집계·오류 코드·구 이름·링크 (scripts/ci/docs-lint.py, 의존성 없음)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -371,10 +371,10 @@ jobs:
           sarif_file: build/reports/dependency-check/dependency-check-report.sarif
         continue-on-error: true    # SARIF 없을 때 실패 방지
 
-  # ── Job 5: 설치본 스모크 (D3) — compose.install.yml 의 환경 계약으로 4개 앱 + 실제 Keycloak 을 띄운다 ─────
+  # ── Job 5: 설치본 스모크 (D3) — compose.install.yml 의 환경 계약으로 4개 앱을 띄운다 ─────
   #   종전에는 hub 만 띄우고 registry 는 Node 스텁이라 설치 결함(secret 자리표시자·필수 키 누락 등)을 한 번도 잡지 못했다.
-  #   지금: compose config 검증 → Keycloak 컨테이너(realm import, 같은 image·env) → registry·authz·gate·hub 부트 jar(compose 와 같은
-  #   환경변수 이름) → scripts/ci/install-smoke.sh(헬스·Discovery·프로파일 PUT→client·로그인 화면 프록시·Mock 라운드트립) → k6 스모크.
+  #   지금: compose config 검증 → registry·authz·gate·hub 부트 jar(compose 와 같은 환경변수 이름)
+  #   → scripts/ci/install-smoke.sh(헬스·Discovery·프로파일 PUT→client·인가 요청·Mock 라운드트립) → k6 스모크. Keycloak 은 없다(2.0 2h-3).
   #   이미지 빌드(Dockerfile) 자체는 main 의 docker-build 잡이 검증한다. 잡 이름은 브랜치 보호 규칙과 맞추기 위해 유지한다.
   smoke-test:
     name: k6 Smoke Test
@@ -452,22 +452,6 @@ jobs:
       - name: DB 스키마 초기화 (compose 의 init-db.sql 과 동일)
         run: PGPASSWORD=idem psql -h localhost -U idem -d idem -v ON_ERROR_STOP=1 -f infra/docker/init-db.sql
 
-      - name: Keycloak 기동 (compose 와 같은 image 26.8.2·realm import·hostname v2 — gate 뒤에 숨는다, 1.2)
-        run: |
-          docker run -d --name idem-keycloak --network host \
-            -v "$PWD/infra/docker/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro" \
-            -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" \
-            -e KC_HTTP_ENABLED=true -e KC_HTTP_HOST=0.0.0.0 -e KC_HOSTNAME_STRICT=false -e KC_HEALTH_ENABLED=true -e KC_PROXY_HEADERS=xforwarded \
-            -e KC_HOSTNAME=http://localhost:8081 -e KC_HOSTNAME_ADMIN=http://localhost:8088 \
-            -e IDEM_PUBLIC_URL_GATE=http://localhost:8081 -e IDEM_PUBLIC_URL_HUB=http://localhost:8083 -e IDEM_PUBLIC_URL_CONSOLE=http://localhost:3001 \
-            -e IDEM_GATE_KEYCLOAK_CLIENT_SECRET -e KEYCLOAK_CLIENT_SECRET -e KEYCLOAK_PROVISIONER_CLIENT_SECRET -e KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET \
-            quay.io/keycloak/keycloak:26.8.2 start-dev --http-port=8088 --import-realm
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:8088/realms/idem > /dev/null 2>&1; then echo "✅ Keycloak realm idem UP (${i}x3s)"; exit 0; fi
-            sleep 3
-          done
-          echo "❌ Keycloak 기동 실패"; docker logs idem-keycloak | tail -50; exit 1
-
       - name: registry·authz·gate·hub 기동 (compose.install.yml 의 환경변수 이름 그대로 — scripts/ci/start-apps.sh)
         run: |
           # 레시피는 scripts/ci/start-apps.sh 하나다 — 아래 "운영 DB 복구 리허설" 단계가 같은 스크립트로 재기동한다 (G2-17)
@@ -496,7 +480,7 @@ jobs:
 
       - name: "운영 DB 복구 리허설 (앱 정지 → 운영 DB idem 를 덤프로 복구 → 재기동 → Discovery·기존 관리자 로그인·기관 목록; 시험 항목 G-5 의 수동 부분 = 설치 매뉴얼 §6 절차, G2-17)"
         run: |
-          # ① 앱 정지 — restore.sh 는 살아 있는 접속이 있으면 멈추므로 FORCE 없이 정석대로. CI 의 Keycloak 은 자체 dev DB(H2)라 PostgreSQL 접속이 없다(compose 설치본은 Keycloak 도 내린다 — §6)
+          # ① 앱 정지 — restore.sh 는 살아 있는 접속이 있으면 멈추므로 FORCE 없이 정석대로
           pkill -f 'idem-(registry|authz|gate|hub)-.*\.jar' || true
           for i in $(seq 1 30); do pgrep -f '^java .*idem-(registry|authz|gate|hub)-' >/dev/null || break; sleep 1; done
           pgrep -f '^java .*idem-(registry|authz|gate|hub)-' >/dev/null && { echo "❌ 앱이 ${i}초 안에 내려가지 않았다"; exit 1; } || echo "✅ 앱 정지 (${i}s)"
@@ -545,7 +529,6 @@ jobs:
         if: failure()
         run: |
           for n in registry authz gate hub; do echo "════ $n ════"; tail -120 /tmp/idem/$n.log 2>/dev/null || true; done
-          echo "════ keycloak ════"; docker logs idem-keycloak 2>&1 | tail -80 || true
 
       - name: k6 스모크 결과 업로드
         uses: actions/upload-artifact@v7
@@ -562,8 +545,7 @@ jobs:
           jar() { find "$1/build/libs" -name "$1-*.jar" -not -name "*-plain.jar" -not -name "*-test-fixtures.jar" | head -1; }
           IDEM_REGISTRY_BASE_URL=http://localhost:8082 IDEM_GATE_BASE_URL=http://localhost:8081 IDEM_HUB_AUTHZ_BASE_URL=http://localhost:8086 \
             IDEM_HUB_REGISTRY_INTERNAL_API_KEY="$IDEM_REGISTRY_INTERNAL_API_KEY" IDEM_HUB_AUTHZ_INTERNAL_API_KEY="$IDEM_AUTHZ_INTERNAL_API_KEY" \
-            KEYCLOAK_BASE_URL=http://localhost:8088 KEYCLOAK_REALM=idem KEYCLOAK_CLIENT_ID=idem-hub \
-            KEYCLOAK_REDIRECT_URI=http://localhost:8083/api/v1/broker/callback IDEM_PUBLIC_URL_GATE=http://localhost:8081 \
+            IDEM_PUBLIC_URL_GATE=http://localhost:8081 \
             IDEM_PLATFORM_CODE=IDEM IDEM_PLUGINS_NICE_OACX_ENABLED=false IDEM_PLUGINS_ANYID_ENABLED=false IDEM_PLUGINS_MOCK_AUTH_ENABLED=false \
             IDEM_HUB_KMS_ENABLED=true IDEM_HUB_KMS_PROVIDER=local IDEM_MANAGEMENT_PORT=9090 \
             CORS_ORIGIN_DEV=http://localhost:3001 CORS_ORIGIN_PROD=http://localhost:3001 SPRING_PROFILES_ACTIVE=prod \
@@ -588,7 +570,6 @@ jobs:
         if: always()
         run: |
           pkill -f 'idem-(registry|authz|gate|hub)-.*\.jar' || true
-          docker rm -f idem-keycloak > /dev/null 2>&1 || true
 
   # ── Job 6: Docker 멀티스테이지 이미지 빌드 검증 (S8-T6) ─────────────────────
   docker-build:
@@ -730,7 +711,7 @@ jobs:
         continue-on-error: true  # Trivy 오류 시 전체 Job 실패 방지
 
   # ═══════════════════════════════════════════════════════════════════════════
-  # 취약점 점검 1회차 후속(2026-10): 설치본이 그대로 당겨 쓰는 서드파티 이미지 3종(compose.install.yml 의 postgres·redis·keycloak)도
+  # 취약점 점검 1회차 후속(2026-10): 설치본이 그대로 당겨 쓰는 서드파티 이미지 2종(compose.install.yml 의 postgres·redis)도
   # main push 마다 Trivy 로 본다 — 우리 이미지와 같은 기준(CRITICAL·HIGH, 수정판 있는 것만), 보고만(게이트 아님).
   # 결과는 월 1회 점검 문서(docs/certification/vulnerability-review-*.md)에 옮겨 적는다.
   # ═══════════════════════════════════════════════════════════════════════════
@@ -747,7 +728,6 @@ jobs:
         image:
           - postgres:16-alpine
           - redis:7.2-alpine
-          - quay.io/keycloak/keycloak:26.8.2
     steps:
       - name: 소스 체크아웃 (.trivyignore)
         uses: actions/checkout@v7
@@ -860,10 +840,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: 사본 대조 (init-db.sql · realm-export.json)
+      - name: 사본 대조 (init-db.sql)
         run: |
           cmp infra/docker/init-db.sql infra/helm/idem/files/init-db.sql
-          cmp infra/docker/keycloak/realm-export.json infra/helm/idem/files/realm-export.json
       - name: helm lint
         run: |
           helm version
@@ -882,16 +861,15 @@ jobs:
         run: |
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz -C /tmp kubeconform
           for f in core kr kafka ai; do /tmp/kubeconform -strict -summary -kubernetes-version 1.29.0 /tmp/$f.yaml; done
-      - name: 1.0.1 설치본 회귀 (H4 숫자 UID · H5 레지스트리 접두 · M7 관리 포트 · M9 admin URL)
+      - name: 1.0.1 설치본 회귀 (H4 숫자 UID · H5 레지스트리 접두 · M7 관리 포트) + 2.0 Keycloak 없음
         run: |
           helm template idem infra/helm/idem -n idem --set global.imageRegistry=ghcr.io/example > /tmp/reg.yaml
           grep -q 'image: ghcr.io/example/idem-hub:latest-core' /tmp/reg.yaml
-          grep -q 'image: quay.io/keycloak/keycloak:26.8.2' /tmp/reg.yaml && ! grep -q 'ghcr.io/example/quay.io' /tmp/reg.yaml
           grep -q 'image: postgres:16-alpine' /tmp/reg.yaml && ! grep -q 'ghcr.io/example/postgres' /tmp/reg.yaml
-          [ "$(grep -c 'runAsUser: 1001' /tmp/core.yaml)" -ge 4 ] && grep -q 'runAsUser: 1000' /tmp/core.yaml
+          [ "$(grep -c 'runAsUser: 1001' /tmp/core.yaml)" -ge 4 ]
           grep -q 'containerPort: 9090' /tmp/core.yaml && grep -q 'port: 9090 }' /tmp/core.yaml && ! grep -q 'port: 9090$' <(grep -A3 'kind: Service' /tmp/core.yaml)
-          grep -q 'value: "http://localhost:8088"' /tmp/core.yaml
-          ! helm template idem infra/helm/idem -n idem --set keycloak.replicaCount=2 2>/dev/null   # 캐시 스택 없이 replica 2 는 거부
+          # 2.0 (2h-3): 차트가 Keycloak 을 올리지 않는다 — 렌더링한 어느 변형에도 그 이름이 없다
+          for f in core kr kafka ai reg; do ! grep -qi keycloak /tmp/$f.yaml || { echo "❌ $f.yaml 에 keycloak 이 남아 있다"; grep -ni keycloak /tmp/$f.yaml | head -5; exit 1; }; done
 
   # ═══════════════════════════════════════════════════════════════════════════
   # 1.1 PR-6 (플랜 §5 #5): K8s 실배포 리허설 — kind 클러스터에 차트를 실제로 올린다.
@@ -974,7 +952,7 @@ jobs:
       - name: 반입 검증 (이미지를 지운 뒤 load-offline-bundle.sh 로 되살린다)
         run: |
           imgs=$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^idem-[a-z-]+:pr(-core)?$' || true)
-          tp=$(grep -oE 'image: (postgres|redis|quay.io/keycloak/keycloak):[^ ]+' infra/docker/compose.install.yml | awk '{print $2}')
+          tp=$(grep -oE 'image: (postgres|redis):[^ ]+' infra/docker/compose.install.yml | awk '{print $2}')
           docker rmi -f $imgs $tp >/dev/null
           EXTRACT_SOURCE=1 DEST=/tmp/idem-src scripts/release/load-offline-bundle.sh /tmp/idem-bundle
           test -f /tmp/idem-src/idem-pr/infra/docker/compose.install.yml

@@ -61,15 +61,7 @@ spec:
             {{- if and $c.kms.enabled (eq $c.kms.provider "local") }}
             {{ include "idem.secretEnv" (dict "name" "IDEM_HUB_KMS_MASTER_KEY" "secret" .Values.secrets.existingSecret "key" "IDEM_HUB_KMS_MASTER_KEY") | nindent 12 }}
             {{- end }}
-            - name: KEYCLOAK_BASE_URL
-              value: {{ include "idem.keycloakUrl" . | quote }}
-            - name: KEYCLOAK_REALM
-              value: idem
-            - name: KEYCLOAK_CLIENT_ID
-              value: idem-hub
-            - name: KEYCLOAK_REDIRECT_URI
-              value: {{ printf "%s/api/v1/broker/callback" .Values.global.publicUrl.hub | quote }}
-            # S6: OIDC_RP client 프로비저닝 + 기관에 알려 줄 issuer 베이스
+            # 기관에 알려 줄 표준 OIDC issuer(= gate 의 공개 URL)
             - name: IDEM_PUBLIC_URL_GATE
               value: {{ .Values.global.publicUrl.gate | quote }}
             - name: IDEM_PUBLIC_URL_HUB
@@ -86,7 +78,7 @@ spec:
             # 내부 호출자 키·서명·암호 키 — 비면 hub 가 기동을 거부한다 (D2 fail-secure)
             {{ include "idem.secretEnv" (dict "name" "IDEM_HUB_REGISTRY_INTERNAL_API_KEY" "secret" .Values.secrets.existingSecret "key" "IDEM_REGISTRY_INTERNAL_API_KEY") | nindent 12 }}
             {{ include "idem.secretEnv" (dict "name" "IDEM_HUB_AUTHZ_INTERNAL_API_KEY" "secret" .Values.secrets.existingSecret "key" "IDEM_AUTHZ_INTERNAL_API_KEY") | nindent 12 }}
-            {{- include "idem.appSecretEnv" (dict "root" . "keys" (list "IDEM_HUB_INTERNAL_SIG_SECRET" "IDEM_HUB_INTERNAL_API_KEY_GATE" "IDEM_HUB_INTERNAL_API_KEY_RELAY" "IDEM_HUB_CAST_PRIVATE_KEY" "IDEM_HUB_CAST_PUBLIC_KEY" "IDEM_REGISTRY_AES_SHARED_KEY" "IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD" "IDEM_HUB_ADMIN_SECRET_KEY" "KEYCLOAK_CLIENT_SECRET" "KEYCLOAK_PROVISIONER_CLIENT_SECRET" "IDEM_HUB_WEBHOOK_SIGNING_SECRET" "IDEM_HUB_HANDOFF_AES_KEY" "IDEM_HUB_HANDOFF_HMAC_KEY")) | nindent 12 }}
+            {{- include "idem.appSecretEnv" (dict "root" . "keys" (list "IDEM_HUB_INTERNAL_SIG_SECRET" "IDEM_HUB_INTERNAL_API_KEY_GATE" "IDEM_HUB_INTERNAL_API_KEY_RELAY" "IDEM_HUB_CAST_PRIVATE_KEY" "IDEM_HUB_CAST_PUBLIC_KEY" "IDEM_REGISTRY_AES_SHARED_KEY" "IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD" "IDEM_HUB_ADMIN_SECRET_KEY" "IDEM_HUB_WEBHOOK_SIGNING_SECRET" "IDEM_HUB_HANDOFF_AES_KEY" "IDEM_HUB_HANDOFF_HMAC_KEY")) | nindent 12 }}
             - name: IDEM_HUB_AUDIT_WAL_DIR
               value: {{ $c.auditWal.dir | quote }}
             # 1.1 AI 운영 보조 (선택) — 기본 꺼짐. 인증 경로에는 없다

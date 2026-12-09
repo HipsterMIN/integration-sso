@@ -41,7 +41,7 @@
 ┌───────────────────────────── Idem 설치본 (운영기관) ─────────────┐
 │  idem-gate  {IDEM_PUBLIC_URL_GATE}:443   OIDC issuer · 로그인 · BCL 송신 │
 │  idem-hub   {IDEM_PUBLIC_URL_HUB}:443    verify · 이벤트 피드 · 웹훅 송신  │
-│  (Keycloak · registry · authz · PostgreSQL · Redis — 내부, 기관 비노출) │
+│  (registry · authz · PostgreSQL · Redis — 내부, 기관 비노출)            │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -52,7 +52,7 @@
 | 아웃바운드 | 기관 앱 → `{gate}` | 443 | C: Discovery·token·userinfo·JWKS·end_session |
 | 아웃바운드 | 기관 앱 → `{hub}` | 443 | A·B: verify · 이벤트 피드 · CAST · 게이트웨이 |
 | 인바운드 | idem-hub → 기관 웹훅 URL | 443 | 선택 |
-| 인바운드 | idem-gate/Keycloak → BCL URI | 443 | C 선택. **공개 http(s) 호스트만** 등록 가능(내부 IP·localhost 는 프로파일 저장 시 거부) |
+| 인바운드 | idem-gate → BCL URI | 443 | C 선택. **공개 http(s) 호스트만** 등록 가능(내부 IP·localhost 는 프로파일 저장 시 거부) |
 | 인바운드 | idem-hub → `{bridge}` · `{apacheGate}` · `{ssoDomain}` | 443 | BRIDGE·APACHE_GATE·INTERNAL_SSO 만 |
 | 브라우저 | 사용자 → `{gate}` | 443 | 로그인 화면 |
 
@@ -246,7 +246,7 @@ timedatectl | grep synchronized
 
 2.0 에서 Idem 쪽 SLO 는 Keycloak 을 부르지 않는다(Keycloak 이 없다). 세션이 끝나면 hub 가 gate 에 알려 그 세션의 토큰을 폐기하고, gate 가 등록된 RP 로 Back-Channel Logout 을 보낸다 — 그 통지가 끝내 닿지 않으면 감사의 `OIDC` 범주에 실패가 남는다.
 
-`backchannelLogoutUri` 가 프로파일에 없거나 내부 호스트라 저장 시 거부됐을 수 있다(공개 http(s) 만 허용). Idem 쪽 세션이 남는 현상은 운영기관 설정(`KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET`) 문제로 gate 로그 `[KeycloakLogout]` 에 남는다.
+`backchannelLogoutUri` 가 프로파일에 없거나 내부 호스트라 저장 시 거부됐을 수 있다(공개 http(s) 만 허용). Idem 쪽에서 세션 종료가 gate 에 닿지 않은 경우는 hub 로그 `[OidcSessionEnd] gate 에 알리지 못했다` 에 남는다(운영기관이 본다).
 
 ---
 
@@ -352,9 +352,9 @@ grep "\[WebhookInbound\]" app.log | grep -v "signatureValid=true"
 |---|---|
 | `[HandoffAgencyKeyInterceptor] API Key 검증 실패` | 401 원인 |
 | `[HandoffServiceImpl]` / `E-IDO-10x` | 티켓 상태 |
-| `[OidcRpAccess]` / `[OidcRpClientProvisioner]` | 토큰 교환 판정 / client 생성 |
+| hub `[OidcAccess]` / `[OidcClient]` | 로그인 · 토큰 교환 때의 판정 / client secret 발급 · 회전 |
 | `[WebhookDispatcher]` · `[WebhookRelay]` | 웹훅 적재·발송·재시도 |
-| gate `[KeycloakProxy]` · `[KeycloakLogout]` | 프록시 차단(400) · 세션 종료 |
+| gate `[issuer-session]` · hub `[OidcSessionEnd]` | 세션 종료(인가 상태 폐기 · RP 통지) · gate 에 알림 |
 
 감사 조회: `GET /api/v1/admin/audit?agencyCode=AGENCY_001&category=AUTHZ` (관리자 세션 필요).
 

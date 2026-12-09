@@ -1,7 +1,6 @@
 # SSO/IM application containers.
 #
 # Compose this file only when the application secrets are available:
-#   IDEM_GATE_KEYCLOAK_CLIENT_SECRET, KEYCLOAK_CLIENT_SECRET,
 #   IDEM_HUB_WEBHOOK_SIGNING_SECRET, IDEM_HUB_HANDOFF_AES_KEY, IDEM_HUB_HANDOFF_HMAC_KEY.
 
 x-log-defaults: &log-defaults
@@ -40,11 +39,6 @@ services:
       IDEM_KAFKA_ENABLED: "true"   # D1-b: 이 스택은 Kafka 를 띄우므로 Kafka 경로. 없이 설치하려면 compose.install.yml
       IDEM_HUB_BASE_URL: http://idem-hub:8083
       IDEM_HUB_INTERNAL_SIG_SECRET: ${IDEM_HUB_INTERNAL_SIG_SECRET:-change-me-32bytes-internal-sig-secret}
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_REALM: idem
-      IDEM_GATE_KEYCLOAK_CLIENT_ID: idem-gate
-      IDEM_GATE_KEYCLOAK_CLIENT_SECRET: ${IDEM_GATE_KEYCLOAK_CLIENT_SECRET:?IDEM_GATE_KEYCLOAK_CLIENT_SECRET 환경변수가 설정되지 않았습니다.}
-      IDEM_GATE_KEYCLOAK_REDIRECT_URI: http://localhost:8081/api/v1/oidc/keycloak/callback
       IDEM_GATE_INTERNAL_SIG_STRICT: "false"
     ports:
       - "8081:8081"
@@ -143,12 +137,6 @@ services:
       IDEM_HUB_INTERNAL_SIG_SECRET: ${IDEM_HUB_INTERNAL_SIG_SECRET:-change-me-32bytes-internal-sig-secret}
       CORS_ORIGIN_DEV: http://localhost:3000
       CORS_ORIGIN_PROD: http://localhost:3001
-      IDEM_HUB_BROKER_MODE: ${IDEM_HUB_BROKER_MODE:-qsign}
-      KEYCLOAK_BASE_URL: http://keycloak:8080
-      KEYCLOAK_REALM: idem
-      KEYCLOAK_CLIENT_ID: idem-hub
-      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?KEYCLOAK_CLIENT_SECRET 환경변수가 설정되지 않았습니다.}
-      KEYCLOAK_REDIRECT_URI: http://localhost:8083/api/v1/broker/callback
       IDEM_HUB_WEBHOOK_SIGNING_SECRET: ${IDEM_HUB_WEBHOOK_SIGNING_SECRET:?IDEM_HUB_WEBHOOK_SIGNING_SECRET 환경변수가 설정되지 않았습니다.}
       IDEM_HUB_HANDOFF_AES_KEY: ${IDEM_HUB_HANDOFF_AES_KEY:?IDEM_HUB_HANDOFF_AES_KEY 환경변수가 설정되지 않았습니다.}
       IDEM_HUB_HANDOFF_HMAC_KEY: ${IDEM_HUB_HANDOFF_HMAC_KEY:?IDEM_HUB_HANDOFF_HMAC_KEY 환경변수가 설정되지 않았습니다.}
