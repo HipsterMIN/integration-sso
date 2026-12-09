@@ -14,6 +14,7 @@ import io.github.hipstermin.idem.hub.identity.audit.AuthAuditService;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -30,6 +31,7 @@ public class IdentityLoginService {
     private final IdentityProviderRegistry   registry;
     private final SubjectRegistrationService subjectRegistrationService;
     private final AuthAuditService           authAuditService;
+    private final ApplicationEventPublisher  events;
 
     /** complete 결과 — 표준 결과 + registry 확정. */
     public record Completed(VerifiedIdentity identity, String qimUserId, boolean newUser) {}
@@ -68,6 +70,7 @@ public class IdentityLoginService {
             throw e;
         }
         authAuditService.publishProviderComplete(provider.code(), txId, "2000", reg.qimUserId(), reg.newUser(), null);
+        events.publishEvent(new IdentityLoginCompleted(provider.code(), identity.subjectKey(), reg.qimUserId()));
         return new Completed(identity, reg.qimUserId(), reg.newUser());
     }
 

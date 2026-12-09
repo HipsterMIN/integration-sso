@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
@@ -15,6 +16,7 @@ import io.github.hipstermin.idem.hub.admin.auth.AdminAuditor;
 import io.github.hipstermin.idem.hub.admin.auth.AdminPrincipal;
 import io.github.hipstermin.idem.hub.admin.auth.AdminRole;
 import io.github.hipstermin.idem.hub.credential.PasswordRules;
+import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +43,7 @@ class LocalAccountServiceTest {
     @Mock LocalAccountRepository accounts;
     @Mock AdminAuditor auditor;
     @Mock JdbcTemplate jdbcTemplate;
+    @Mock FeSessionService feSessionService;
 
     final LocalAccountProperties props = new LocalAccountProperties();
     final PasswordRules rules = props.passwordRules();
@@ -52,7 +55,7 @@ class LocalAccountServiceTest {
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
-        sut = new LocalAccountService(accounts, props, auditor, jdbcTemplate);
+        sut = new LocalAccountService(accounts, props, auditor, jdbcTemplate, feSessionService);
         given(accounts.save(any())).willAnswer(inv -> inv.getArgument(0));
         given(accounts.saveAndFlush(any())).willAnswer(inv -> inv.getArgument(0));
         given(accounts.findByUsername(anyString())).willReturn(Optional.empty());
@@ -223,5 +226,30 @@ class LocalAccountServiceTest {
         List<LocalAccountService.AccountView> list = sut.list();
         assertThat(list).extracting(LocalAccountService.AccountView::username).containsExactly("kim", "lee");
         assertThat(list.toString()).doesNotContain("pbkdf2-hash", "v1:iv:ct");
+    }
+
+    @Test
+    @DisplayName("계정을 끄거나 임시 비밀번호 · 2단계를 다시 내면 그 사람의 세션을 끝낸다 — 되살리기 · 이름 바꾸기 · 잠금 해제는 끝내지 않는다. "
+            + "한 번도 로그인하지 않은 계정(registry 사용자와 이어지지 않았다)에는 끝낼 세션이 없다")
+    void adminActionsEndTheSessionsOfThatPerson() {
+        LocalAccountEntity account = stored("acc-1", "kim", "Current-Pass-1!");
+        account.setMemberId("qim-user-1");
+
+        sut.update("acc-1", LocalAccountStatus.DISABLED, null, actor, "ip");
+        verify(feSessionService).invalidateByQimUserId("qim-user-1", "ACCOUNT_DISABLED");
+        sut.resetPassword("acc-1", actor, "ip");
+        verify(feSessionService).invalidateByQimUserId("qim-user-1", "PASSWORD_RESET");
+        sut.resetMfa("acc-1", actor, "ip");
+        verify(feSessionService).invalidateByQimUserId("qim-user-1", "MFA_RESET");
+
+        sut.update("acc-1", LocalAccountStatus.ACTIVE, null, actor, "ip");
+        sut.update("acc-1", null, "김민수", actor, "ip");
+        sut.unlock("acc-1", actor, "ip");
+        verifyNoMoreInteractions(feSessionService);
+
+        stored("acc-2", "lee", "Current-Pass-1!");
+        sut.update("acc-2", LocalAccountStatus.DISABLED, null, actor, "ip");
+        sut.resetPassword("acc-2", actor, "ip");
+        verifyNoMoreInteractions(feSessionService);
     }
 }

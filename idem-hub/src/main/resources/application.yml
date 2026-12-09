@@ -321,10 +321,20 @@ idem.hub:
   # ── S7 관리자 인증 (docs/admin-auth.md, ADR-015) ────────────────────────────
   # ── 이용자용 아이디 · 비밀번호 계정 (2.0 2f — docs/oidc-issuer-design.md §6.6). 기본값은 관리자 계정과 같다 ──
   local-account:
+    login:
+      enabled: ${IDEM_HUB_LOCAL_LOGIN_ENABLED:false}   # 인증 수단 LOCAL_PASSWORD 와 로그인 화면. 꺼 두면 계정 관리만 된다
+      tx-seconds: 600                                   # 로그인 한 건에 주는 시간
     password:
       min-length: 10
       min-classes: 3          # 대문자·소문자·숫자·특수문자 중 몇 종류 이상
       history: 3              # 재사용을 막는 최근 비밀번호의 수
+    lock:
+      max-attempts: 5         # 비밀번호 · 2단계 코드의 실패가 이 횟수에 닿으면 잠근다
+      duration-minutes: 15
+    mfa:
+      required: ${IDEM_HUB_LOCAL_MFA_REQUIRED:false}   # true: 모든 계정이 TOTP 를 등록한다. false: 서비스가 L2 이상을 청할 때와 이미 등록한 계정만
+      issuer: ${IDEM_HUB_LOCAL_MFA_ISSUER:Idem}        # 인증 앱에 보이는 이름
+      window: 1
 
   admin:
     bootstrap:

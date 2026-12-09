@@ -7,6 +7,7 @@ import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.hub.admin.auth.AdminAuditor;
 import io.github.hipstermin.idem.hub.admin.auth.AdminPrincipal;
 import io.github.hipstermin.idem.hub.credential.PasswordRules;
+import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>계정은 관리자가 만든다. 이용자가 스스로 가입하는 길과 비밀번호를 찾는 길은 없다(보낼 수단이 없다) — 잊으면 관리자가 임시
  * 비밀번호를 다시 낸다. 임시 비밀번호는 만든 응답에서 한 번만 보이고, 첫 로그인에서 바꾸게 한다.
  *
- * <p>이 계정으로 로그인하는 길(인증 수단 {@code LOCAL_PASSWORD})은 2f-2 에서 온다. 그때 비밀번호 재설정 · 비활성이 그 계정의 세션을 끝낸다.
+ * <p>이 계정으로 로그인하는 길은 인증 수단 {@code LOCAL_PASSWORD} 다({@link LocalLoginService}). 계정을 끄거나 임시 비밀번호 · 2단계를
+ * 다시 내면 그 사람의 세션을 끝낸다 — 표준 OIDC 로그인이 나간 세션이면 gate 의 토큰도 폐기된다(2e-1).
  */
 @Slf4j
 @Service
@@ -42,6 +44,7 @@ public class LocalAccountService {
     private final LocalAccountProperties props;
     private final AdminAuditor auditor;
     private final JdbcTemplate jdbcTemplate;
+    private final FeSessionService feSessionService;
 
     /** 관리 화면에 보이는 계정 — 비밀번호 해시와 TOTP 비밀은 나가지 않는다. */
     public record AccountView(String accountId, String username, String displayName, LocalAccountStatus status, boolean totpEnrolled,
@@ -107,6 +110,8 @@ public class LocalAccountService {
             if (status == LocalAccountStatus.ACTIVE) {
                 account.setFailedAttempts((short) 0);
                 account.setLockedUntil(null);
+            } else {
+                endSessions(account, "ACCOUNT_DISABLED");
             }
         }
         if (displayName != null) account.setDisplayName(blankToNull(displayName));
@@ -123,6 +128,7 @@ public class LocalAccountService {
         LocalAccountEntity account = find(accountId);
         String temp = temporaryPassword();
         applyNewPassword(account, temp, true);
+        endSessions(account, "PASSWORD_RESET");
         auditor.success(ACTION_PASSWORD_RESET, actor.username(), RESOURCE, account.getAccountId(), ip);
         return Map.of("accountId", account.getAccountId(), "temporaryPassword", temp, "warning", "임시 비밀번호는 지금만 표시됩니다.");
     }
@@ -147,6 +153,7 @@ public class LocalAccountService {
         account.setTotpEnrolled(false);
         account.setUpdatedAt(Instant.now());
         accounts.save(account);
+        endSessions(account, "MFA_RESET");
         auditor.success(ACTION_MFA_RESET, actor.username(), RESOURCE, account.getAccountId(), ip);
         return AccountView.of(account);
     }
@@ -158,13 +165,7 @@ public class LocalAccountService {
      */
     void applyNewPassword(LocalAccountEntity account, String next, boolean mustChange) {
         PasswordRules rules = props.passwordRules();
-        List<String> recent = jdbcTemplate.query(
-                "SELECT password_hash FROM idem_hub.local_account_password_history WHERE account_id = ? ORDER BY changed_at DESC LIMIT ?",
-                (rs, i) -> rs.getString(1), account.getAccountId(), rules.history());
-        List<String> violations = rules.violations(next, account.getUsername(), recent);
-        if (!recent.contains(account.getPasswordHash()) && rules.matches(next, account.getPasswordHash())) {
-            violations.add("현재 비밀번호와 같을 수 없음");
-        }
+        List<String> violations = passwordViolations(account, next);
         if (!violations.isEmpty()) {
             throw new PlatformException(PlatformErrorCode.LOCAL_ACCOUNT_PASSWORD_POLICY, null, String.join(", ", violations));
         }
@@ -175,7 +176,27 @@ public class LocalAccountService {
         account.setPasswordChangedAt(now);
         account.setMustChangePassword(mustChange);
         account.setUpdatedAt(now);
-        accounts.save(account);
+        // 바로 내보낸다 — 로그인 길은 이 뒤에 같은 행을 문장으로 고친다(마지막 로그인 · 실패 수). 커밋 때 내보내면 그것을 옛 값으로 덮는다
+        accounts.saveAndFlush(account);
+    }
+
+    /** 새 비밀번호가 어기는 규칙 — 길이 · 종류 · 이름 포함 · 최근에 쓴 것 · 지금 것. 비면 써도 된다. */
+    List<String> passwordViolations(LocalAccountEntity account, String next) {
+        PasswordRules rules = props.passwordRules();
+        List<String> recent = jdbcTemplate.query(
+                "SELECT password_hash FROM idem_hub.local_account_password_history WHERE account_id = ? ORDER BY changed_at DESC LIMIT ?",
+                (rs, i) -> rs.getString(1), account.getAccountId(), rules.history());
+        List<String> violations = rules.violations(next, account.getUsername(), recent);
+        if (!recent.contains(account.getPasswordHash()) && rules.matches(next, account.getPasswordHash())) {
+            violations.add("현재 비밀번호와 같을 수 없음");
+        }
+        return violations;
+    }
+
+    /** 이 계정으로 로그인한 사람의 세션을 끝낸다. 한 번도 로그인하지 않은 계정에는 끝낼 세션이 없다. */
+    private void endSessions(LocalAccountEntity account, String reason) {
+        if (account.getMemberId() == null) return;
+        feSessionService.invalidateByQimUserId(account.getMemberId(), reason);
     }
 
     private LocalAccountEntity find(String accountId) {
