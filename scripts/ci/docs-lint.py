@@ -19,7 +19,7 @@
      자리표시자 client id 의 인증 제공자는 꺼져 있고, sslRequired 는 none 이 아니며, 표시 문자열에 옛 제품·모듈 이름이 없어야 한다.
   I  설치 입력값 — docs/install-inputs.md §4 의 compose 칸에 적힌 환경변수 이름은 (1) 앱의 설정이나 compose 가 아는 이름이고
      (2) compose.install.yml 이 `${이름}` 으로 읽어 컨테이너에 넘겨야 한다 — compose 는 environment 에 적힌 것만 넘기므로, 빠지면
-     install.env 에 적어도 닿지 않는다(2.0 fix-5: 1.0.1 · 1.1 의 입력값 27개가 그랬다). 일부러 넘기지 않는 것은 I_NOT_PASSED 에 까닭과 함께 둔다.
+     install.env 에 적어도 닿지 않는다(2.0 fix-5 · fix-6: 1.0.1 · 1.1 의 입력값 27개가 그랬다). 일부러 넘기지 않는 것은 I_NOT_PASSED 에 까닭과 함께 둔다.
      (3) compose 의 기본값(`${이름:-값}`)은 앱의 기본값과 같아야 한다 — 설치본이 일부러 다르게 주는 것은 I_INSTALL_OVERRIDES 에 둔다.
 실행: python3 scripts/ci/docs-lint.py   (저장소 루트, 의존성 없음). 줄 끝에 `docs-lint:ignore` 가 있으면 그 줄은 N·E·L 검사에서 뺀다.
 """
@@ -264,7 +264,6 @@ I_NOT_PASSED = {
     'IDEM_HUB_SLO_RETRY_ENABLED': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
     'IDEM_HUB_SLO_RETRY_INTERVAL_MS': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
     'IDEM_HUB_SLO_RETRY_MAX': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
-    'IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS': 'Keycloak 중계 로그인 — Keycloak 제거(2h)에서 없어진다',
 }
 # 설치본이 앱의 기본값과 다르게 주는 것 — 설치본이 켜는 기능(2g)과 Vault 없이 뜨게 하는 로컬 KMS
 I_INSTALL_OVERRIDES = {'IDEM_GATE_ISSUER_ENABLED', 'IDEM_HUB_LOCAL_LOGIN_ENABLED', 'IDEM_HUB_KMS_PROVIDER'}
