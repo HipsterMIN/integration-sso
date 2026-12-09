@@ -16,7 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 개명 4b 가드 (S9) — 코드·설정·설치본은 새 런타임 식별자만 쓴다. 구 이름은 {@code LegacyNames}(호환 계층) 와 적용된 마이그레이션에만 남는다.
+ * 개명 4b 가드 (S9) — 코드·설정·설치본은 새 런타임 식별자만 쓴다. 구 이름은 적용된 마이그레이션에만 남는다
+ * (1.x 의 호환 계층 {@code LegacyNames} 는 2.0 PR-2.0-3a 에서 없어졌다 — 구 이름의 설정은 이제 읽히지 않는다).
  * 대응표: {@code docs/naming.md} §3.
  */
 @DisplayName("개명 가드 — 구 런타임 식별자 금지 (설정 키·환경변수·Redis 접두·앱 이름)")
@@ -59,10 +60,9 @@ class NamingGuardTest {
     private static final List<String> DOCKERFILE_GLOBS = List.of("idem-gate", "idem-hub", "idem-registry", "idem-authz", "idem-relay",
             "idem-tenant-sample", "idem-console-admin", "editions/idem-kr-portal");
 
-    private static final Set<String> ALLOW_FILES = Set.of(
-            "idem-common/src/main/java/io/github/hipstermin/idem/common/naming/LegacyNames.java",
-            "idem-common/src/main/java/io/github/hipstermin/idem/common/naming/LegacyNamesEnvironmentPostProcessor.java");
-    /** 적용된 마이그레이션은 역사 — 단 스키마 접두는 5단계에서 새 이름으로 고쳤다(체크섬은 LegacySchemaRename 이 repair) */
+    /** 구 이름을 적어도 되는 파일 — 없다. 1.x 에는 호환 계층({@code LegacyNames})이 여기 있었다(2.0 PR-2.0-3a 에서 지웠다). */
+    private static final Set<String> ALLOW_FILES = Set.of();
+    /** 적용된 마이그레이션은 역사 — 단 스키마 접두는 5단계에서 새 이름으로 고쳤다 */
     private static final Set<String> ALLOW_PATH_PARTS = Set.of("/db/migration/", "/node_modules/", "/build/", "/.git/");
 
     @Test

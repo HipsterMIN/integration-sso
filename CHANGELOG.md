@@ -6,6 +6,15 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-3a — 호환 제거: 1.0 개명의 호환 계층과 Keycloak 의 남은 것 (2026-12-09)
+
+- **구 이름의 설정은 읽히지 않는다.** 1.0 의 개명 때 넣은 호환 계층을 지웠다 — `LegacyNames`(구 환경변수 · 설정 키 `IDO_*` · `ido.*` 등을 새 이름으로 비춰 읽던 환경 후처리기)와 그 WARN 로그.
+- **구 스키마를 옮기지 않는다.** `LegacySchemaRename`(첫 기동에 `ido` · `qsign` · `qim` · `authz` 스키마를 새 이름으로 옮기고 Flyway 체크섬을 한 번 고치던 전략), `scripts/upgrade/rename-db-1.0.sh`, `init-db.sql` 의 구 스키마 가드, 입력값 `IDEM_NAMING_LEGACY_REPAIR` 를 지웠다. Flyway 는 기본 전략으로 돈다. 2.0 은 새 설치만 지원한다.
+- **Keycloak 의 남은 것**: hub 의 `idem_hub.slo_idp_logout_retry` 표를 지운다(마이그레이션 V38). registry 의 소셜 계정 내부 API(`POST /api/v1/internal/users/find-by-social-sub` · `…/register-social`)와 그 조회 · DTO 를 지웠다 — 부르던 곳이 없다. gate 의 쓰지 않는 resilience4j 의존성을 뺐다.
+- **설치 입력값**: compose 가 일부러 넘기지 않는 입력값이 없어졌다(`IDEM_NAMING_LEGACY_REPAIR` 가 마지막이었다).
+- **검증**: idem-common 533 · registry 237 통과(지운 테스트만큼 줄었다). gate 는 resilience4j 없이 컴파일되고 hub 의 가드 테스트(`NamingGuardTest` — 구 이름을 적어도 되는 파일이 0개다)가 통과한다. 샌드박스의 실제 스택에서 이 PR 의 jar 로 앱을 다시 띄웠다 — ERROR 0, hub 가 V38 을 적용해 표가 없어졌고, 설치본 스모크 116/116. 전체 테스트는 push 훅과 CI 가 돌린다.
+- **남은 것**: 개명(오류 코드 · API 경로)은 대응표를 먼저 낸다. 동결 문서(설치 매뉴얼의 업그레이드 절 등)는 2.0 동결의 재작성 때 고친다.
+
 ### 2.0 · PR-2.0-2i — OpenID 적합성 시험 리허설과 수리 (2026-12-09)
 
 - **공식 conformance suite 는 돌리지 못했다.** 이 환경의 네트워크 정책이 suite 의 이미지 저장소를 막고, 호스팅된 suite 는 공개 주소의 OP 가 있어야 한다. 공식 시험은 2.0 동결에 남는다.

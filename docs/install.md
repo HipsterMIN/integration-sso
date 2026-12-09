@@ -63,7 +63,7 @@ echo "IDEM_HUB_CAST_PUBLIC_KEY=$(openssl pkey -in cast.pem -pubout -outform DER 
 
 `install.env` 는 `.gitignore` 에 있다. 값을 채팅·티켓·문서에 붙여넣지 않는다.
 
-**이름 규칙 (S9, 2026-09-25)**: 환경변수는 `IDEM_<모듈>_<이름>` — `IDEM_HUB_*`(hub)·`IDEM_GATE_*`(gate)·`IDEM_REGISTRY_*`(registry)·`IDEM_AUTHZ_*`(authz)·`IDEM_RELAY_*`(relay), 설치본 공통은 `IDEM_*`(`IDEM_PUBLIC_URL_*`·`IDEM_PORT_*`·`IDEM_EDITION`·`IDEM_PLUGINS_*`), 데이터·벤더는 제 이름(`DB_*`·`REDIS_*`·`NICE_*`). **S9 이전 설치본의 `install.env`(`IDO_*`·`QIM_*`·`QSIGN_*`·`AUTHZ_*`·`IDEM_ADMIN_*`)는 한 릴리스 동안 그대로 동작한다** — 앱이 구 이름을 새 이름으로 비춰 읽고 기동 로그에 `[Idem 개명] 구 이름 N개…` WARN 을 남긴다. 대응표는 `docs/naming.md` §3.1. 업그레이드 때 Redis 를 비운다(키 접두 `ido:*` → `idem:*`, 사용자·관리자 세션은 재로그인).
+**이름 규칙 (S9, 2026-09-25)**: 환경변수는 `IDEM_<모듈>_<이름>` — `IDEM_HUB_*`(hub)·`IDEM_GATE_*`(gate)·`IDEM_REGISTRY_*`(registry)·`IDEM_AUTHZ_*`(authz)·`IDEM_RELAY_*`(relay), 설치본 공통은 `IDEM_*`(`IDEM_PUBLIC_URL_*`·`IDEM_PORT_*`·`IDEM_EDITION`·`IDEM_PLUGINS_*`), 데이터·벤더는 제 이름(`DB_*`·`REDIS_*`·`NICE_*`). 1.x 의 구 이름(`IDO_*`·`QIM_*`·`QSIGN_*`·`AUTHZ_*`·`IDEM_ADMIN_*`)은 2.0 에서 읽히지 않는다 — 구 이름을 새 이름으로 비춰 읽던 호환 계층을 지웠다(PR-2.0-3a). 대응표는 `docs/naming.md` §3.1.
 
 ## 3. 기동
 
@@ -169,7 +169,6 @@ issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 g
 - [ ] (S7) 부트스트랩 관리자의 첫 로그인(비밀번호 변경·2단계 등록)을 마쳤고, `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` 는 더 쓰이지 않는다(관리자가 있으면 무시된다). 운영 관리자는 인증 앱을 쓴다 — `admin-login.sh` 의 비밀 파일은 설치 확인용
 - [ ] (S7) 관리자 계정을 역할별로 나눈다(`SYSTEM_ADMIN` 최소 2명 — 한 명이 2단계를 잃으면 다른 한 명이 `reset-mfa`, `POLICY_ADMIN`, `AUDITOR`). `IDEM_HUB_ADMIN_COOKIE_SECURE=true`, `IDEM_HUB_ADMIN_MFA_REQUIRED=true` 가 기본이며 `prod`/`stage` 에서 false 면 기동 거부
 - [ ] (S9) `install.env` 의 변수명을 새 이름(`IDEM_HUB_*` …)으로 옮겼다 — 구 이름 호환은 한 릴리스뿐이다. 기동 로그에 `[Idem 개명]` WARN 이 없으면 끝난 것
-- [ ] (S9 5단계) **S9 이전 설치본을 올리는 경우**: 앱을 내리고 `scripts/upgrade/rename-db-1.0.sh`(DB `onepass`→`idem`, 역할, 스키마 `ido/qsign/qim/authz`→`idem_hub/idem_gate/idem_registry/idem_authz`)를 postgres 에 실행한다 — `docker compose … exec -e PGUSER=onepass -e PGPASSWORD=$IDEM_DB_PASSWORD -e IDEM_DB_PASSWORD=$IDEM_DB_PASSWORD postgres bash -s < scripts/upgrade/rename-db-1.0.sh`. 1.0.1 부터 실행 사용자가 `onepass` 여도 된다(임시 슈퍼유저를 만들어 역할을 옮기고 지운다) 하고, `IDEM_DB_PASSWORD` 를 주면 역할 rename 으로 지워질 수 있는 MD5 비밀번호를 다시 설정한다. 스키마는 앱이 첫 기동에서 자동으로도 옮기지만(`[Idem 개명] 스키마 …` WARN 뒤 체크섬 불일치만 1회 repair), DB 이름은 앱 밖에서만 바꿀 수 있다. 구 스키마와 새 스키마가 **둘 다** 있고 새 쪽에 Flyway 이력이 없으면(새 스키마가 먼저 만들어진 상태) 스크립트와 앱이 멈춘다 — 빈 새 스키마를 DROP 한 뒤 다시. 업그레이드가 끝나면 `IDEM_NAMING_LEGACY_REPAIR=false` 로 두어 이후의 체크섬 불일치는 기동 거부가 되게 한다. 1.x 의 Keycloak realm 이관 절차는 없어졌다 — 2.0 은 새 설치만 지원한다(이 항목은 호환 제거 단계에서 함께 없어진다). 관리자 계정은 DB 와 함께 옮겨지므로 기존 비밀번호·인증 앱 그대로다
 - [ ] `install.env` 백업을 비밀 저장소에. 키 교체 절차는 `docs/sso-im-operations-manual.md`
 - [ ] KR 에디션이 필요하면 `IDEM_EDITION=kr` 로 재빌드. 벤더 플러그인은 `~/.idem/vendor-libs` 공급 후 이미지 재빌드 (`plugins/*/README.md`)
 - [ ] 백업: `scripts/ops/backup.sh`(컨테이너 안 `pg_dump -Fc`, DB `idem` 전체)를 cron 으로(`KEEP=14`), 복구는 `scripts/ops/restore.sh`(설치 매뉴얼 §6). `install.env` 는 덤프에 없다 — 비밀 저장소에 따로

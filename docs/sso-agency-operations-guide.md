@@ -264,7 +264,7 @@ verify·OIDC 콜백은 무상태이므로 일반 롤링 배포로 충분하다. 
 
 ### 6.2 Idem 설치본 (운영기관)
 
-1.0 → 1.1.x 는 이미지 태그만 올리면 Flyway 가 적용된다. 0.x → 1.0 은 `scripts/upgrade/rename-db-1.0.sh` + 첫 기동 자동 이름 변경(`docs/manuals/installation-manual.md` §5). issuer 가 바뀌는 업그레이드는 기관 RP 설정도 함께 바꿔야 하므로 운영기관이 사전 공지한다 — 2.0 은 issuer 가 `{gate}/realms/idem` 에서 `{gate}`(경로 없이)로, client_id 가 `idem-svc-{code}` 에서 서비스 코드로 바뀌고 client secret 을 새로 받는다.
+2.0 은 새 설치만 지원한다 — 1.x 설치본을 올리는 경로를 만들지 않았다. 2.0 안에서의 패치 올림은 이미지 태그만 올리면 Flyway 가 적용된다. 1.x 에서 옮겨 오는 기관은 RP 설정을 새로 받는다 — issuer 가 `{gate}/realms/idem` 에서 `{gate}`(경로 없이)로, client_id 가 `idem-svc-{code}` 에서 서비스 코드로 바뀌고 client secret 을 새로 받는다.
 
 **1.1.x → 1.2 는 보수 창이 있다**(Idem 안쪽의 인증 서버 Keycloak 을 24 에서 26 으로 올린다). 운영기관이 3영업일 전과 당일에 공지한다. 중단은 1분 안팎이고 창은 30분으로 잡는다(컨테이너 리허설 측정 — gate 30초·hub 57초, `docs/analysis/keycloak-26-assessment.md` §10.3). **기관 설정은 바뀌지 않는다** — issuer·client_id·client_secret·JWKS 주소가 같고, Discovery 문서와 JWKS 의 kid·공개키도 그대로다. 기관 앱이 겪는 것과 할 일(마지막 줄만 옵션 A, 나머지는 옵션 C — 표준 OIDC 기관):
 
