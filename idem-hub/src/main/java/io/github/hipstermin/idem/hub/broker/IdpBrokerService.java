@@ -11,7 +11,6 @@ import io.github.hipstermin.idem.common.domain.IdOAuthInput;
  *   - normalizeResponse() 내부에서 NonOidcAuthService.processAuth() 직접 호출
  *     → idem_hub.auth_result 생성 + idem.gate.auth.events Kafka 발행 (Strategy B)
  *   - Q-Sign으로 전달하지 않음 (이전 "Q-Sign 전달" 설명 폐기)
- *   - Circuit Breaker 보호: keycloak-client (설계서 §11.6.5)
  *
  * 구현체: {@link io.github.hipstermin.idem.hub.broker.nonoidc.NonOidcBrokerAdapter}
  * 진입점: {@link io.github.hipstermin.idem.hub.broker.nonoidc.NonOidcBrokerController}

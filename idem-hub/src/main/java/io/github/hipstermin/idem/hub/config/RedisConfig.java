@@ -22,7 +22,6 @@ import tools.jackson.databind.ObjectMapper;
  *  - Q-IM 사용자 상태 캐시 TTL ≤ 5분
  *  - 기관 메타·정책 캐시 TTL ≤ 60분
  *  - Handoff Ticket 저장 TTL 60초 (1회성)
- *  - keycloakJwks : Keycloak JWKS RSA 공개키 TTL 60분 (§7.4)
  */
 @EnableCaching
 @Configuration
@@ -72,9 +71,6 @@ public class RedisConfig {
         RedisCacheConfiguration agencyMetaCfg = defaultCfg
                 .entryTtl(Duration.ofMinutes(60));
 
-        RedisCacheConfiguration keycloakJwksCfg = defaultCfg
-                .entryTtl(Duration.ofMinutes(60));
-
         // provider_config 캐시 TTL 60분 (ProviderConfigRepository @Cacheable)
         // 1.1.4 G2-10: 값 타입을 지정해 복원한다 — 위 범용 직렬화기는 타입 정보(@class) 없이 쓰므로 적중 시 LinkedHashMap 이 돌아와
         // ProviderConfig 로 캐스트할 수 없었다(브로커 인증 시작 500). 이 캐시의 값은 ProviderConfig 뿐이다(빈 결과는 unless 로 제외)
@@ -88,7 +84,6 @@ public class RedisConfig {
                 .cacheDefaults(defaultCfg)
                 .withCacheConfiguration("qimUserStatus",  defaultCfg)
                 .withCacheConfiguration("agencyMeta",     agencyMetaCfg)
-                .withCacheConfiguration("keycloakJwks",   keycloakJwksCfg)
                 .withCacheConfiguration("provider-config", providerConfigCfg)
                 .build();
     }

@@ -244,21 +244,13 @@ idem.hub:
     # 생성 예: openssl rand -hex 32
     internal-sig-secret: ${IDEM_HUB_INTERNAL_SIG_SECRET:}
 
-  # ── 브로커 모드 설정 (표준 OIDC 처리 백엔드 선택 — 문서 §6) ────────────
-  #
-  # ⚠️  이 설정은 "표준 OIDC(카카오·네이버 등)"의 처리 백엔드만 결정한다.
-  #     비표준 OIDC(플러그인 직접 브로커 인증수단, PASS 등)는 이 값과 무관하게 ido가 직접 처리한다.
-  #
-  # qsign    : [표준 OIDC] q-sign에 URL 발급 위임 (기본값)
-  # keycloak : [표준 OIDC] ido가 직접 Keycloak Authorization URL 생성
-  #
-  # [비표준 OIDC] — IDEM_HUB_BROKER_MODE 값과 무관하게 항상 ido 직접 처리:
+  # ── 브로커 — 직접 브로커(플러그인 DirectBrokerAdapter · 비표준)만 처리한다 ─────────────
+  # 표준 OIDC 사업자(카카오 · 네이버 등)를 Keycloak 으로 중계하던 길(idem.hub.broker.mode=qsign|keycloak)은 2.0 에서 없어졌다(PR-2.0-2h-2).
   #   플러그인 DirectBrokerAdapter 가 맡는 인증수단(KR 에디션 idem-plugin-anyid: MOBILE_ID / EASY_SIGN / JOINT_CERT / FINANCIAL_CERT / PRIVATE_ID)
   #   PASS 등 기타 비표준 → NonOidcBrokerAdapter
   broker:
     # D2 fail-secure: CI 없는 인증 결과를 identifierHash 로 세션 발급하던 PoC 폴백 — 기본 금지(422), 로컬·테스트에서만 true
     allow-ciless-identity: ${IDEM_HUB_BROKER_ALLOW_CILESS_IDENTITY:false}
-    mode: ${IDEM_HUB_BROKER_MODE:qsign}
     # D3: 비OIDC 직접 브로커 사업자 목록 — 코어는 비어 있다. KR 에디션 후처리기가 PASS·FINANCIAL_CERT·GPKI·JOINT_CERT 를 넣는다.
     #   providers.{CODE}: { initiate-url: "https://…?callback={callbackUrl}&cid={correlationId}", auth-level: L2, tx-prefix: CODE }
     nonoidc:
@@ -267,43 +259,6 @@ idem.hub:
   # ── Any-ID 설치형 연동 설정: S5b 부터 코어에 없다 ─────────────────────────────
   # idem.hub.anyid.* 기본값·환경변수(ANYID_*) 매핑은 plugins/idem-plugin-anyid 의 idem-plugin-anyid-defaults.yml 이 올린다.
   # 운영기관 식별자·자격증명은 환경변수·K8s Secret 으로만 주입한다.
-
-  # ── Keycloak OIDC 브로커 설정 (문서 §7, §10) ──────────────────────────
-  # idem.hub.broker.mode=keycloak 전환 시 아래 설정 활성화
-  keycloak:
-    # Keycloak 서버 URL (로컬: http://localhost:8088, Docker: http://keycloak:8088)
-    base-url: ${KEYCLOAK_BASE_URL:http://localhost:8088}
-    # Realm 이름 (§10-1)
-    realm: ${KEYCLOAK_REALM:idem}
-    # idem-hub 클라이언트 ID (§10-2 confidential client)
-    client-id: ${KEYCLOAK_CLIENT_ID:idem-hub}
-    # idem-hub 클라이언트 시크릿 (§10-2 — Keycloak Admin Console에서 생성)
-    # [Sprint γ-1 / F2.1] default("change-me") 제거 → 미설정 시
-    # KeycloakProperties.validateClientSecret() 가 부팅을 차단.
-    # 테스트/로컬은 idem.hub.keycloak.allow-empty-client-secret=true 로 우회.
-    client-secret: ${KEYCLOAK_CLIENT_SECRET:}
-    # Keycloak 콜백 redirect_uri (§10-2 Valid Redirect URIs에 등록 필수)
-    redirect-uri: ${KEYCLOAK_REDIRECT_URI:http://localhost:8083/api/v1/broker/callback}
-    # state/nonce Redis TTL (초) — CSRF 방어
-    state-ttl-seconds: 300
-    # JWKS 캐시 TTL (초) — 키 로테이션 주기보다 짧게 설정
-    jwks-cache-ttl-seconds: 3600
-    # HTTP 타임아웃
-    connect-timeout-ms: 3000
-    read-timeout-ms: 5000
-    # kc_idp_hint 매핑 (§10-3 — Keycloak Identity Provider alias)
-    idp-hint-mapping:
-      kakao: social-kakao
-      naver: social-naver
-    # ACR → AuthLevel 매핑 (§10-4 — Keycloak ACR Mapper 설정 필요)
-    acr-to-auth-level:
-      "1": L1
-      "2": L2
-      "3": L3
-
-    # NOTE(P1): Kafka 인증 이벤트 토픽은 idem.hub.kafka.topic-auth-events 로 통일.
-    # KeycloakOidcService / NonOidcAuthService 모두 ${idem.hub.kafka.topic-auth-events} 참조.
-    # 이전에 있던 idem.hub.keycloak.auth-events-topic 키는 제거 — idem.hub.kafka.topic-auth-events 사용.
 
   # ── S7 관리자 인증 (docs/admin-auth.md, ADR-015) ────────────────────────────
   # ── 이용자용 아이디 · 비밀번호 계정 (2.0 2f — docs/oidc-issuer-design.md §6.6). 기본값은 관리자 계정과 같다 ──
@@ -644,15 +599,6 @@ idem.hub:
       initial-lookback-hours: 24
       max-failures: 5
 
-  # ── 1.1: SLO IdP(Keycloak) 세션 종료 재시도 큐 — gate 응답이 실패면 idem_hub.slo_idp_logout_retry 에 적재해 지수 백오프로 재시도 ──
-  slo:
-    retry:
-      enabled: ${IDEM_HUB_SLO_RETRY_ENABLED:true}
-      interval-ms: ${IDEM_HUB_SLO_RETRY_INTERVAL_MS:5000}
-      batch-size: 50
-      max-retry: ${IDEM_HUB_SLO_RETRY_MAX:5}          # 10s·20s·40s·80s·160s 뒤 FAILED + 감사(SLO_IDP_LOGOUT_FAILED)
-      backoff-base-seconds: 10
-
   # ── F-14: Webhook Outbox Relay On/Off ────────────────────────────────────
   # false → 기관 webhook 발송 없음 (PENDING은 DB 유지 → 재활성 시 처리)
 
@@ -705,15 +651,6 @@ resilience4j:
         wait-duration-in-open-state: 15s
         permitted-number-of-calls-in-half-open-state: 3
         minimum-number-of-calls: 5
-      # P2 수정: qsign-client → keycloak-client (Keycloak HTTP 호출 보호)
-      keycloak-client:
-        sliding-window-size: 10
-        failure-rate-threshold: 50
-        slow-call-rate-threshold: 80
-        slow-call-duration-threshold: 3s
-        wait-duration-in-open-state: 30s
-        permitted-number-of-calls-in-half-open-state: 5
-        minimum-number-of-calls: 5
       # ── S9-T2 신규: NICE API 클라이언트 CB ────────────────────────────────
       # NICE 서버 장애 시 빠른 Open 전환으로 불필요한 블로킹 방지
       # Half-Open: 3건 탐침 → 실패율 50% 이하이면 Closed 복귀
@@ -739,13 +676,6 @@ resilience4j:
         retry-exceptions:
           - java.io.IOException
           - java.util.concurrent.TimeoutException
-      # P2 수정: qsign-client → keycloak-client
-      keycloak-client:
-        max-attempts: 3
-        wait-duration: 500ms
-        retry-exceptions:
-          - java.io.IOException
-          - java.util.concurrent.TimeoutException
       # ── S9-T2 신규: NICE API Retry ────────────────────────────────────────
       # 최대 2회 재시도 (총 3회 시도): NICE 서버 간헐적 5xx 대응
       # Exponential Backoff: 500ms → 1000ms (jitter 포함)
@@ -762,9 +692,6 @@ resilience4j:
   timelimiter:
     instances:
       qim-client:
-        timeout-duration: 5s
-      # P2 수정: qsign-client → keycloak-client
-      keycloak-client:
         timeout-duration: 5s
       # ── S9-T2 신규: NICE/통합인증 TimeLimiter ─────────────────────────────
       # WebClient는 자체 타임아웃이 있으나 Resilience4j TimeLimiter도 추가하여

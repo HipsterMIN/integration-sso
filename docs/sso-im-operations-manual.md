@@ -679,16 +679,14 @@ ConfigMap 또는 환경변수로 주입한다(기관 callback whitelist 보조).
 
 ## 15. 인증 흐름 운영 메모
 
-### 15.1 Broker 모드
+### 15.1 브로커 진입
 
-`IDEM_HUB_BROKER_MODE` (기본 `qsign`):
-- `qsign` — Q-Sign 에 OIDC URL 발급 위임
-- `keycloak` — IdO가 직접 Keycloak Authorization URL 생성
-
-**비표준 OIDC(Any-ID, PASS 등)** 는 `BROKER_MODE` 와 무관하게 항상 IdO 직접 처리.
+브로커 진입(`GET /api/v1/broker/{이름}/authorize`)은 **직접 브로커** 인증 수단만 처리한다(2.0).
 - `MOBILE_ID` / `EASY_SIGN` / `JOINT_CERT` / `FINANCIAL_CERT` / `PRIVATE_ID`
-  → `AnyIdBrokerAdapter` (anyid.dev:1443 연동)
-- 기타 → `NonOidcBrokerAdapter`
+  → 플러그인의 `DirectBrokerAdapter`(KR 에디션 `idem-plugin-anyid`)
+- 기타 비표준(PASS 등) → `NonOidcBrokerAdapter`
+
+1.2 의 `IDEM_HUB_BROKER_MODE`(`qsign` / `keycloak` — 표준 OIDC 사업자를 Keycloak 으로 중계)는 없어졌다. 외부 OIDC 사업자(카카오 · 네이버 등)를 청하면 `502 E-IDP-401` 로 거절한다 — 그런 사업자를 hub 의 인증 수단으로 직접 붙이는 일은 2.1 후보다.
 
 ### 15.2 FE Session (BFF)
 

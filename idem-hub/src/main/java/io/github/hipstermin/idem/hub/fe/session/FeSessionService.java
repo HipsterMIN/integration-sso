@@ -23,16 +23,11 @@ public interface FeSessionService {
     FeSession create(String qimUserId, String authResultId,
                      String authLevel, String returnUrl);
 
-    /** S6 PR-2: Keycloak 로그인에서 만든 세션 — {@code idpSub}/{@code idpSid} 를 같이 저장해 SLO·Back-Channel Logout 이 찾는다. */
-    FeSession create(String qimUserId, String authResultId, String authLevel, String returnUrl,
-                     String idpSub, String idpSid);
-
     /**
      * 2.0 (PR-2.0-2d-2): 인증 수단을 함께 남기는 세션 — 로그인 프런트가 쓴다. {@code providerCode} 는 토큰의 {@code amr} 이 되고,
      * 이 세션을 다른 서비스가 이어 쓸 때(SSO)도 "어떤 수단으로 인증했는가" 를 정책이 볼 수 있다.
      */
-    FeSession create(String qimUserId, String authResultId, String authLevel, String returnUrl,
-                     String idpSub, String idpSid, String providerCode);
+    FeSession create(String qimUserId, String authResultId, String authLevel, String returnUrl, String providerCode);
 
     /**
      * 2.0: 같은 사람이 이 세션에서 다시 인증했다 — 인증 시각·수준·수단을 새 것으로 바꾼다. {@code sid} 와 만료는 그대로다
@@ -44,13 +39,6 @@ public interface FeSessionService {
 
     /** 2.0: {@code sid} 로 세션을 찾는다 — 살아 있는 세션만 */
     Optional<FeSession> findBySid(String sid);
-
-    /**
-     * S6 PR-2: IdP(Keycloak) 세션이 끝났다는 통지 — {@code idpSid} 가 있으면 그 세션만, 없으면 {@code idpSub} 의 세션 전부 만료.
-     *
-     * @return 만료된 FE 세션 수
-     */
-    int invalidateByIdpSession(String idpSub, String idpSid, String reason);
 
     /**
      * feSessionId 로 세션 조회

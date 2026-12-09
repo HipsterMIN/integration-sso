@@ -18,8 +18,6 @@ import org.springframework.stereotype.Component;
  *   <li>{@code auth.locked.total}          — 잠금 상태 인증 시도 건수 (provider 태그)</li>
  *   <li>{@code auth.duration.seconds}      — 인증 처리 시간 (provider, auth_level 태그)</li>
  *   <li>{@code slo.initiate.total}         — SLO 시작 건수</li>
- *   <li>{@code slo.keycloak.success.total} — Keycloak 세션 종료 성공 건수</li>
- *   <li>{@code slo.keycloak.failure.total} — Keycloak 세션 종료 실패 건수</li>
  *   <li>{@code slo.webhook.enqueued.total} — SLO Webhook Outbox 큐 삽입 건수</li>
  * </ul>
  *
@@ -43,8 +41,6 @@ public class AuthMetrics {
     public static final String METRIC_AUTH_DURATION = "auth.duration.seconds";
 
     public static final String METRIC_SLO_INITIATE         = "slo.initiate.total";
-    public static final String METRIC_SLO_KEYCLOAK_SUCCESS = "slo.keycloak.success.total";
-    public static final String METRIC_SLO_KEYCLOAK_FAILURE = "slo.keycloak.failure.total";
     public static final String METRIC_SLO_WEBHOOK_ENQUEUED = "slo.webhook.enqueued.total";
 
     // ── 실패 원인 상수 (reason 태그 값) ─────────────────────────────────────
@@ -71,12 +67,6 @@ public class AuthMetrics {
         // SLO 카운터 — 태그 없이 단일 시계열, 애플리케이션 기동 시 사전 등록
         Counter.builder(METRIC_SLO_INITIATE)
                 .description("SLO 시작 건수")
-                .register(registry);
-        Counter.builder(METRIC_SLO_KEYCLOAK_SUCCESS)
-                .description("Keycloak 세션 종료 성공 건수")
-                .register(registry);
-        Counter.builder(METRIC_SLO_KEYCLOAK_FAILURE)
-                .description("Keycloak 세션 종료 실패 건수")
                 .register(registry);
         Counter.builder(METRIC_SLO_WEBHOOK_ENQUEUED)
                 .description("SLO Webhook Outbox 큐 삽입 건수")
@@ -163,16 +153,6 @@ public class AuthMetrics {
     /** SLO 시작 카운터 증가 */
     public void incrementSloInitiate() {
         registry.counter(METRIC_SLO_INITIATE).increment();
-    }
-
-    /** Keycloak 세션 종료 성공 카운터 증가 */
-    public void incrementSloKeycloakSuccess() {
-        registry.counter(METRIC_SLO_KEYCLOAK_SUCCESS).increment();
-    }
-
-    /** Keycloak 세션 종료 실패 카운터 증가 */
-    public void incrementSloKeycloakFailure() {
-        registry.counter(METRIC_SLO_KEYCLOAK_FAILURE).increment();
     }
 
     /** SLO Webhook Outbox 큐 삽입 카운터 증가 */

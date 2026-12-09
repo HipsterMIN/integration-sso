@@ -60,7 +60,6 @@ compose 는 아래 이름을 `install.env` 에서 읽어 컨테이너에 넘긴�
 | 포트 | `IDEM_PORT_*` | Service 고정 | 8081~ | compose 만 |
 | 시간대 | `IDEM_TZ` | `global.timezone` | Asia/Seoul | 일 단위 제한·점검 시간·파기 스케줄 기준 |
 | 플랫폼 코드 | `IDEM_PLATFORM_CODE` | `global.platformCode` | IDEM | 기관 간 SSO(CAST) sourceAgency |
-| 브로커 모드 | `IDEM_HUB_BROKER_MODE` | `hub.brokerMode` | qsign | qsign(본인확인 SPI) / keycloak(표준 OIDC 로그인) |
 | Mock 제공자 | `IDEM_PLUGINS_MOCK_AUTH_ENABLED` | `hub.config.IDEM_PLUGINS_MOCK_AUTH_ENABLED` | false | 설치 검증에만 true, 운영 전 false |
 | authz 사용 | 고정 true | `hub.config.IDEM_HUB_AUTHZ_ENABLED` | true | false 면 authz 를 배포하지 않아도 되지만 할당·역할 정책이 없다 |
 | Kafka | 없음 | `infra.kafka.enabled` + `bootstrapServers` | false | 켜면 relay 도 배포(`relay.enabled`) |
@@ -79,7 +78,6 @@ compose 는 아래 이름을 `install.env` 에서 읽어 컨테이너에 넘긴�
 | 이용자 계정 로그인 (2.0) | `IDEM_HUB_LOCAL_LOGIN_ENABLED` / `IDEM_HUB_LOCAL_MFA_REQUIRED` / `IDEM_HUB_LOCAL_MFA_ISSUER` | `hub.config` (env 그대로) | true / false / Idem | 이용자용 아이디 · 비밀번호 로그인(인증 수단 `LOCAL_PASSWORD`). 계정은 관리 콘솔의 "이용자 계정"에서 만든다(전역 SYSTEM_ADMIN). false 면 계정 관리만 되고 로그인 화면에는 나오지 않는다. `_MFA_REQUIRED=true` 면 모든 계정이 2단계(TOTP)를 등록한다 — false 면 서비스가 L2 이상을 청할 때와 이미 등록한 계정만. `_MFA_ISSUER` 는 인증 앱에 보이는 이름 |
 | gate 발급 엔드포인트 한도 | `IDEM_GATE_ISSUER_RL_ENABLED` / `_PER_SECOND` / `_PER_MINUTE` / `_AUDITED_AUTH_FAILURES` | `gate.config` (env 그대로) | true / 100 / 3000 / 30 | 2.0(발급 엔진을 켰을 때): 인가 · 토큰 · introspect · revoke · userinfo · 로그아웃의 주소당 한도. 같은 주소로 나오는 기관이 여럿이거나 introspect 를 자주 부르는 기관이 있으면 올린다. Redis 장애 시 503. `_AUDITED_AUTH_FAILURES` 는 한 주소의 client 인증 실패를 분당 몇 건까지 감사에 적는가 — 넘긴 실패에는 답만 한다(요청을 막지는 않는다) |
 | 할당 변경 전파 | `IDEM_HUB_AUTHZ_EVENTS_POLL_ENABLED` / `_INTERVAL_MS` | `hub.config` | true / 5000 | 1.1: authz 아웃박스 피드를 폴링해 기관 웹훅 `ASSIGNMENT_CHANGED` 적재. Kafka 유무 무관 |
-| SLO IdP 재시도 | `IDEM_HUB_SLO_RETRY_ENABLED` / `_INTERVAL_MS` / `_MAX` — **compose 는 넘기지 않는다**(Keycloak 세션 종료의 재시도다. 2h 에서 없어진다) | `hub.config` | true / 5000 / 5 | 1.1: Keycloak 세션 종료 실패 재시도 큐 |
 | SCIM 아웃바운드 | `IDEM_HUB_SCIM_RELAY_ENABLED` / `_RELAY_INTERVAL_MS` / `_MAX_RETRY` / `_ALLOW_PRIVATE_HOSTS` | `hub.config` | true / 2000 / 5 / false | 1.1: 프로파일 `protocol.scim` 을 켠 서비스로 사용자·그룹 반영. 기관별 토큰은 **비밀** `SECRETS_AGENCY_{CODE}_SCIM_TOKEN`(hub 환경변수·K8s Secret; 프로파일의 `credentialRef=secrets/agency/{code}/scim-token` 이 가리킨다). 사설망 기관은 `_ALLOW_PRIVATE_HOSTS=true` |
 | AI 운영 보조 (1.1, 선택) | `IDEM_HUB_AI_ENABLED` / `_BASE_URL` / `_MODEL` / `_ALLOW_PUBLIC_ENDPOINT` · 비밀 `IDEM_HUB_AI_API_KEY` | `ai.enabled` / `baseUrl` / `model` / `allowPublicEndpoint` / `apiKeySecret`, `ai.ollama.*` | false / http://idem-ai:11434/v1 / qwen2.5:7b / false | 관리 콘솔의 프로파일 초안·감사 요약·장애 요약. 기본 설치에 없다 — compose `--profile ai`(Ollama 컨테이너 `idem-ai`) 또는 기관의 온프레미스 LLM(OpenAI 호환 `/v1`). 사설망 밖 호스트는 `_ALLOW_PUBLIC_ENDPOINT=true` 를 명시해야 켜진다. 인증 경로에는 없다 |
 | 감사 이상 탐지 (1.1, 관찰 모드) | `IDEM_HUB_AUDIT_ANOMALY_ENABLED` / `_INTERVAL_MS` / `_OFF_HOURS_START` / `_OFF_HOURS_END` / `_LOGIN_FAILURE_BURST` / `_AGENCY_FAILURE_BURST` | `hub.config` | true / 30000 / 22 / 7 / 5 / 20 | 감사 행이 실린 뒤 비동기로 규칙 5개를 평가해 플래그만 남긴다(경보·차단 없음). 시간대는 `IDEM_ZONE`. 규칙·승격 기준은 `docs/audit-anomaly.md` |

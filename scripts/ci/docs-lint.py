@@ -257,9 +257,6 @@ I_NOT_PASSED = {
     'DB_SSLMODE': 'compose 안의 PostgreSQL 은 TLS 가 없다 — disable 로 고정',
     'IDEM_HUB_AUDIT_WAL_DIR': 'compose 는 볼륨 경로로 고정',
     'IDEM_NAMING_LEGACY_REPAIR': '0.x 에서 올라온 설치본만 쓴다 — 호환 제거 단계에서 없어진다',
-    'IDEM_HUB_SLO_RETRY_ENABLED': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
-    'IDEM_HUB_SLO_RETRY_INTERVAL_MS': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
-    'IDEM_HUB_SLO_RETRY_MAX': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
 }
 # 설치본이 앱의 기본값과 다르게 주는 것 — 설치본이 켜는 기능(2g)과 Vault 없이 뜨게 하는 로컬 KMS
 I_INSTALL_OVERRIDES = {'IDEM_GATE_ISSUER_ENABLED', 'IDEM_HUB_LOCAL_LOGIN_ENABLED', 'IDEM_HUB_KMS_PROVIDER'}

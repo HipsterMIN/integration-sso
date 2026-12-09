@@ -6,6 +6,18 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2h-2 — Keycloak 제거 ②: 중계 로그인과 Keycloak 세션 (2026-12-09)
+
+- **이 PR 뒤로 gate 와 hub 는 Keycloak 을 부르지 않는다.** Keycloak 의 주소와 client secret 없이 뜬다(기동 가드 `KeycloakProperties` 가 없어졌다). 설치본의 Keycloak 컨테이너와 그 입력값은 2h-3 이 걷는다.
+- **gate 에서 없앤 것**: `keycloak` 패키지(인가 URL 발급 `/api/v1/oidc/{provider}/auth-url` · 콜백 `/api/v1/oidc/keycloak/callback` · JWKS 검증 · 세션 종료) · 내부 세션 종료 API `/api/v1/internal/session/logout` · PKCE 저장소(`PkceService`)와 그것만 쓰던 `RedisTemplate<String, Object>` · Keycloak JWKS 캐시 · 지표 `slo.keycloak.*` · 설정 `idem.gate.keycloak.*` · `idem.gate.pkce.*` · 쓰지 않던 resilience4j 인스턴스(`idp-broker`). 바깥을 부르는 HTTP 타임아웃의 설정 키는 `idem.gate.http.*` 가 됐다(값은 그대로).
+- **hub 에서 없앤 것**: `broker/keycloak`(콜백 `/api/v1/broker/callback` · JWKS · 소셜 계정 연결) · gate 의 콜백이 부르던 `/api/internal/v1/oidc/complete` · OIDC state 저장소 · 바인드 코드(`/api/v1/fe-session/bind`) · 단일 로그아웃의 IdP 단계(`IdpSessionRevoker` · 재시도 큐와 릴레이) · Keycloak 이 세션 종료를 알리던 `/api/internal/v1/session/idp-logout` · FE 세션의 `idpSub` · `idpSid` 와 역인덱스 · registry 의 소셜 계정 호출 · 설정 `idem.hub.keycloak.*` · `idem.hub.broker.mode` · `idem.hub.slo.retry.*` · resilience4j 인스턴스 `keycloak-client`.
+- **브로커 진입**(`/api/v1/broker/{이름}/authorize`): 직접 브로커(플러그인 어댑터 · 비표준)만 처리한다. 외부 OIDC 사업자(`provider_type` 이 표준 OIDC 이거나 이름이 `_OIDC` 로 끝나는 것)는 `502 E-IDP-401` 로 거절한다 — 직접 브로커로 흘려보내지 않는다. 그런 사업자를 hub 의 인증 수단으로 직접 붙이는 일은 넣지 않았다(2.1 후보, 설계 문서 §6.7).
+- **설치 입력값**: `IDEM_HUB_BROKER_MODE`(compose · Helm `hub.brokerMode`)와 `IDEM_HUB_SLO_RETRY_*` 가 없어졌다. compose 가 일부러 넘기지 않는 것은 1개가 남는다(개명 호환).
+- **스모크 ④′**: Keycloak 관리 API 왕복 대신 "1.2 의 Keycloak 길은 없다"를 본다 — gate 셋 · hub 넷이 404, 외부 OIDC 사업자의 브로커 진입은 502. K8s 리허설은 스모크에 내부 서명 비밀을 넘기지 않는다.
+- **남은 것**: DB 의 `idem_hub.slo_idp_logout_retry` 표와 registry 의 소셜 계정 내부 API(`…/find-by-social-sub` · `…/register-social`)는 쓰는 곳이 없어졌다 — 호환 제거 단계에서 지운다. gate 의 resilience4j 의존성도 쓰는 곳이 없다. README 의 Keycloak 절과 나머지 문서는 2h-3.
+- **검증**: gate 단위 266 · hub 단위 845 · KR 에디션 hub 35 통과(가드 테스트가 지운 경로를 404 로 고정하고, gate 가 Keycloak 설정 없이 뜨는 것을 본다). 통합 테스트는 gate 104건 전부와 hub 의 관련 여섯(로그인 프런트 · 표준 OIDC 로그인 · 로그아웃 · 세션 종료 · 기관 간 SSO · Handoff — 51건)을 먼저 돌렸고, push 훅이 전체를 돌렸다(gate 104 · hub 124 · KR 에디션 hub 7 — 실패 0). 샌드박스의 실제 스택에서 이 PR 의 jar 와 기동 스크립트로 앱을 띄워 스모크가 116/116 이었다(발급 엔진 구간과 Handoff 진입을 포함한다). docs-lint 통과 — 설치 입력값 54개.
+- **확인하지 못한 것**: KR 에디션의 직접 브로커 인증 수단(Any-ID)을 끝까지 밟아 보지 않았다(벤더 SDK 가 있어야 한다) — 어댑터 선택과 주소 조립은 단위 테스트가 본다.
+
 ### 2.0 · PR-2.0-2h-1 — Keycloak 제거 ①: 표준 OIDC 의 Keycloak 길 (2026-12-09)
 
 - **없앤 것**: gate 가 Keycloak 을 앞에서 가리던 프런트(`oidcfront` 13개 클래스 — `/realms/**` · `/resources/**` 프록시, 발급 엔진을 끈 gate 의 루트 Discovery, Back-Channel 수신 `/api/v1/oidc/backchannel-logout`, 프런트의 요청 한도) · hub 가 Keycloak 에 client 를 만들던 프로비저너와 Keycloak 관리 API 클라이언트 · 토큰 교환 때의 판정 API(`/api/internal/v1/oidc-rp/access`) · 설정 `idem.gate.oidc-front.*`(`IDEM_GATE_FRONT_RL_*`) · `idem.hub.oidc-rp.*` · 오류 코드 `E-IDO-122`.

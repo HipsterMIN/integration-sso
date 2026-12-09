@@ -19,7 +19,6 @@ import org.springframework.stereotype.Service;
  *
  * <p><b>호출 포인트</b>:
  * <ul>
- *   <li>{@link io.github.hipstermin.idem.hub.broker.keycloak.KeycloakOidcService} — REDIRECT / CALLBACK / COMPLETE / FAIL</li>
  *   <li>{@link io.github.hipstermin.idem.hub.broker.nonoidc.NonOidcAuthService} — COMPLETE / FAIL</li>
  *   <li>{@link io.github.hipstermin.idem.hub.broker.nonoidc.NonOidcBrokerAdapter} — REDIRECT / CALLBACK</li>
  * </ul>
@@ -75,9 +74,9 @@ public class BrokerAuditLogService {
                     UuidV7.generate(),
                     entry.correlationId(),
                     entry.providerCode(),
-                    entry.providerType() != null ? entry.providerType() : "STANDARD_OIDC",
+                    entry.providerType() != null ? entry.providerType() : "NON_STANDARD",
                     entry.providerTxId(),
-                    entry.brokerMode() != null ? entry.brokerMode() : "keycloak",
+                    entry.brokerMode() != null ? entry.brokerMode() : "nonoidc",
                     entry.action(),
                     entry.identifierHash(),
                     entry.authLevel(),
@@ -155,12 +154,12 @@ public class BrokerAuditLogService {
      * <pre>{@code
      * BrokerAuditLogService.AuditEntry.builder()
      *     .correlationId(correlationId)
-     *     .providerCode("KAKAO_OIDC")
-     *     .providerType("STANDARD_OIDC")
+     *     .providerCode("PASS")
+     *     .providerType("NON_STANDARD")
      *     .action(BrokerAuditLogService.ACTION_COMPLETE)
      *     .identifierHash(identifierHash)
      *     .authLevel("L2")
-     *     .brokerMode("keycloak")
+     *     .brokerMode("nonoidc")
      *     .build()
      * }</pre>
      */
@@ -185,7 +184,7 @@ public class BrokerAuditLogService {
             private String providerCode;
             private String providerType;
             private String providerTxId;
-            private String brokerMode = "keycloak";
+            private String brokerMode = "nonoidc";      // 2.0: Keycloak 중계가 없어졌다 — 남은 길은 직접 브로커다
             private String action;
             private String identifierHash;
             private String authLevel;

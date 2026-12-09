@@ -119,20 +119,8 @@ python3 -I scripts/dev/slo-probe.py
 - **프록시가 있는 환경**(샌드박스·사무실 망): gate 의 아웃바운드(Back-Channel Logout)가 프록시로 가면 수신기에 닿지 않는다 — gate 를 `NO_PROXY`(JVM 은 `http.nonProxyHosts`)에 RP 호스트를 넣어 띄운다. 수신기가 `http` 면 `https` 프록시 설정만 있는 환경에서는 그대로 닿는다.
 - 2026-12-09 샌드박스(2g 의 리허설): Mock 으로 12/12, 이용자 계정으로도 통과.
 
-## 8. Keycloak 중계 로그인 끝-끝 프로브 — 시험 항목 D-19 (1.2 PR-1.2-2)
+## 8. (없어짐) Keycloak 중계 로그인 프로브
 
-`scripts/dev/broker-login-probe.py` 가 코어 로그인 프런트에 `provider=broker:<이름>` 으로 들어가 브라우저처럼 홉을 밟고 7 단계를 판정한다 — 진입 302 → 브로커 시작 302 → Keycloak 로그인 화면 200 → 폼 POST 302 → gate 콜백 → hub 바인드 → continue → 기관 콜백(`?ticketId=&state=`) → 서버 간 verify(`APPROVED`/`GUEST`) → 재검증 409 `E-IDO-102`. IT(`BrokerLoginIntegrationTest`)는 gate 를 WireMock 으로 바꾸므로, 실제 Keycloak·gate·hub 를 지나는 확인은 이 프로브다. HTTP 도우미는 §7 의 `slo-probe.py` 를 그대로 쓴다.
+1.2 의 `scripts/dev/broker-login-probe.py`(시험 항목 D-19)는 2.0 PR-2.0-2h-2 에서 Keycloak 중계 로그인과 함께 없어졌다. 브로커 진입은 플러그인의 직접 브로커 인증 수단만 처리한다 — 그 길의 끝-끝 확인은 벤더 SDK 가 있는 환경에서 한다.
 
-```bash
-# 스택: §7 과 같다. hub 만 브로커 제공자를 켜서 띄운다(기본은 비어 있다):  IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS=keycloak
-# 준비(설치본 스모크 ⑦b 와 같다): DIRECT 프로파일의 서비스 + 기관 API 키
-#   PUT  $HUB_URL/api/v1/admin/services/BRK_HO/profile   {"schemaVersion":1,"service":{"code":"BRK_HO","name":"…","status":"ACTIVE"},
-#        "protocol":{"type":"DIRECT","endpoints":{"callbackWhitelist":["https://agency.example.org/cb"]}},"identity":{"attributes":["name_masked"]},"policy":{"minAuthLevel":"L1"}}
-#   POST $HUB_URL/api/v1/admin/agencies/BRK_HO/rotate-key  → newApiKey
-SERVICE=BRK_HO AGENCY_KEY=… KC_ADMIN_URL=http://localhost:8088 KC_ADMIN_PASSWORD=… python3 -I scripts/dev/broker-login-probe.py   # 시험 사용자는 §7 과 같다
-```
-
-- 2026-11-12 샌드박스(Keycloak 26.8.2, 24.0.5 에서 올린 realm): 7/7, 2회. gate `auth_result`(`KEYCLOAK_OIDC`·SUCCESS)·hub `handoff_audit` `CONSUMED` 로 뒤를 확인했다. 2026-11-13(임시 사용자, 정리한 realm · 새 설치): 7/7.
 - hub 관리자 로그인을 하는 도구(스모크·성능 실행기·프로파일 준비)를 잇달아 돌릴 때는 30초 넘게 띄운다 — 같은 TOTP 주기의 코드를 두 번 쓰면 hub 가 `E-IDO-134` 로 거부한다.
-- **로그인 화면의 주소를 본다**: 프로브는 홉마다 주소를 찍고, Keycloak 로그인 화면이 gate 공개 URL 이 아니면 `[INFO]` 를 남긴다. 그 주소가 닿지 않으면 홉을 `ERR <주소>` 로 적고 "Keycloak 로그인 화면" 단계를 실패로 판정한다 — 2026-11-14 설치본 compose 를 컨테이너로 띄워 돌리니 세 번째 홉이 `http://keycloak:8080/…` 라 1/5 였다(설치본에는 `IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS` 를 넘기는 자리도 없다). 지금 gate 는 인가 URL 을 Keycloak 내부 주소(`KEYCLOAK_URL`)로 만든다 — 샌드박스·CI 처럼 그 주소가 브라우저에서 닿는 배치에서만 끝까지 간다(`docs/analysis/keycloak-26-assessment.md` §8.6 #7, 플랜 §5.5 의 3c).
-

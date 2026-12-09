@@ -121,7 +121,7 @@ class OidcLogoutIntegrationTest extends IntegrationTestBase {
 
     /** 표준 OIDC 로그인이 나간 세션 — 끝나면 gate 가 들어야 하는 세션이다 */
     private FeSession oidcSession(String user) {
-        FeSession fe = sessions.create(user, "ar-" + user, "L2", null, null, null, "MOCK");
+        FeSession fe = sessions.create(user, "ar-" + user, "L2", null, "MOCK");
         sessions.markOidcLogin(fe.getFeSessionId());
         return fe;
     }

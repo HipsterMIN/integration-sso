@@ -13,8 +13,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
-import io.github.hipstermin.idem.hub.fe.session.FeSession;
-import io.github.hipstermin.idem.hub.fe.session.FeSessionBindCodeStore;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionCookie;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEntity;
@@ -65,7 +63,6 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
     @LocalServerPort int port;
     @Autowired AgencyMetaJpaRepository agencyMetaJpaRepository;
     @Autowired FeSessionService feSessionService;
-    @Autowired FeSessionBindCodeStore bindCodeStore;
     @Autowired JdbcTemplate jdbcTemplate;
 
     private static final String AGENCY = "LOGIN_FRONT_001";
@@ -230,19 +227,6 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
             assertThat(res.getStatusCode().value()).as(bad).isEqualTo(403);
             assertThat(res.getHeaders().getFirst(HttpHeaders.LOCATION)).isNull();
         }
-    }
-
-    @Test
-    @DisplayName("FE 세션 바인드 코드: GET /api/v1/fe-session/bind?code= → 쿠키 + 302 returnUrl, 두 번째는 401 (qsign 모드 쿠키 전달)")
-    void bindCode() {
-        FeSession fe = feSessionService.create(USER, UUID.randomUUID().toString(), "L1", null);
-        String code = bindCodeStore.issue(fe.getFeSessionId(), "http://localhost:3000/after");
-        ResponseEntity<String> r = http.getForEntity(base + "/api/v1/fe-session/bind?code=" + code, String.class);
-        assertThat(r.getStatusCode().value()).as("body=%s", r.getBody()).isEqualTo(302);
-        assertThat(r.getHeaders().getFirst(HttpHeaders.LOCATION)).isEqualTo("http://localhost:3000/after");
-        assertThat(String.join(";", r.getHeaders().getOrEmpty(HttpHeaders.SET_COOKIE))).contains(FeSessionCookie.NAME + "=" + fe.getFeSessionId());
-        ResponseEntity<String> r2 = http.getForEntity(base + "/api/v1/fe-session/bind?code=" + code, String.class);
-        assertThat(r2.getStatusCode().value()).isEqualTo(401);
     }
 
     @Test

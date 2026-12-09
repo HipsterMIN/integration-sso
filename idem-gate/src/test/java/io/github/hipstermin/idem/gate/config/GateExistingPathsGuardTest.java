@@ -28,7 +28,8 @@ import org.springframework.boot.test.context.SpringBootTest;
  * 그 둘은 {@link #firewallRejectsMalformedPaths()} 가 따로 고정한다.
  *
  * <p><b>2.0 PR-2.0-2h-1</b>: 그 가운데 넷은 Keycloak 을 앞에서 가리던 프런트({@code /realms/**} · 루트 Discovery · Back-Channel 수신)의 것이었고
- * 프런트와 함께 없어졌다 — {@link #keycloakFrontIsGone()} 이 "없다" 를 고정한다. 표의 나머지는 처음 잰 값 그대로다.
+ * 프런트와 함께 없어졌다 — {@link #keycloakFrontIsGone()} 이 "없다" 를 고정한다. <b>PR-2.0-2h-2</b> 에서 둘이 더 없어졌다
+ * (Keycloak 인가 URL 발급 · 내부 세션 종료 — {@link #keycloakRelayIsGone()}). 표의 나머지는 처음 잰 값 그대로다.
  *
  * <p>DB 는 H2 빈 스키마, Kafka 는 끔, Redis 는 닫힌 포트(쓰지 않는 경로만 본다). CI 의 단위 테스트 잡에서 돈다.
  * 관리 포트는 앱 포트와 따로 뜬다(Helm 설치본과 같은 모양 — {@code management.server.port} 가 다른 값).
@@ -37,7 +38,7 @@ import org.springframework.boot.test.context.SpringBootTest;
         "spring.datasource.url=jdbc:h2:mem:gateguard;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa", "spring.datasource.password=", "spring.flyway.enabled=false", "spring.jpa.hibernate.ddl-auto=none",
         "spring.data.redis.host=127.0.0.1", "spring.data.redis.port=1",
-        "idem.kafka.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
+        "idem.kafka.enabled=false",
         "management.health.redis.enabled=false", "management.health.db.enabled=false"})
 @DisplayName("기존 경로 가드 — Spring Security 를 올려도 gate 의 기존 경로는 종전과 같다")
 class GateExistingPathsGuardTest {
@@ -77,9 +78,6 @@ class GateExistingPathsGuardTest {
     private static final String[][] BEFORE_SPRING_SECURITY = {
             // 내부 API 는 gate 의 서명 검증이 막는다(Spring Security 가 아니다) — 서명 없는 요청의 응답이 그대로여야 한다
             {"POST /api/v1/auth/broker-input {}", "400", FULL},
-            {"POST /api/v1/oidc/KAKAO_OIDC/auth-url {}", "403", FULL},
-            {"POST /api/v1/internal/session/logout {}", "401",
-                    "[cache-control, content-security-policy, permissions-policy, pragma, referrer-policy, strict-transport-security, x-content-type-options, x-frame-options]"},
             {"GET /no/such/path", "404", FULL},
             {"GET /api/v1/auth/a%2Fb", "400", "[content-language, content-type]"},      // 인코딩된 슬래시 — Tomcat 이 막는다
             // 관리 포트가 따로 뜨면 앱 포트의 actuator 는 없다
@@ -110,7 +108,7 @@ class GateExistingPathsGuardTest {
     }
 
     @Test
-    @DisplayName("앱 포트 — 상태 코드와 응답 헤더 이름이 Spring Security 를 넣기 전과 같다(8개 요청)")
+    @DisplayName("앱 포트 — 상태 코드와 응답 헤더 이름이 Spring Security 를 넣기 전과 같다(6개 요청)")
     void applicationPortAnswersAsBefore() throws Exception {
         List<String> diffs = differences(port, BEFORE_SPRING_SECURITY);
         assertThat(diffs).as("기존 경로의 응답이 달라졌다:\n" + String.join("\n", diffs)).isEmpty();
@@ -132,6 +130,22 @@ class GateExistingPathsGuardTest {
             assertThat(seen.headers()).as(request).contains("content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options");
         }
         assertThat(context.getBeanDefinitionNames()).noneMatch(n -> n.toLowerCase(java.util.Locale.ROOT).contains("oidcfront"));
+    }
+
+    @Test
+    @DisplayName("Keycloak 중계 로그인과 세션 종료의 경로는 없다 — 인가 URL 발급 · 콜백 · 내부 세션 종료가 404 이고, Keycloak 설정 없이 뜬다")
+    void keycloakRelayIsGone() throws Exception {
+        // 2h-2 앞에는 서명 없는 요청에 차례로 403 · (콜백) · 401 이었다 — 이제 받는 곳이 없다
+        for (String request : List.of("POST /api/v1/oidc/KAKAO_OIDC/auth-url {}", "GET /api/v1/oidc/keycloak/callback?code=x&state=y",
+                "POST /api/v1/internal/session/logout {}")) {
+            String[] parts = request.split(" ", 3);
+            Seen seen = call(port, parts[0], parts[1], parts.length > 2 ? parts[2] : null);
+            assertThat(seen.status()).as(request).isEqualTo(404);
+            assertThat(seen.headers()).as(request).isEqualTo(FULL);
+        }
+        assertThat(context.getBeanDefinitionNames()).noneMatch(n -> n.toLowerCase(java.util.Locale.ROOT).contains("keycloak"));
+        // 이 테스트의 gate 는 idem.gate.keycloak.* 를 하나도 주지 않고 떴다 — 2h-2 앞에는 client secret 이 없으면 기동을 거부했다
+        assertThat(context.getEnvironment().getProperty("idem.gate.keycloak.base-url")).isNull();
     }
 
     @Test

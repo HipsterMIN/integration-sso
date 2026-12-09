@@ -32,7 +32,6 @@ public class FailSecureBootGuard {
             "idem.hub.webhook.allow-empty-secret",
             "idem.hub.internal.allow-empty-callers",
             "idem.hub.internal.allow-empty-sig-secret",
-            "idem.hub.keycloak.allow-empty-client-secret",
             "idem.hub.ticket.allow-empty-fallback-keys",
             "idem.hub.broker.allow-ciless-identity",
             "idem.hub.cast.allow-generated-keys",

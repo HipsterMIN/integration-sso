@@ -2,48 +2,28 @@ package io.github.hipstermin.idem.gate.config;
 
 import io.github.hipstermin.idem.common.http.HttpClientJson;
 import io.github.hipstermin.idem.common.json.JsonMappers;
-import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cache.CacheManager;
-import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.data.redis.cache.RedisCacheConfiguration;
-import org.springframework.data.redis.cache.RedisCacheManager;
-import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Q-Sign Web / RestTemplate / Cache 설정
+ * gate 의 Web 공통 빈 — 바깥을 부르는 {@link RestTemplate} 과 JSON 매퍼.
  *
- * <p>Keycloak 어댑터 연동에 필요한:
- * <ul>
- *   <li>RestTemplate — Keycloak token endpoint, JWKS 호출</li>
- *   <li>CacheManager (Redis) — Keycloak JWKS 공개키 캐싱 (keycloakJwks, TTL 3600초)</li>
- *   <li>ObjectMapper — JSON 직렬화</li>
- * </ul>
- *
- * <p><b>설계 원칙</b>: q-sign 은 Keycloak 과만 통신한다.
- * 카카오·네이버 등 외부 IdP 직접 연결은 금지.
+ * <p>{@code RestTemplate} 은 발급 엔진이 hub 의 내부 API 를 부를 때 쓴다({@code HubHttpGateway}). 2.0 PR-2.0-2h-2 앞에는
+ * Keycloak 의 토큰 엔드포인트 · JWKS 호출과 그 공개키의 Redis 캐시도 여기 있었다 — Keycloak 과 함께 없어졌다.
  */
 @Configuration
-@EnableCaching
 public class QSignWebConfig implements WebMvcConfigurer {
 
-    @Value("${idem.gate.keycloak.http.connect-timeout-ms:3000}")
+    @Value("${idem.gate.http.connect-timeout-ms:3000}")
     private int connectTimeoutMs;
 
-    @Value("${idem.gate.keycloak.http.read-timeout-ms:5000}")
+    @Value("${idem.gate.http.read-timeout-ms:5000}")
     private int readTimeoutMs;
-
-    @Value("${idem.gate.keycloak.jwks-cache-ttl-seconds:3600}")
-    private long jwksCacheTtlSeconds;
-
-    // ── RestTemplate ────────────────────────────────────────────────────
 
     @Bean
     public RestTemplate restTemplate() {
@@ -53,32 +33,8 @@ public class QSignWebConfig implements WebMvcConfigurer {
         return HttpClientJson.pin(new RestTemplate(factory));
     }
 
-    // ── ObjectMapper ────────────────────────────────────────────────────
-
     @Bean
     public JsonMapper objectMapper() {
         return JsonMappers.lenient();
-    }
-
-    // ── Redis CacheManager (JWKS 캐시) ──────────────────────────────────
-
-    @Bean
-    public CacheManager cacheManager(RedisConnectionFactory connectionFactory) {
-        RedisCacheConfiguration defaultConfig = RedisCacheConfiguration.defaultCacheConfig()
-                .entryTtl(Duration.ofSeconds(jwksCacheTtlSeconds))
-                .disableCachingNullValues()
-                .serializeValuesWith(
-                        RedisSerializationContext.SerializationPair
-                                .fromSerializer(GateRedisConfig.typedJson()));
-
-        // keycloakJwks 캐시: Keycloak JWKS 공개키를 1시간 캐싱
-        // KeycloakJwksVerifier.fetchPublicKey() 의 @Cacheable(value="keycloakJwks") 와 일치해야 함
-        RedisCacheConfiguration jwksConfig = defaultConfig
-                .entryTtl(Duration.ofSeconds(jwksCacheTtlSeconds));
-
-        return RedisCacheManager.builder(connectionFactory)
-                .cacheDefaults(defaultConfig)
-                .withCacheConfiguration("keycloakJwks", jwksConfig)
-                .build();
     }
 }

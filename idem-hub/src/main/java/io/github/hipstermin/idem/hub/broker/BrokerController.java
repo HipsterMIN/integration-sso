@@ -13,12 +13,7 @@ import org.springframework.web.bind.annotation.*;
  * ido — OIDC 브로커 Authorization URL 발급 컨트롤러 (문서 §6)
  *
  * <p>React SPA(onepass-fe)가 간편인증 버튼 클릭 시 이 엔드포인트를 호출.
- * {@code idem.hub.broker.mode} 설정에 따라 두 가지 모드로 동작:
- *
- * <ul>
- *   <li>{@code qsign}    : 기존 모드 — ido → q-sign으로 URL 발급 위임</li>
- *   <li>{@code keycloak} : 신규 모드 — ido가 직접 Keycloak Authorization URL 생성</li>
- * </ul>
+ * 직접 브로커(플러그인 어댑터 · 비표준) 인증 수단만 처리한다 — 표준 OIDC 사업자의 Keycloak 중계는 2.0 에서 없어졌다.
  *
  * <p>엔드포인트:
  * <ul>
@@ -43,7 +38,7 @@ public class BrokerController {
      * OIDC 브로커 로그인 시작 — provider 동적 라우팅
      *
      * <p>React에서 window.location.href 로 호출 시 302 리다이렉트.
-     * 브로커 모드(qsign/keycloak)는 BrokerService 내부에서 분기.
+     * 인증 수단의 경로(플러그인 어댑터 · 비표준)는 BrokerService 가 고른다.
      *
      * @param provider       인증 수단 식별자 (kakao / naver 등)
      * @param returnUrl      인증 완료 후 돌아올 기관 URL

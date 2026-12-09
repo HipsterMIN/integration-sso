@@ -46,8 +46,6 @@ spec:
               value: http://idem-gate:8081
             - name: IDEM_HUB_AUTHZ_BASE_URL
               value: http://idem-authz:8086
-            - name: IDEM_HUB_BROKER_MODE
-              value: {{ $c.brokerMode | quote }}
             - name: IDEM_PLATFORM_CODE
               value: {{ .Values.global.platformCode | quote }}
             # S7 관리자 인증 — 관리 API(/api/v1/admin/**·/actuator/** 일부)는 관리자 세션 + 2단계 뒤에 있다 (docs/admin-auth.md)

@@ -16,12 +16,12 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * IdO Web / HTTP 클라이언트 + 캐시 설정 (문서 §7.4)
  *
- * <p>Keycloak JWKS 공개키 캐시(keycloakJwks)를 포함한
+ * <p>캐시(사용자 상태 · 기관 메타 · provider_config)를 포함한
  * RestTemplate, ObjectMapper Bean 등록.
  *
  * <p><b>RestTemplate 목록</b>:
  * <ul>
- *   <li>{@code restTemplate}        — Q-Sign / Keycloak 내부 HTTP 통신</li>
+ *   <li>{@code restTemplate}        — gate · registry 등 내부 HTTP 통신</li>
  *   <li>{@code qimRestTemplate}     — Q-IM 조회 전용 (3s/5s 타임아웃)</li>
  *   <li>{@code webhookRestTemplate} — 기관 외부 HTTPS webhook 발송 전용 (3s/8s 타임아웃)</li>
  * </ul>
@@ -63,7 +63,7 @@ public class IdoWebConfig {
     // ── HTTP 클라이언트 ────────────────────────────────────────────────────
 
     /**
-     * 공통 RestTemplate — Q-Sign, Keycloak 내부 HTTP 통신
+     * 공통 RestTemplate — gate · registry 등 내부 HTTP 통신
      */
     @Bean
     public RestTemplate restTemplate() {

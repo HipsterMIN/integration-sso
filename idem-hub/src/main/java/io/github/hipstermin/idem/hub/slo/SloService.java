@@ -12,9 +12,8 @@ import io.github.hipstermin.idem.hub.fe.session.FeSession;
  *     → POST /api/v1/slo/initiate (SloController)
  *       → SloServiceImpl.executeSlo(session, correlationId)
  *           ① feSession 만료 (Redis 삭제) — SloController 책임
- *           ② Q-Sign → Keycloak 세션 종료 (비치명적)
- *           ③ 기관 로그아웃 Webhook Outbox 적재 (비치명적)
- *           ④ 감사 로그 기록
+ *           ② 기관 로그아웃 Webhook Outbox 적재 (비치명적)
+ *           ③ 감사 로그 기록
  *     → 204 No Content
  * </pre>
  */
@@ -24,7 +23,7 @@ public interface SloService {
      * SLO 핵심 오케스트레이션 실행
      *
      * <p>feSession은 호출자(SloController)가 이미 만료 처리한 상태.
-     * 이 메서드는 Keycloak 세션 종료 + 기관 Webhook + 감사 로그를 담당한다.
+     * 이 메서드는 기관 Webhook + 감사 로그를 담당한다.
      *
      * @param session       로그아웃할 FE 세션 (qimUserId, sub 포함)
      * @param correlationId 분산 추적 ID
