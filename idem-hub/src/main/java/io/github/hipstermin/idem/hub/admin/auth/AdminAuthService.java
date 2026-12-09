@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.admin.auth;
 
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.hub.credential.Lockout;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -186,9 +187,10 @@ public class AdminAuthService {
         short attempts = (short) (user.getFailedAttempts() + 1);
         user.setFailedAttempts(attempts);
         user.setUpdatedAt(now);
-        if (attempts >= props.getLock().getMaxAttempts()) {
+        Lockout lockout = new Lockout(props.getLock().getMaxAttempts(), Duration.ofMinutes(props.getLock().getDurationMinutes()));
+        if (lockout.reached(attempts)) {
             user.setStatus(AdminStatus.LOCKED);
-            user.setLockedUntil(now.plus(Duration.ofMinutes(props.getLock().getDurationMinutes())));
+            user.setLockedUntil(lockout.until(now));
             sessions.deleteAllOf(user.getAdminId());
             auditor.failure(ACTION_LOCKED, user.getUsername(), "ADMIN", user.getAdminId(), ip, "attempts=" + attempts);
             log.warn("[AdminAuth] 잠금 username={} attempts={} until={}", user.getUsername(), attempts, user.getLockedUntil());

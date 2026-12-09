@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.admin.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.hipstermin.idem.hub.credential.Base32;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;

@@ -226,6 +226,14 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 - **관리자 인증 모듈(ADR-015)과 나누는 것**: 비밀번호 해시(PBKDF2-HMAC-SHA256 310,000회), 비밀번호 정책, 잠금(5회 → 15분), TOTP 와 재사용 방지, 비밀 봉인. 한 패키지로 뽑아 둘이 쓴다. **나누지 않는 것**: 계정 표, 세션, 역할.
 - 계정 관리는 콘솔에서 한다(만들기·임시 비밀번호·잠금 해제·TOTP 초기화 — 관리자 계정 화면과 같은 모양). 첫 로그인에서 비밀번호를 바꾼다. 비밀번호 화면은 hub 로그인 프런트(`LoginPages`)에 더한다.
 - 하지 않는 것: 이용자 스스로 가입, 이메일로 비밀번호 찾기(보낼 수단이 없다), 간편인증으로 가입한 회원과 계정을 잇는 일.
+- **구현(2f-1)**: 공통부는 `hub.credential` 이다 — 비밀번호 규칙과 해시(`PasswordRules`), TOTP(`TotpCodes`), 비밀의 봉인(`SecretSealer`), 잠금 규칙(`Lockout`), `Base32`. 관리자 쪽 클래스(`PasswordPolicy` · `TotpService` · `AdminSecretCipher`)는 이름과 동작을 그대로 두고 여기에 맡긴다. 계정은 `hub.localaccount` 다 — 표 `idem_hub.local_account` · `local_account_password_history`(Flyway V36), 관리 API `/api/v1/admin/local-accounts`. 정한 것:
+  - **관리는 전역 SYSTEM_ADMIN 만 한다**(읽기도). 이용자 계정은 플랫폼 전체의 것이라 테넌트 범위의 관리자가 다루지 못한다.
+  - 비밀번호 규칙의 수는 `idem.hub.local-account.password.*` 로 따로 둔다(기본값은 관리자와 같다).
+  - 상태는 ACTIVE · LOCKED · DISABLED 다. 잠금은 실패 횟수만 건다 — 관리자는 비활성 · 되살리기 · 잠금 해제를 한다.
+  - 이름은 소문자 · 숫자 · `._-` 3~64자이고 만든 뒤에 바꾸지 못한다. registry 와 잇는 열쇠는 이름이 아니라 계정 ID 다.
+  - 계정을 지우는 길은 없다 — 감사와 registry 의 연결이 남는다. 쓰지 않는 계정은 비활성으로 둔다.
+  - 봉인의 쓰임새 이름(AAD)이 다르면 같은 키여도 서로 열리지 않는다 — 이용자의 TOTP 비밀은 관리자의 것과 다른 이름으로 봉인한다(2f-2).
+  - 로그인 · 잠금 걸기 · TOTP · 이용자의 비밀번호 변경 · 세션 끝내기는 2f-2 에서 온다. 그때까지 이 계정으로는 로그인할 수 없다.
 
 ### 6.7 외부 OIDC·소셜 인증 수단: 2.0 에서 하지 않는다
 
@@ -379,7 +387,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 | 2c 발급 엔진 | **2c-1** `KmsClient` 를 idem-common 으로(설정 키 `idem.kms.*`, 환경변수는 그대로 — 2b 에서 넘어왔다) · **2c-2** 서명 키 레지스트리와 `JwtEncoder` · **2c-3** 인가 상태 저장소 · **2c-4** 발급 체인(기본은 끔) · 프로파일 client · 키 레지스트리(KMS 봉인·JWKS·회전) · `JwtEncoder` · 저장소(PostgreSQL·해시, Flyway) · Discovery 계약 테스트 · 흐름 테스트(hub 대역) | 대 |
 | 2d 로그인 위임 | **2d-1** hub: client API 와 secret 보관·회전(관리 API. 콘솔은 2g) · **2d-2** hub: OIDC 로그인 요청·결과 API, 로그인 프런트의 결과 전달 전략, `sid` · **2d-3** gate: 내부 API 호출, `tx` 를 Redis 로, 실제 스택에서 끝-끝 | 대 |
 | 2e 로그아웃 | **2e-1** hub 의 세션 종료를 gate 에 알리기(인가 상태 폐기) · refresh 재사용 탐지 · **2e-2** Back-Channel Logout 송신·재시도 · **2e-3** RP 가 시작하는 로그아웃 · **2e-4a** gate 사건의 감사 전달 · **2e-4b** 요청 한도와 클라이언트 IP(레이트리밋 이전) | 중 |
-| 2f 아이디·비밀번호 | 공통 모듈 추출, `LOCAL_PASSWORD` 인증 수단과 화면, 계정 관리 API·콘솔 화면 | 대 |
+| 2f 아이디·비밀번호 | **2f-1** 공통 모듈 추출 + 계정 저장소 · 관리 API · **2f-2** `LOCAL_PASSWORD` 인증 수단과 로그인 화면(비밀번호 · 첫 로그인 변경 · TOTP) · **2f-3** 콘솔 화면 | 대 |
 | 2g 전환 | 설치본(compose·Helm)·스모크·k6·tenant-sample RP·프로브·캡처 스크립트를 새 issuer 로. 발급 체인 기본 켬 | 대 |
 | 2h Keycloak 제거 | gate `keycloak`(1,565줄)·`oidcfront` 의 프록시 쪽, hub `broker/keycloak`(1,436줄)·`OidcRpClientProvisioner`, 설치본의 Keycloak 서비스·`KC_*`·realm 파일 두 벌·서비스 계정 비밀, 스크립트, docs-lint 의 K·R 규칙, CI 단계, 문서 | 대(대부분 삭제) |
 | 2i 적합성 | OpenID 적합성 시험 리허설과 거기서 나온 수리 | 미정 |

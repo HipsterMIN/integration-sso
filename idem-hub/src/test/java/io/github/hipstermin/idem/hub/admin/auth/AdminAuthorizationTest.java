@@ -76,4 +76,17 @@ class AdminAuthorizationTest {
         assertThat(sut.allowed(tenantSys, "GET", "/api/v1/admin/tenants")).isTrue();
         assertThat(sut.allowed(tenantSys, "PUT", "/api/v1/admin/services/A/profile")).isTrue();
     }
+
+    @Test
+    @DisplayName("2.0 이용자 계정(/api/v1/admin/local-accounts/**) — 읽기도 쓰기도 글로벌 SYSTEM_ADMIN 만. 이용자 계정은 플랫폼 전체의 것이다")
+    void localAccountsAreForGlobalSystemAdminsOnly() {
+        for (String path : new String[] {"/api/v1/admin/local-accounts", "/api/v1/admin/local-accounts/a1", "/api/v1/admin/local-accounts/a1/reset-password"}) {
+            for (String m : new String[] {"GET", "POST", "PUT"}) {
+                assertThat(sut.allowed(system, m, path)).as("system " + m + " " + path).isTrue();
+                for (AdminPrincipal p : new AdminPrincipal[] {policy, auditor, tenantSys}) {
+                    assertThat(sut.allowed(p, m, path)).as(p.username() + " " + m + " " + path).isFalse();
+                }
+            }
+        }
+    }
 }

@@ -51,6 +51,8 @@ POST /api/v1/admin/auth/logout    → 204 (쿠키 만료)
 
 GET  /api/v1/admin/admins · GET /{id} · POST (→201, temporaryPassword 1회 표시) · PUT /{id} {displayName?, role?, tenantCode?, status?}
 POST /api/v1/admin/admins/{id}/reset-password (→ temporaryPassword) · /unlock · /reset-mfa          — 전역 SYSTEM_ADMIN 만
+GET  /api/v1/admin/local-accounts · GET /{id} · POST {username, displayName?} (→201, temporaryPassword 1회 표시) · PUT /{id} {displayName?, status?(ACTIVE|DISABLED)}
+POST /api/v1/admin/local-accounts/{id}/reset-password (→ temporaryPassword) · /unlock · /reset-mfa  — 2.0 이용자 계정, 전역 SYSTEM_ADMIN 만
 GET  /api/v1/admin/audit?from&to&category&action&actorId&agencyCode&outcome&correlationId&page&size(≤200)
       → {items:[{auditId, category, action, actorType, actorId, resourceType, resourceId, agencyCode, outcome, outcomeDetail, sourceIp, occurredAt, …}], page, size, total}
 ```
@@ -70,6 +72,7 @@ curl http://localhost:8083/api/v1/admin/agencies -H "Cookie: idemAdminSid=$SID" 
 |---|---|---|---|---|
 | `/api/v1/admin/auth/**` | ✅ | ✅ | ✅ | — |
 | `/api/v1/admin/admins/**` | ✅ (전역만) | ❌ | ❌ | — |
+| `/api/v1/admin/local-accounts/**` (2.0 이용자 계정) | ✅ (전역만) | ❌ | ❌ | — (이용자 계정은 플랫폼 전체의 것이다 — 읽기도 전역 SYSTEM_ADMIN 만) |
 | `/api/v1/admin/tenants/**` 읽기 | ✅ | ✅ | ✅ | 자기 테넌트만 |
 | `/api/v1/admin/tenants/**` 쓰기 | ✅ (전역만) | ❌ | ❌ | — |
 | `/api/v1/admin/audit/**` | ✅ | ✅ | ✅ | 테넌트 관리자는 `agencyCode` 필수(자기 기관) |
@@ -100,6 +103,10 @@ curl http://localhost:8083/api/v1/admin/agencies -H "Cookie: idemAdminSid=$SID" 
 | `E-IDO-137` | 403 | 첫 로그인 비밀번호 변경 필요 |
 | `E-IDO-138` | 404 | 관리자 없음 |
 | `E-IDO-139` | 409 | 사용자명 중복 |
+| `E-IDO-150` | 404 | 이용자 계정 없음 (2.0) |
+| `E-IDO-151` | 409 | 이용자 계정의 이름 중복 |
+| `E-IDO-152` | 400 | 이용자 계정 요청이 틀렸다 — 이름의 꼴(소문자 · 숫자 · `._-` 3~64자), 표시 이름의 길이, 받지 않는 상태(`detail` 에 사유) |
+| `E-IDO-153` | 400 | 이용자 계정의 비밀번호 정책 위반(`detail` 에 사유) |
 
 ## 6. 운영
 
