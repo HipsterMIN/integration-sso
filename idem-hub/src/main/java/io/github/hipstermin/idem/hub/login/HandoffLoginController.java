@@ -26,6 +26,7 @@ import io.github.hipstermin.idem.hub.handoff.validate.CallbackUrlValidator;
 import io.github.hipstermin.idem.hub.identity.spi.IdentityLoginService;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyMetaRepository;
 import io.github.hipstermin.idem.hub.infrastructure.RegisteredUrl;
+import io.github.hipstermin.idem.hub.localaccount.LocalPasswordProvider;
 import io.github.hipstermin.idem.hub.oidc.login.OidcLoginOutcome;
 import io.github.hipstermin.idem.hub.oidc.login.OidcLoginService;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
@@ -294,7 +295,10 @@ public class HandoffLoginController {
         }
         VerificationStart startResult;
         try {
-            startResult = identityLoginService.initiate(spi.get().code(), continueUrl, Map.of(), cid);
+            // 2.0 (2f-2): 서비스가 청한 인증 수준을 인증 수단에 알린다 — 수준에 따라 걸음이 달라지는 수단이 있다(아이디 · 비밀번호의 2단계)
+            Map<String, String> params = req.requestedLevel() == null ? Map.of()
+                    : Map.of(LocalPasswordProvider.PARAM_REQUESTED_LEVEL, req.requestedLevel());
+            startResult = identityLoginService.initiate(spi.get().code(), continueUrl, params, cid);
         } catch (PlatformException e) {
             return errorPage(e.getErrorCode().getHttpStatus(), e.getErrorCode().getCode(), "인증을 시작할 수 없습니다.", cid);
         }
@@ -578,7 +582,8 @@ public class HandoffLoginController {
         List<LoginPages.ProviderLink> links = new ArrayList<>();
         String base = publicUrl + "/api/v1/handoff/login/start?" + PARAM_REQ + "=" + requestId + "&provider=";
         for (IdentityVerificationProvider p : providerRegistry.all()) {
-            links.add(new LoginPages.ProviderLink(p.code(), p.code() + " (" + p.level() + ")", base + p.code()));
+            String label = LocalPasswordProvider.CODE.equals(p.code()) ? "아이디 · 비밀번호" : p.code() + " (" + p.level() + ")";
+            links.add(new LoginPages.ProviderLink(p.code(), label, base + p.code()));
         }
         for (String b : brokers ? brokerProviders : List.<String>of()) {
             String code = HandoffLoginRequest.BROKER_PREFIX + b;

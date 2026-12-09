@@ -22,6 +22,7 @@ public class AdminSecretCipher {
 
     private final AdminProperties props;
     private final Environment environment;
+    private byte[] key;
     private SecretSealer sealer;
 
     public AdminSecretCipher(AdminProperties props, Environment environment) {
@@ -31,7 +32,8 @@ public class AdminSecretCipher {
 
     @PostConstruct
     void init() {
-        sealer = new SecretSealer(resolveKey(), PURPOSE);
+        key = resolveKey();
+        sealer = new SecretSealer(key, PURPOSE);
     }
 
     private byte[] resolveKey() {
@@ -57,5 +59,14 @@ public class AdminSecretCipher {
 
     public String open(String sealed) {
         return sealer.open(sealed);
+    }
+
+    /**
+     * 같은 키로 다른 쓰임새의 봉인기를 만든다(2.0 PR-2.0-2f-2 — 이용자 계정의 TOTP 비밀). 쓰임새가 다르면 서로 열리지 않는다 —
+     * 설치 입력값(키)을 늘리지 않고도 관리자의 봉인과 섞이지 않는다.
+     */
+    public SecretSealer sealerFor(String purpose) {
+        if (PURPOSE.equals(purpose)) throw new IllegalArgumentException("관리자 TOTP 의 쓰임새 이름은 따로 쓸 수 없다");
+        return new SecretSealer(key, purpose);
     }
 }

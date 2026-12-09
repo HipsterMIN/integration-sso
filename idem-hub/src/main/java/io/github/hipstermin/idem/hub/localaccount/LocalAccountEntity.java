@@ -73,6 +73,10 @@ public class LocalAccountEntity {
     @Column(name = "created_by", length = 64)
     private String createdBy;
 
+    /** registry 의 사용자 ID — 이 계정으로 처음 로그인할 때 정해진다(V37). 그 전에는 null 이다 */
+    @Column(name = "member_id", length = 64)
+    private String memberId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();
