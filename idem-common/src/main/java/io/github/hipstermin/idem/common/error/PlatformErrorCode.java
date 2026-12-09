@@ -109,6 +109,12 @@ public enum PlatformErrorCode {
     AI_OUTPUT_INVALID("E-IDO-142", HttpStatus.BAD_GATEWAY, "LLM 응답을 해석할 수 없습니다."),
     AI_INVALID_INPUT("E-IDO-143", HttpStatus.BAD_REQUEST, "AI 요청이 올바르지 않습니다."),
 
+    // 2.0 이용자용 아이디 · 비밀번호 계정 (E-IDO-15x) — 계정 관리. 로그인의 코드는 인증 수단(2f-2)과 함께 온다
+    LOCAL_ACCOUNT_NOT_FOUND("E-IDO-150", HttpStatus.NOT_FOUND, "이용자 계정을 찾을 수 없습니다."),
+    LOCAL_ACCOUNT_CONFLICT("E-IDO-151", HttpStatus.CONFLICT, "이미 있는 이용자 계정입니다."),
+    LOCAL_ACCOUNT_INVALID("E-IDO-152", HttpStatus.BAD_REQUEST, "이용자 계정 요청이 올바르지 않습니다."),
+    LOCAL_ACCOUNT_PASSWORD_POLICY("E-IDO-153", HttpStatus.BAD_REQUEST, "비밀번호 정책을 만족하지 않습니다."),
+
     // ── 기관 오류 (E-AGENCY-3xx) ─────────────────────────────────────────────
     AGENCY_NOT_REGISTERED ("E-AGENCY-301", HttpStatus.FORBIDDEN,   "등록되지 않은 기관 코드입니다."),
     AGENCY_CODE_MISMATCH  ("E-AGENCY-302", HttpStatus.FORBIDDEN,   "기관 코드 불일치."),

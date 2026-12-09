@@ -1,14 +1,14 @@
-package io.github.hipstermin.idem.hub.admin.auth;
+package io.github.hipstermin.idem.hub.credential;
 
 import java.io.ByteArrayOutputStream;
 
 /** RFC 4648 Base32 (패딩 없음) — 인증 앱(otpauth) 이 요구하는 TOTP 비밀 표기. */
-final class Base32 {
+public final class Base32 {
     private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
     private Base32() {}
 
-    static String encode(byte[] data) {
+    public static String encode(byte[] data) {
         StringBuilder sb = new StringBuilder();
         int buffer = 0, bits = 0;
         for (byte b : data) {
@@ -23,7 +23,7 @@ final class Base32 {
         return sb.toString();
     }
 
-    static byte[] decode(String s) {
+    public static byte[] decode(String s) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int buffer = 0, bits = 0;
         for (char c : s.toUpperCase().replace("=", "").replace(" ", "").toCharArray()) {
