@@ -39,6 +39,7 @@ IDEM_REGISTRY_CI_AES_KEY_V1=$(openssl rand -base64 32)
 IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD=Ci-$(openssl rand -hex 12)-Aa
 IDEM_HUB_ADMIN_SECRET_KEY=$(openssl rand -base64 32)
 IDEM_HUB_KMS_MASTER_KEY=$(openssl rand -base64 32)
+IDEM_GATE_KMS_MASTER_KEY=$(openssl rand -base64 32)
 IDEM_HUB_CAST_PRIVATE_KEY=$(openssl pkey -in "$tmp/cast.pem" -outform DER | base64 -w0)
 IDEM_HUB_CAST_PUBLIC_KEY=$(openssl pkey -in "$tmp/cast.pem" -pubout -outform DER | base64 -w0)
 IDEM_PLUGINS_MOCK_AUTH_ENABLED=${IDEM_PLUGINS_MOCK_AUTH_ENABLED:-true}

@@ -53,6 +53,7 @@ openssl rand -hex 32
 | `IDEM_REGISTRY_AES_SHARED_KEY` | registry ↔ hub CI 전달 공유키 (base64 32바이트) |
 | `IDEM_REGISTRY_DI_SECRET`, `IDEM_REGISTRY_CI_AES_KEY_V1` | registry 기관별 식별자(DI) HMAC 비밀(hex 32)·저장 CI 암호화 키(base64 32바이트). (D3) 종전 예시에 빠져 registry 가 기동을 거부했다 — 바꾸면 기존 식별자·CI 를 잃는다 |
 | `KEYCLOAK_PROVISIONER_CLIENT_SECRET`, `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` | hub 의 OIDC client 프로비저닝 서비스 계정 · gate 의 단일 로그아웃 서비스 계정 |
+| `IDEM_HUB_KMS_MASTER_KEY`, `IDEM_GATE_KMS_MASTER_KEY` | 로컬 KMS 의 마스터 키(base64 32바이트) — hub 의 회전된 Handoff 키 재료(1.0.1) · gate 자체 발급 엔진의 서명 키(2.0)를 봉인한다. 없으면 올라오지 않고, 바꾸면 봉인해 둔 것을 열지 못한다 |
 | `IDEM_HUB_CAST_PRIVATE_KEY`, `IDEM_HUB_CAST_PUBLIC_KEY` | SSO 토큰(CAST) Ed25519 서명키 — 아래 명령으로 생성. (D2) 없으면 hub 가 기동을 거부한다 |
 | `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD`, `IDEM_HUB_ADMIN_SECRET_KEY` | (S7) 첫 관리자(`admin`, SYSTEM_ADMIN)의 초기 비밀번호(10자 이상·3종 문자·`admin` 포함 금지, 첫 로그인에서 변경 요구) · 관리자 2단계(TOTP) 비밀 봉인 키(base64 32바이트). 관리 API 는 관리자 로그인 뒤에만 열린다 — `docs/admin-auth.md` |
 

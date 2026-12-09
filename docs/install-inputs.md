@@ -36,6 +36,7 @@
 | `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` | pw(정책) | hub 첫 관리자 생성 | 관리자가 한 명이라도 있으면 더 쓰이지 않는다 |
 | `IDEM_HUB_ADMIN_SECRET_KEY` | b64-32 | hub 관리자 2단계(TOTP) 비밀 봉인 | **바꾸면 모든 관리자가 2단계를 다시 등록한다** |
 | `IDEM_HUB_KMS_MASTER_KEY` (1.0.1) | b64-32 | hub 회전된 Handoff 키 재료 봉인(`IDEM_HUB_KMS_PROVIDER=local`, 설치본 기본). Vault 를 쓰면 불필요 | **바꾸면 회전된 키 재료(v2+)를 복호화하지 못한다** — 유예 기간 안의 티켓 검증 실패. v1 키는 환경변수라 영향 없음 |
+| `IDEM_GATE_KMS_MASTER_KEY` (2.0) | b64-32 | gate 자체 발급 엔진의 서명 키 봉인(`IDEM_GATE_KMS_PROVIDER=local`, 설치본 기본). Helm 은 `gate.kms.provider: vault` 면 불필요 | **바꾸면 gate 가 뜨지 않는다** — DB(`idem_gate.signing_key`)에 봉인해 둔 서명 키를 열지 못해 기동을 거부한다. 값을 잃었으면 그 표를 비우고 새 값으로 올린다 — 새 설치와 같은 상태가 되어 gate 가 서명 키를 새로 만들고, 그 전에 나간 토큰은 검증되지 않는다 |
 | `IDEM_HUB_CAST_PRIVATE_KEY` / `IDEM_HUB_CAST_PUBLIC_KEY` | ed25519 | hub CAST 서명·검증(기관 간 SSO) | 상대 플랫폼에 공개키 재전달 |
 
 ## 3. CAST 키 만들기
@@ -70,6 +71,10 @@ IDEM_HUB_CAST_PUBLIC_KEY=$(openssl pkey -in cast.pem -pubout -outform DER | base
 | 개명 repair | `IDEM_NAMING_LEGACY_REPAIR` | `hub.config` 등 | true | 0.x → 1.0 업그레이드 뒤 false 로 — 이후 Flyway 체크섬 불일치는 repair 대신 기동 거부 |
 | 앞단 프록시의 겹 수 | `IDEM_TRUSTED_PROXIES` | — (Kubernetes 에서는 적지 않는다 — 오른쪽) | 0 | 2.0: 요청을 보낸 쪽의 주소를 정한다 — 요청 한도의 열쇠와 감사에 남는 주소다. 0 은 소켓의 주소, 1 은 프록시가 붙인 `X-Forwarded-For` 의 마지막 값. **compose 설치본을 리버스 프록시 뒤에 두면 그 겹 수로 바꾸고, 앱의 포트는 프록시에서만 닿게 한다** — 0 으로 두면 모든 요청이 프록시의 주소로 세어지고(주소당 한도가 전체의 한도가 된다), 실제보다 크게 적거나 앱의 포트가 바로 닿으면 요청이 주소를 지어낸다. **Kubernetes(Helm)**: Spring Boot 가 Tomcat 의 전달 헤더 처리를 기본으로 켠다 — Tomcat 이 인그레스가 붙인 값에서 주소를 고른다(사설 대역의 주소는 프록시로 본다. 좁히려면 `server.tomcat.remoteip.internal-proxies`). 그 처리와 겹 수를 함께 켜면 기동하지 않는다 |
 | hub 인증 엔드포인트 한도 | `IDEM_HUB_AUTH_RL_ENABLED` / `_TPS` / `_PER_MIN` / `_DAILY` | `hub.config` (env 그대로) | true / 100 / 3000 / 0 | 로그인 · 로그아웃 프런트와 인증 API 의 주소당 한도(초 · 분 · 일). 2.0: 기본값을 넉넉하게 했다(종전 20 / 100 / 1000) — 한 기관의 이용자는 같은 주소(NAT)로 온다. 일별 0 은 세지 않는다. Redis 장애 시 503 |
+| 자체 발급 엔진 (2.0) | `IDEM_GATE_ISSUER_ENABLED` / `IDEM_GATE_KMS_PROVIDER` | `gate.issuer.enabled` / `gate.kms.enabled` · `gate.kms.provider` | true / local | gate 가 표준 OIDC 토큰을 발급한다. issuer 는 gate 의 공개 URL(경로 없이)이고 client_id 는 서비스 코드다. 서명 키는 gate 가 만들어 KMS 로 봉인해 DB 에 두고 회전한다 — 기본은 로컬 마스터 키(§2 `IDEM_GATE_KMS_MASTER_KEY`), Vault Transit 은 `vault`. false 면 발급 엔드포인트가 뜨지 않는다 |
+| 발급 엔진 서명 키의 회전 | `IDEM_GATE_ISSUER_KEY_ROTATION` / `_ANNOUNCE` / `_RETIRE` | `gate.config` (env 그대로) | 90d / 24h / 24h | 서명 키를 쓰는 기간 · 다음 키를 JWKS 에 미리 올려 두는 기간 · 물린 키를 JWKS 에 남겨 두는 기간. **서비스의 세션 절대 수명을 24시간보다 길게 잡으면 `_RETIRE` 도 그만큼 늘린다** — 물린 키가 지워지면 그 키로 서명한 ID 토큰으로 온 로그아웃(`id_token_hint`)을 확인하지 못한다 |
+| 내부망 RP 로 가는 로그아웃 통지 | `IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS` | `gate.config` (env 그대로) | false | Back-Channel Logout 을 받을 RP 의 주소가 내부 주소(루프백 · 사설망)로 풀리면 기본은 보내지 않는다. 기관의 RP 가 내부망에 있는 설치본만 true. 프로파일의 `backchannelLogoutUri` 는 IP 글자가 아니라 이름으로 적는다(hub 가 사설 IP 글자를 받지 않는다). 링크로컬(클라우드 메타데이터)은 켜도 막는다 |
+| 이용자 계정 로그인 (2.0) | `IDEM_HUB_LOCAL_LOGIN_ENABLED` / `IDEM_HUB_LOCAL_MFA_REQUIRED` / `IDEM_HUB_LOCAL_MFA_ISSUER` | `hub.config` (env 그대로) | true / false / Idem | 이용자용 아이디 · 비밀번호 로그인(인증 수단 `LOCAL_PASSWORD`). 계정은 관리 콘솔의 "이용자 계정"에서 만든다(전역 SYSTEM_ADMIN). false 면 계정 관리만 되고 로그인 화면에는 나오지 않는다. `_MFA_REQUIRED=true` 면 모든 계정이 2단계(TOTP)를 등록한다 — false 면 서비스가 L2 이상을 청할 때와 이미 등록한 계정만. `_MFA_ISSUER` 는 인증 앱에 보이는 이름 |
 | gate 발급 엔드포인트 한도 | `IDEM_GATE_ISSUER_RL_ENABLED` / `_PER_SECOND` / `_PER_MINUTE` / `_AUDITED_AUTH_FAILURES` | `gate.config` (env 그대로) | true / 100 / 3000 / 30 | 2.0(발급 엔진을 켰을 때): 인가 · 토큰 · introspect · revoke · userinfo · 로그아웃의 주소당 한도. 같은 주소로 나오는 기관이 여럿이거나 introspect 를 자주 부르는 기관이 있으면 올린다. Redis 장애 시 503. `_AUDITED_AUTH_FAILURES` 는 한 주소의 client 인증 실패를 분당 몇 건까지 감사에 적는가 — 넘긴 실패에는 답만 한다(요청을 막지는 않는다) |
 | gate 프런트 레이트리밋 | `IDEM_GATE_FRONT_RL_ENABLED` / `_PER_SECOND` / `_PER_MINUTE` / `_TRUST_XFF` | `gate.config.IDEM_GATE_FRONT_RL_*` (env 그대로) | true / 20 / 300 / false | 1.0.1: 공개 OIDC 엔드포인트(`/realms/**`) IP 당 한도. Ingress·리버스 프록시 뒤에서는 `_TRUST_XFF=true`(X-Forwarded-For 마지막 홉이 클라이언트). Redis 장애 시 503 |
 | 할당 변경 전파 | `IDEM_HUB_AUTHZ_EVENTS_POLL_ENABLED` / `_INTERVAL_MS` | `hub.config` | true / 5000 | 1.1: authz 아웃박스 피드를 폴링해 기관 웹훅 `ASSIGNMENT_CHANGED` 적재. Kafka 유무 무관 |
@@ -89,6 +94,7 @@ IDEM_HUB_CAST_PUBLIC_KEY=$(openssl pkey -in cast.pem -pubout -outform DER | base
 | 값 | 어디서 | 비고 |
 |---|---|---|
 | OIDC issuer | `{IDEM_PUBLIC_URL_GATE}/realms/idem` | Discovery `…/.well-known/openid-configuration` |
+| (2.0 개발분) 자체 발급 엔진의 issuer | `{IDEM_PUBLIC_URL_GATE}` (경로 없이). client_id 는 서비스 코드, secret 은 아래와 같은 값 | 전환기에는 두 issuer 가 함께 뜨고 둘 다 통한다. 관리 콘솔이 보이는 값은 아직 위(Keycloak)의 것이다 — Keycloak 을 걷어내는 PR(2h)에서 이쪽으로 바뀐다 |
 | client_id / client_secret | 관리 콘솔 서비스 상세 → OIDC client (secret 은 회전 때 한 번만 보인다) | `docs/onboarding-guide.md` |
 | Handoff 공개키·웹훅 서명 비밀 | 운영 매뉴얼 | Handoff/AGENT 연동 기관만 |
 | CAST 공개키 | `IDEM_HUB_CAST_PUBLIC_KEY` | 기관 간 SSO 상대 플랫폼만 |

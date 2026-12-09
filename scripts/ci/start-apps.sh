@@ -7,6 +7,8 @@
 #   LOG_DIR=/tmp/idem   WAIT=90(×3초)   JAR_DIR 는 저장소 루트(각 모듈 build/libs)
 #   hub 만 기본 프로파일: 스모크가 Mock 제공자(IDEM_PLUGINS_MOCK_AUTH_ENABLED=true)를 쓰는데 prod 는 fail-secure 가드가 Mock 을 거부한다.
 #   hub 의 prod 프로파일은 ci.yml 의 "hub prod 프로파일 기동" 단계가 Mock 없이 따로 확인한다.
+#   2.0 (2g): 설치본처럼 자체 발급 엔진(gate — 서명 키 봉인의 IDEM_GATE_KMS_MASTER_KEY 는 잡 환경에서 받는다)과
+#   아이디 · 비밀번호 로그인(hub)을 켠다.
 # ═══════════════════════════════════════════════════════════════════════════
 set -uo pipefail
 LOG_DIR="${LOG_DIR:-/tmp/idem}"
@@ -26,6 +28,7 @@ nohup java -Xmx384m -jar "$(jar idem-authz)" --server.port=8086 > "$LOG_DIR/auth
 # gate
 IDEM_HUB_BASE_URL=http://localhost:8083 KEYCLOAK_URL=http://localhost:8088 KEYCLOAK_REALM=idem IDEM_GATE_KEYCLOAK_CLIENT_ID=idem-gate \
   IDEM_GATE_KEYCLOAK_REDIRECT_URI=http://localhost:8081/api/v1/oidc/keycloak/callback IDEM_PUBLIC_URL_GATE=http://localhost:8081 \
+  IDEM_GATE_ISSUER_ENABLED=true IDEM_GATE_KMS_ENABLED=true IDEM_GATE_KMS_PROVIDER=local \
   nohup java -Xmx512m -jar "$(jar idem-gate)" --server.port=8081 > "$LOG_DIR/gate.log" 2>&1 &
 # hub
 IDEM_REGISTRY_BASE_URL=http://localhost:8082 IDEM_GATE_BASE_URL=http://localhost:8081 IDEM_HUB_AUTHZ_BASE_URL=http://localhost:8086 \
@@ -34,6 +37,7 @@ IDEM_REGISTRY_BASE_URL=http://localhost:8082 IDEM_GATE_BASE_URL=http://localhost
   KEYCLOAK_REDIRECT_URI=http://localhost:8083/api/v1/broker/callback IDEM_PUBLIC_URL_GATE=http://localhost:8081 \
   IDEM_PLATFORM_CODE=IDEM IDEM_PLUGINS_NICE_OACX_ENABLED=false IDEM_PLUGINS_ANYID_ENABLED=false \
   IDEM_HUB_KMS_ENABLED=true IDEM_HUB_KMS_PROVIDER=local \
+  IDEM_HUB_LOCAL_LOGIN_ENABLED=true \
   CORS_ORIGIN_DEV=http://localhost:3001 CORS_ORIGIN_PROD=http://localhost:3001 \
   SPRING_PROFILES_ACTIVE=default \
   nohup java -Xmx768m -jar "$(jar idem-hub)" --server.port=8083 > "$LOG_DIR/hub.log" 2>&1 &

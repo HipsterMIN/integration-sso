@@ -16,13 +16,17 @@
 #       ⑧a 지표(1.1.1 G1-4): 네 앱 관리 주소의 /actuator/prometheus 200 + jvm 지표 — 1.0.x 는 레지스트리 미등록이라 404 였다
 #       ⑧b 웹훅 서명 비밀 회전(1.1.1 G1-4): 기관 등록(webhookEndpoint) → rotate-secret(원문 1회) → 상태(봉인·지문, 원문 없음)
 #       ⑧c 할당 관리·기관 목록 페이징(1.1.1 G1-3): 목록 봉투·검색 → 직접 할당 → 역할 생성(201|409) → 부여 → 회수 → 해제 → 없는 서비스 404
+#       ⑨ 자체 발급 엔진(2.0 2g — gate 가 발급한다. issuer = gate 공개 URL, 경로 없이): Discovery · JWKS → 인가 코드(MOCK) → 토큰 · userinfo ·
+#          refresh 회전과 재사용 탐지 → SSO → RP 가 시작하는 로그아웃(세션의 토큰 폐기) → 이용자 계정(아이디 · 비밀번호: 임시 비밀번호 → 첫 로그인 변경)
+#          → 계정을 끄면 세션과 토큰이 끝난다 → 발급 엔진의 사건이 hub 의 감사에 남는다
 #       ⑧ 감사 조회(관리 행위가 남는다) → 로그아웃
 #
 #   HUB_URL GATE_URL REGISTRY_URL IDEM_AUTHZ_URL   기본 localhost:8083/8081/8082/8086
 #   HUB_MGMT_URL GATE_MGMT_URL REGISTRY_MGMT_URL IDEM_AUTHZ_MGMT_URL
 #                                              actuator 주소 — 관리 포트를 분리한 배포(Helm, IDEM_MANAGEMENT_PORT=9090)에서 ① 헬스가 이 주소를 본다.
 #                                              없으면 앱 주소와 같다(compose·로컬). 있으면 ②′ 는 앱 포트에 actuator 가 없음을 확인한다 (1.0.1 M7)
-#   ISSUER                                     기본 $GATE_URL/realms/idem
+#   ISSUER                                     기본 $GATE_URL/realms/idem — Keycloak 프런트(②·④)의 issuer. Keycloak 을 걷어내는 PR(2h)에서 없어진다
+#   OIDC_ISSUER                                기본 $GATE_URL — 자체 발급 엔진의 issuer(⑨). client_id 는 서비스 코드다
 #   IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD              관리자(admin) 비밀번호 (S7). IDEM_ADMIN_PASSWORD 가 있으면 그것을 쓴다
 #   IDEM_ADMIN_NEW_PASSWORD                    첫 로그인 비밀번호 변경이 요구되면 이 값으로(없으면 1회용 값을 만든다 — 다시 로그인할 수 없다)
 #   IDEM_ADMIN_TOTP_SECRET                     이미 2단계 등록된 관리자면 그 비밀 (첫 로그인은 스크립트가 등록한다)
@@ -41,6 +45,7 @@ GATE_MGMT_URL="${GATE_MGMT_URL:-$GATE_URL}"
 REGISTRY_MGMT_URL="${REGISTRY_MGMT_URL:-$REGISTRY_URL}"
 IDEM_AUTHZ_MGMT_URL="${IDEM_AUTHZ_MGMT_URL:-$IDEM_AUTHZ_URL}"
 ISSUER="${ISSUER:-$GATE_URL/realms/idem}"
+OIDC_ISSUER="${OIDC_ISSUER:-$GATE_URL}"
 SERVICE_CODE="${SERVICE_CODE:-SMOKE_RP}"
 EDITION="${IDEM_EDITION:-core}"
 CID="install-smoke-$(date +%s)"
@@ -105,6 +110,7 @@ status=$(curl -sf "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client" "${
 echo "$status" | jq -e '.redirectUris | index("https://rp.example.org/callback")' >/dev/null && ok "redirectUris 반영" || fail "redirectUris 미반영: $status"
 secret=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client/secret" "${adm[@]}" | jq -r '.clientSecret')
 [ -n "$secret" ] && [ "$secret" != "null" ] && [ ${#secret} -ge 16 ] && ok "client secret 회전 (길이 ${#secret})" || fail "secret 회전 실패"
+OIDC_SECRET="$secret"   # ⑨ 가 같은 secret 으로 자체 발급 엔진의 토큰 엔드포인트를 부른다 (secret 하나가 두 길에서 통한다 — 2d-1)
 
 echo "④ gate 프런트 → Keycloak 로그인 화면 (client 존재·PKCE 사전검사)"
 challenge=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' | cut -c1-43)
@@ -311,6 +317,150 @@ echo "$lst" | jq -e --arg u "$AS_USER" '[.items[] | select(.status=="ACTIVE") | 
 code=$(curl -s -o /tmp/smoke-asg404.json -w '%{http_code}' "$HUB_URL/api/v1/admin/services/NO_SUCH_SVC_$$/assignments" "${adm[@]}")
 [ "$code" = "404" ] && grep -q 'E-AGENCY-307' /tmp/smoke-asg404.json && ok "없는 서비스의 할당 목록 404 E-AGENCY-307" || fail "없는 서비스 할당 목록이 $code: $(cat /tmp/smoke-asg404.json)"
 
+echo "⑨ 자체 발급 엔진 (2.0) — gate 가 표준 OIDC 토큰을 발급한다 (issuer = $OIDC_ISSUER)"
+RP_CB="https://rp.example.org/callback"; RP_CB_ENC="https%3A%2F%2Frp.example.org%2Fcallback"
+CLIENT_ID="$SERVICE_CODE"   # 자체 발급 엔진의 client 는 서비스 프로파일 그 자체다 — client_id 는 서비스 코드, secret 은 ③ 에서 회전한 것
+disc=$(curl -sf "$GATE_URL/.well-known/openid-configuration") || fail "발급 엔진의 Discovery 응답 없음 (IDEM_GATE_ISSUER_ENABLED=true?)"
+[ "$(echo "$disc" | jq -r .issuer)" = "$OIDC_ISSUER" ] && ok "issuer = $OIDC_ISSUER" || fail "issuer 불일치: $(echo "$disc" | jq -r .issuer) (기대 $OIDC_ISSUER)"
+for k in authorization_endpoint token_endpoint jwks_uri userinfo_endpoint end_session_endpoint introspection_endpoint revocation_endpoint; do
+  v=$(echo "$disc" | jq -r ".$k")
+  case "$v" in "$OIDC_ISSUER"/*) ;; *) fail "$k 가 issuer 아래가 아님: $v" ;; esac
+done
+ok "엔드포인트 7개가 issuer 아래에 있다"
+echo "$disc" | jq -e '(.code_challenge_methods_supported | index("S256")) != null and .backchannel_logout_supported == true' >/dev/null \
+  && ok "PKCE S256 · Back-Channel Logout" || fail "Discovery 내용 이상: $disc"
+ep() { echo "$disc" | jq -r ".$1"; }
+kids=$(curl -sf "$(ep jwks_uri)" | jq -c '[.keys[].kid]') || fail "JWKS 응답 없음"
+[ "$(echo "$kids" | jq length)" -ge 1 ] && ok "JWKS 에 서명 키 $(echo "$kids" | jq length)개" || fail "JWKS 가 비어 있다"
+
+# 브라우저 흉내: gate · hub 안의 302 를 따라가다가 화면(200)이나 바깥 주소(RP)에서 멈춘다 → B_CODE · B_URL. 본문은 /tmp/smoke-oidc-body, 헤더는 /tmp/smoke-oidc-head
+browse() {
+  local jar=$1 loc=$2 hops=0 resp next
+  while [ $hops -lt 12 ]; do
+    hops=$((hops+1))
+    resp=$(curl -s -o /tmp/smoke-oidc-body -D /tmp/smoke-oidc-head -w '%{http_code} %{redirect_url}' -b "$jar" -c "$jar" "$loc")
+    B_CODE=${resp%% *}; next=${resp#* }
+    case "$B_CODE" in
+      302|303) [ -n "$next" ] || fail "$B_CODE 인데 Location 없음: $loc"
+               case "$next" in "$GATE_URL"/*|"$HUB_URL"/*) loc="$next";; *) B_URL="$next"; return 0;; esac;;
+      *) B_URL="$loc"; return 0;;
+    esac
+  done
+  fail "리다이렉트가 12번을 넘었다: $loc"
+}
+qp() { echo "$1" | sed -n "s/.*[?&]$2=\([^&]*\).*/\1/p"; }   # 주소의 쿼리 값
+pkce() {   # → PKCE_VERIFIER · PKCE_CHALLENGE
+  PKCE_VERIFIER=$(python3 -c "import secrets; print(secrets.token_urlsafe(48))")
+  PKCE_CHALLENGE=$(python3 -c "import sys,hashlib,base64; print(base64.urlsafe_b64encode(hashlib.sha256(sys.argv[1].encode()).digest()).rstrip(b'=').decode())" "$PKCE_VERIFIER")
+}
+authorize_url() {   # $1 state  $2 nonce
+  echo "$(ep authorization_endpoint)?response_type=code&client_id=$CLIENT_ID&redirect_uri=$RP_CB_ENC&scope=openid&state=$1&nonce=$2&code_challenge=$PKCE_CHALLENGE&code_challenge_method=S256"
+}
+# 인가 요청 → 로그인 프런트. 인증 수단이 둘 이상이면 선택 화면이 나온다 — 거기서 $2 를 고른다. 끝나면 B_URL 은 그 수단의 화면이거나 RP 의 콜백이다
+oidc_start() {   # $1 jar  $2 provider  $3 state  $4 nonce
+  browse "$1" "$(authorize_url "$3" "$4")"
+  case "$B_URL" in "$HUB_URL/api/v1/handoff/login/oidc?"*)
+    [ "$B_CODE" = 200 ] || fail "로그인 프런트 진입이 $B_CODE: $(head -c 300 /tmp/smoke-oidc-body)"
+    browse "$1" "$HUB_URL/api/v1/handoff/login/start?req=$(qp "$B_URL" req)&provider=$2";;
+  esac
+}
+token() {   # 폼 필드들 → /tmp/smoke-oidc-token.json · T_CODE
+  T_CODE=$(curl -s -o /tmp/smoke-oidc-token.json -w '%{http_code}' -u "$CLIENT_ID:$OIDC_SECRET" -X POST "$(ep token_endpoint)" "$@")
+}
+exchange() {   # $1 = RP 콜백 주소(code 가 들어 있다) → id_token · access_token · refresh_token 을 IDT · AT · RT 에
+  local code; code=$(qp "$1" code); [ -n "$code" ] || fail "code 없음: $1"
+  token --data-urlencode grant_type=authorization_code --data-urlencode "code=$code" --data-urlencode "redirect_uri=$RP_CB" --data-urlencode "code_verifier=$PKCE_VERIFIER"
+  [ "$T_CODE" = 200 ] || fail "코드 교환 $T_CODE: $(cat /tmp/smoke-oidc-token.json)"
+  IDT=$(jq -r .id_token /tmp/smoke-oidc-token.json); AT=$(jq -r .access_token /tmp/smoke-oidc-token.json); RT=$(jq -r '.refresh_token // empty' /tmp/smoke-oidc-token.json)
+}
+jwt_part() { python3 -c "import sys,base64,json; p=sys.argv[1].split('.')[int(sys.argv[2])]; print(json.dumps(json.loads(base64.urlsafe_b64decode(p+'='*(-len(p)%4)))))" "$1" "$2"; }
+introspect() { curl -s -u "$CLIENT_ID:$OIDC_SECRET" -X POST "$(ep introspection_endpoint)" --data-urlencode "token=$1" | jq -r '.active'; }
+until_inactive() {   # $1 token — 세션 종료는 hub 의 큐에서 gate 로 간다(5초 주기). 30초까지 기다린다 → WAITED
+  for WAITED in $(seq 0 30); do [ "$(introspect "$1")" = false ] && return 0; sleep 1; done; return 1
+}
+
+# ⑨-1 MOCK 으로 로그인: 인가 코드 → 토큰 → userinfo → refresh 회전 · 재사용 탐지
+jar=$(mktemp); pkce; nonce="n1-$RANDOM$RANDOM"
+oidc_start "$jar" MOCK smoke-oidc-1 "$nonce"
+case "$B_URL" in "$RP_CB?"*) ok "인가 요청 → 로그인 프런트 → MOCK → RP 콜백으로 복귀";; *) fail "RP 콜백 복귀 아님($B_CODE): $B_URL $(head -c 300 /tmp/smoke-oidc-body)";; esac
+[ "$(qp "$B_URL" state)" = "smoke-oidc-1" ] && ok "state 되돌림" || fail "state 없음: $B_URL"
+exchange "$B_URL"; ok "코드 교환 200 (client_secret_basic · PKCE)"
+claims=$(jwt_part "$IDT" 1); kid=$(jwt_part "$IDT" 0 | jq -r .kid)
+echo "$kids" | jq -e --arg k "$kid" 'index($k) != null' >/dev/null && ok "id_token 의 kid 가 JWKS 에 있다" || fail "kid $kid 가 JWKS 에 없다: $kids"
+echo "$claims" | jq -e --arg iss "$OIDC_ISSUER" --arg aud "$CLIENT_ID" --arg n "$nonce" \
+  '.iss == $iss and ([.aud] | flatten | index($aud)) != null and .nonce == $n and (.sub | length) > 0 and (.sid | length) > 0' >/dev/null \
+  && ok "id_token: iss · aud · nonce · sub · sid" || fail "id_token 클레임 이상: $claims"
+ui=$(curl -s -o /tmp/smoke-oidc-ui.json -w '%{http_code}' -H "Authorization: Bearer $AT" "$(ep userinfo_endpoint)")
+[ "$ui" = 200 ] && [ "$(jq -r .sub /tmp/smoke-oidc-ui.json)" = "$(echo "$claims" | jq -r .sub)" ] && ok "userinfo 200 — sub 가 id_token 과 같다" || fail "userinfo $ui: $(cat /tmp/smoke-oidc-ui.json)"
+[ "$(introspect "$AT")" = true ] && ok "introspect: access token 이 살아 있다" || fail "introspect 가 active 가 아니다"
+# 요청 주소(2e-4b): 틀린 secret 으로, 지어낸 X-Forwarded-For 를 달고 한 번 부른다. 그 실패가 감사에 남을 때의 주소를 ⑨-4 에서 본다
+c=$(curl -s -o /dev/null -w '%{http_code}' -u "$CLIENT_ID:wrong-$RANDOM$RANDOM" -H 'X-Forwarded-For: 203.0.113.77' -X POST "$(ep token_endpoint)" --data-urlencode grant_type=authorization_code --data-urlencode code=none)
+[ "$c" = 401 ] && ok "틀린 client secret 은 401" || fail "틀린 client secret 이 $c"
+[ -n "$RT" ] || fail "refresh token 이 없다: $(jq -c keys /tmp/smoke-oidc-token.json)"
+token --data-urlencode grant_type=refresh_token --data-urlencode "refresh_token=$RT"
+[ "$T_CODE" = 200 ] || fail "refresh $T_CODE: $(cat /tmp/smoke-oidc-token.json)"
+at2=$(jq -r .access_token /tmp/smoke-oidc-token.json); rt2=$(jq -r .refresh_token /tmp/smoke-oidc-token.json)
+[ -n "$rt2" ] && [ "$rt2" != "$RT" ] && ok "refresh 200 — refresh token 이 회전했다" || fail "refresh token 이 회전하지 않았다"
+token --data-urlencode grant_type=refresh_token --data-urlencode "refresh_token=$RT"
+[ "$T_CODE" = 400 ] && [ "$(jq -r .error /tmp/smoke-oidc-token.json)" = invalid_grant ] && ok "물러난 refresh token 을 다시 내면 400 invalid_grant" || fail "물러난 refresh token 이 $T_CODE: $(cat /tmp/smoke-oidc-token.json)"
+[ "$(introspect "$at2")" = false ] && ok "재사용 탐지 — 그 로그인이 받은 토큰이 모두 폐기됐다" || fail "재사용 뒤에도 토큰이 살아 있다"
+
+# ⑨-2 SSO 와 RP 가 시작하는 로그아웃
+pkce; browse "$jar" "$(authorize_url smoke-oidc-2 "n2-$RANDOM")"
+case "$B_URL" in "$RP_CB?"*) ok "두 번째 인가 요청은 화면 없이 복귀 (SSO)";; *) fail "SSO 가 아니다($B_CODE): $B_URL";; esac
+exchange "$B_URL"
+browse "$jar" "$(ep end_session_endpoint)?id_token_hint=$IDT&post_logout_redirect_uri=https%3A%2F%2Frp.example.org%2F&state=smoke-bye"
+case "$B_URL" in "https://rp.example.org/?"*state=smoke-bye*) ok "RP 가 시작한 로그아웃 → post_logout_redirect_uri 로 복귀";; *) fail "로그아웃 복귀 아님($B_CODE): $B_URL $(head -c 300 /tmp/smoke-oidc-body)";; esac
+until_inactive "$AT" && ok "로그아웃 뒤 그 세션의 토큰 폐기 (${WAITED}s)" || fail "로그아웃 30초 뒤에도 토큰이 살아 있다"
+pkce; browse "$jar" "$(authorize_url smoke-oidc-3 "n3-$RANDOM")"
+case "$B_URL" in "$HUB_URL/api/v1/handoff/login/oidc?"*) ok "로그아웃 뒤의 인가 요청은 다시 로그인 화면";; *) fail "로그아웃 뒤에도 화면 없이 지나간다($B_CODE): $B_URL";; esac
+rm -f "$jar"
+
+# ⑨-3 이용자 계정(아이디 · 비밀번호)으로 로그인: 임시 비밀번호 → 첫 로그인 변경 → 토큰. 계정을 끄면 세션과 토큰이 끝난다
+curl -sf "$HUB_URL/api/v1/auth/providers" | jq -e '[.[].code] | index("LOCAL_PASSWORD") != null' >/dev/null \
+  && ok "providers 에 LOCAL_PASSWORD" || fail "LOCAL_PASSWORD 인증 수단 없음 (IDEM_HUB_LOCAL_LOGIN_ENABLED=true?)"
+lu="smoke$(date +%s)"
+c=$(curl -s -o /tmp/smoke-la.json -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/local-accounts" -H 'Content-Type: application/json' "${adm[@]}" -d "{\"username\":\"$lu\",\"displayName\":\"설치 스모크\"}")
+[ "$c" = 201 ] && ok "이용자 계정 생성 ($lu)" || fail "이용자 계정 생성 $c: $(cat /tmp/smoke-la.json)"
+la_id=$(jq -r .account.accountId /tmp/smoke-la.json); la_tmp=$(jq -r .temporaryPassword /tmp/smoke-la.json); rm -f /tmp/smoke-la.json
+la_new="Sm0ke-$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)-x"
+jar=$(mktemp); pkce; nonce="n4-$RANDOM$RANDOM"
+oidc_start "$jar" LOCAL_PASSWORD smoke-oidc-4 "$nonce"
+case "$B_URL" in "$HUB_URL/api/v1/handoff/login/local?"*) [ "$B_CODE" = 200 ] && ok "아이디 · 비밀번호 화면" || fail "아이디 · 비밀번호 화면이 $B_CODE";; *) fail "아이디 · 비밀번호 화면이 아니다($B_CODE): $B_URL";; esac
+ltx=$(qp "$B_URL" tx)
+# 로그인을 그 브라우저에 묶는 쿠키 — Secure 라서 http 주소에서는 curl 의 쿠키 통에 남지 않을 수 있다. 헤더에서 꺼내 직접 싣는다
+lck=$(grep -i '^set-cookie: idemLocalLogin=' /tmp/smoke-oidc-head | head -1 | sed 's/^[^=]*=\([^;]*\).*/\1/' | tr -d '\r')
+[ -n "$lck" ] || fail "로그인을 브라우저에 묶는 쿠키(idemLocalLogin)가 없다"
+lpost() { curl -s -o /tmp/smoke-oidc-body -w '%{http_code}' -H "Cookie: idemLocalLogin=$lck" -X POST "$HUB_URL/api/v1/handoff/login/local/$1" "${@:2}"; }
+c=$(lpost password --data-urlencode "tx=$ltx" --data-urlencode "username=$lu" --data-urlencode "password=x$la_tmp")
+grep -q 'name="password"' /tmp/smoke-oidc-body && ok "틀린 비밀번호는 같은 화면으로 ($c)" || fail "틀린 비밀번호의 응답이 이상하다($c): $(head -c 300 /tmp/smoke-oidc-body)"
+c=$(lpost password --data-urlencode "tx=$ltx" --data-urlencode "username=$lu" --data-urlencode "password=$la_tmp")
+grep -q 'name="newPassword"' /tmp/smoke-oidc-body && ok "임시 비밀번호 → 비밀번호 변경 화면 ($c)" || fail "비밀번호 변경 화면이 아니다($c): $(head -c 300 /tmp/smoke-oidc-body)"
+c=$(lpost change-password --data-urlencode "tx=$ltx" --data-urlencode "newPassword=$la_new" --data-urlencode "confirmPassword=$la_new")
+next=$(python3 -c "import sys,re,html; m=re.search(r'http-equiv=\"refresh\" content=\"0;url=([^\"]+)\"', open(sys.argv[1], encoding='utf-8').read()); print(html.unescape(m.group(1)) if m else '')" /tmp/smoke-oidc-body)
+[ -n "$next" ] && ok "비밀번호 변경 → 로그인 프런트로 이어 간다" || fail "비밀번호 변경 뒤의 응답이 이상하다($c): $(head -c 300 /tmp/smoke-oidc-body)"
+browse "$jar" "$next"
+case "$B_URL" in "$RP_CB?"*) ok "RP 콜백으로 복귀";; *) fail "RP 콜백 복귀 아님($B_CODE): $B_URL $(head -c 300 /tmp/smoke-oidc-body)";; esac
+exchange "$B_URL"; claims=$(jwt_part "$IDT" 1)
+echo "$claims" | jq -e --arg n "$nonce" '.nonce == $n and (.amr | index("LOCAL_PASSWORD")) != null' >/dev/null && ok "id_token: amr 에 LOCAL_PASSWORD, acr=$(echo "$claims" | jq -r .acr)" || fail "id_token 클레임 이상: $claims"
+c=$(curl -s -o /tmp/smoke-la.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/local-accounts/$la_id" -H 'Content-Type: application/json' "${adm[@]}" -d '{"status":"DISABLED"}')
+[ "$c" = 200 ] && [ "$(jq -r .status /tmp/smoke-la.json)" = DISABLED ] && ok "이용자 계정 사용 중지" || fail "계정 사용 중지 $c: $(cat /tmp/smoke-la.json)"
+until_inactive "$AT" && ok "계정을 끄면 그 계정의 세션과 토큰이 끝난다 (${WAITED}s)" || fail "계정을 끈 지 30초 뒤에도 토큰이 살아 있다"
+rm -f "$jar" /tmp/smoke-la.json /tmp/smoke-oidc-body /tmp/smoke-oidc-head /tmp/smoke-oidc-token.json /tmp/smoke-oidc-ui.json
+
+# ⑨-4 발급 엔진의 사건이 hub 의 감사에 남는다 (gate 의 줄 → hub, 5초 주기)
+for i in $(seq 1 30); do
+  audit=$(curl -sf "$HUB_URL/api/v1/admin/audit?category=OIDC&size=50" "${adm[@]}") || fail "감사(OIDC) 조회 실패"
+  echo "$audit" | jq -e '[.items[].action] | (index("OIDC_TOKEN_ISSUED") != null and index("OIDC_REFRESH_TOKEN_REUSED") != null and index("OIDC_SESSION_TOKENS_REVOKED") != null and index("OIDC_CLIENT_AUTH_FAILED") != null)' >/dev/null && break
+  sleep 1
+done
+for a in OIDC_TOKEN_ISSUED OIDC_REFRESH_TOKEN_REUSED OIDC_SESSION_TOKENS_REVOKED; do
+  echo "$audit" | jq -e --arg a "$a" '[.items[].action] | index($a) != null' >/dev/null && ok "감사에 $a" || fail "감사에 $a 없음: $(echo "$audit" | jq -c '[.items[].action] | unique')"
+done
+caf=$(echo "$audit" | jq -c '[.items[] | select(.action == "OIDC_CLIENT_AUTH_FAILED") | (.sourceIp // "")]')
+echo "$caf" | jq -e '(length >= 1) and all(.[]; . != "" and . != "203.0.113.77")' >/dev/null \
+  && ok "감사에 OIDC_CLIENT_AUTH_FAILED — 남은 주소는 지어낸 X-Forwarded-For 가 아니다 ($(echo "$caf" | jq -r '.[0]'))" || fail "client 인증 실패의 감사 주소가 이상하다(지어낸 값이면 203.0.113.77): $caf"
+
 echo "⑧ 감사 조회 → 로그아웃"
 sleep 1   # 감사 발행은 비동기
 audit=$(curl -sf "$HUB_URL/api/v1/admin/audit?category=ADMIN&size=50" "${adm[@]}") || fail "감사 조회 실패"
@@ -324,4 +474,4 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/aut
 code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/api/v1/admin/auth/me" "${adm[@]}")
 [ "$code" = "401" ] && ok "로그아웃 뒤 세션은 401" || fail "로그아웃 뒤 세션이 $code"
 
-echo "설치본 스모크 통과 — hub=$HUB_URL gate=$GATE_URL registry=$REGISTRY_URL authz=$IDEM_AUTHZ_URL issuer=$ISSUER"
+echo "설치본 스모크 통과 — hub=$HUB_URL gate=$GATE_URL registry=$REGISTRY_URL authz=$IDEM_AUTHZ_URL issuer=$OIDC_ISSUER (Keycloak 프런트 $ISSUER)"
