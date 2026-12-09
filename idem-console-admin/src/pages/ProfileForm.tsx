@@ -79,7 +79,7 @@ export function ProfileForm({ initial, base, codeLocked, busy, onSubmit, aiEnabl
 
           <h3>연동 프로토콜</h3>
           <div className="grid3">
-            <Field label="유형" hint="OIDC_RP: 표준 OIDC(Keycloak client 자동 프로비저닝). DIRECT 등: Handoff 티켓"><select value={f.type} onChange={(e) => up('type', e.target.value as Form['type'])}>{PROTOCOL_TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
+            <Field label="유형" hint="OIDC_RP: 표준 OIDC(이 프로파일이 곧 client — client_id 는 서비스 코드, secret 은 저장 뒤 서비스 상세에서 발급). DIRECT 등: Handoff 티켓"><select value={f.type} onChange={(e) => up('type', e.target.value as Form['type'])}>{PROTOCOL_TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
           </div>
           {oidc ? (
             <div className="grid2">

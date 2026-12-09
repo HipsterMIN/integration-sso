@@ -8,7 +8,6 @@ import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEntity;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.repository.AgencyMetaJpaRepository;
 import io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore;
-import io.github.hipstermin.idem.hub.protocol.oidcrp.OidcRpClientProvisioner;
 import io.github.hipstermin.idem.hub.tenant.TenantJpaRepository;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,7 +43,6 @@ public class ServiceProfileService {
     private final ServiceProfileValidator  validator;
     private final JdbcTemplate            jdbcTemplate;
     private final AuditLogPublisher       auditLogPublisher;
-    private final OidcRpClientProvisioner oidcRpProvisioner;
     private final OidcClientSecretStore   oidcClientSecrets;
 
     @Transactional(readOnly = true)
@@ -95,12 +93,8 @@ public class ServiceProfileService {
         mapper.applyToEntity(requested, entity);
         AgencyMetaJpaEntity saved = jpaRepository.save(entity);
 
-        // S6: OIDC_RP 면 같은 트랜잭션에서 Keycloak client 를 맞춘다 — 실패(E-IDO-122)는 저장을 되돌린다.
-        // OIDC_RP 가 아니고 이전에도 아니었으면 Keycloak 을 부르지 않는다(Keycloak 없는 설치본·테스트 무영향)
-        if (requested.protocol().type() == IntegrationType.OIDC_RP || previousType == IntegrationType.OIDC_RP) {
-            oidcRpProvisioner.sync(requested, adminId, correlationId);
-        }
-        // 2.0 (PR-2.0-2d-1): 표준 OIDC 를 그만 쓰는 서비스의 client secret 은 지운다 — 유형을 되돌렸을 때 옛 secret 이 되살아나지 않게
+        // 표준 OIDC(OIDC_RP)의 client 는 이 프로파일 그 자체다(2.0 PR-2.0-2h-1) — 저장하면서 따로 만들거나 맞출 것이 없다.
+        // 표준 OIDC 를 그만 쓰는 서비스의 client secret 은 지운다 — 유형을 되돌렸을 때 옛 secret 이 되살아나지 않게(PR-2.0-2d-1)
         if (previousType == IntegrationType.OIDC_RP && requested.protocol().type() != IntegrationType.OIDC_RP) {
             oidcClientSecrets.deleteAll(serviceCode);
         }

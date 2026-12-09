@@ -8,7 +8,7 @@ import java.util.Map;
  * 1.1: 할당 정책의 <b>단일 해석기</b> — 발급 경로 넷(Handoff 페이로드·OIDC 토큰 교환·CAST·AssignmentRule)이 같은 답을 내게 한다.
  *
  * <p>종전에는 {@code AssignmentRule} 만 프로파일 {@code policy.rules[{type:ASSIGNMENT, params}]} 의 파라미터로 블록을 덮어썼고
- * 상태 계산(PolicyEngineImpl·OidcRpAccessService·CastTokenServiceImpl)은 {@code policy.assignment} 만 봐서, 규칙 파라미터로
+ * 상태 계산(PolicyEngineImpl·OidcAccessEvaluator·CastTokenServiceImpl)은 {@code policy.assignment} 만 봐서, 규칙 파라미터로
  * {@code required=false} 를 주면 규칙은 통과시키는데 상태는 할당 기준으로 나오는 불일치가 있었다(S8-b PR-2 남긴 것).
  *
  * <p>이제 규칙 파라미터는 프로파일 블록을 <b>조이기만</b> 한다: {@code required} 는 OR, {@code selfSignup} 은 AND.

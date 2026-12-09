@@ -316,10 +316,10 @@ phase_smoke() {
   local code
   code=$(curl -s --cacert "$OUT_DIR/ca.crt" -o /dev/null -w '%{http_code}' "$CONSOLE_PUBLIC/")
   [ "$code" = 200 ] && ok "관리 콘솔 $CONSOLE_PUBLIC → 200" || fail "관리 콘솔이 $code"
-  code=$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST_GATE:$HTTP_PORT/realms/idem/.well-known/openid-configuration")
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST_GATE:$HTTP_PORT/.well-known/openid-configuration")
   case "$code" in 308|301|302) ok "HTTP → HTTPS 리다이렉트 ($code)";; *) echo "  ℹ HTTP 요청 응답 $code (컨트롤러 설정에 따라 다르다)";; esac
   CURL_CA_BUNDLE="$OUT_DIR/ca.crt" \
-  HUB_URL="$HUB_PUBLIC" GATE_URL="$GATE_PUBLIC" ISSUER="$GATE_PUBLIC/realms/idem" \
+  HUB_URL="$HUB_PUBLIC" GATE_URL="$GATE_PUBLIC" \
   REGISTRY_URL=http://127.0.0.1:18082 IDEM_AUTHZ_URL=http://127.0.0.1:18086 \
   HUB_MGMT_URL=http://127.0.0.1:19093 GATE_MGMT_URL=http://127.0.0.1:19091 REGISTRY_MGMT_URL=http://127.0.0.1:19092 IDEM_AUTHZ_MGMT_URL=http://127.0.0.1:19096 \
   IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD="$admin_pw" IDEM_REGISTRY_INTERNAL_API_KEY="$reg_key" IDEM_HUB_INTERNAL_SIG_SECRET="$sig_secret" IDEM_EDITION=core SERVICE_CODE=K8S_RP \
@@ -343,13 +343,14 @@ phase_upgrade() {
   local prov; prov=$(providers)
   if echo "$prov" | jq -e '[.[].code] | index("MOCK")' >/dev/null; then fail "prod 전환 뒤에도 MOCK 제공자가 있다: $prov"; fi
   ok "MOCK 제공자 없음 (prod 프로파일 + IDEM_PLUGINS_MOCK_AUTH_ENABLED=false)"
-  local iss; iss=$(curl -sf --cacert "$OUT_DIR/ca.crt" "$GATE_PUBLIC/realms/idem/.well-known/openid-configuration" | jq -r .issuer)
-  [ "$iss" = "$GATE_PUBLIC/realms/idem" ] && ok "Discovery issuer = $iss" || fail "issuer: $iss"
   # 2.0 (2g): 자체 발급 엔진 — 운영 전환(prod 프로파일)으로 gate 가 다시 떠도 같은 서명 키를 연다(Secret 의 마스터 키 · DB 의 봉인된 키)
-  iss=$(curl -sf --cacert "$OUT_DIR/ca.crt" "$GATE_PUBLIC/.well-known/openid-configuration" | jq -r .issuer)
+  local iss; iss=$(curl -sf --cacert "$OUT_DIR/ca.crt" "$GATE_PUBLIC/.well-known/openid-configuration" | jq -r .issuer)
   [ "$iss" = "$GATE_PUBLIC" ] && ok "자체 발급 엔진 Discovery issuer = $iss" || fail "자체 발급 엔진 issuer: $iss"
   local nkeys; nkeys=$(curl -sf --cacert "$OUT_DIR/ca.crt" "$GATE_PUBLIC/oauth2/jwks" | jq '.keys | length')
   [ "${nkeys:-0}" -ge 1 ] && ok "JWKS 서명 키 $nkeys개" || fail "JWKS 가 비어 있다"
+  # 2.0 (2h-1): 1.2 의 Keycloak 프런트(issuer = {gate}/realms/idem)는 없다 — Ingress 를 지나 gate 가 404 로 답한다
+  local kcfront; kcfront=$(curl -s --cacert "$OUT_DIR/ca.crt" -o /dev/null -w '%{http_code}' "$GATE_PUBLIC/realms/idem/.well-known/openid-configuration")
+  [ "$kcfront" = 404 ] && ok "Keycloak 프런트 경로 없음 (/realms/idem → 404)" || fail "Keycloak 프런트 경로가 $kcfront"
   kc get job idem-db-init >/dev/null 2>&1 && echo "  ℹ pre-upgrade Job idem-db-init 이 아직 남아 있다" || ok "pre-upgrade 훅 Job 실행·정리 (hook-succeeded 삭제)"
   phase_end upgrade
 }

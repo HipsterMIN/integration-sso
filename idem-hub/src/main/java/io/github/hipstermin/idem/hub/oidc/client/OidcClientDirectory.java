@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 /**
  * 자체 발급 엔진의 client 목록 — <b>client 는 서비스 프로파일 그 자체다</b>({@code docs/oidc-issuer-design.md} §6.5).
  * 따로 프로비저닝하는 것이 없으므로 프로파일과 어긋날 수 없다. {@code client_id} 는 서비스 코드다.
+ * gate 가 묻는 내부 API({@link OidcClientInternalController})와 관리 API({@link OidcClientAdminService})가 같은 목록을 본다.
  *
  * <p>표준 OIDC 유형({@code OIDC_RP})의 프로파일만 client 다. 다른 유형의 서비스 코드를 물으면 "없다" 고 답한다 —
  * Handoff 로 붙는 서비스가 표준 OIDC 로도 열리는 일은 없다.

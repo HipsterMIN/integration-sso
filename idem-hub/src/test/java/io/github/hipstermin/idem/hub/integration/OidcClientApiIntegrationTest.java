@@ -1,18 +1,8 @@
 package io.github.hipstermin.idem.hub.integration;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.post;
-import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.put;
-import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.github.tomakehurst.wiremock.client.WireMock;
-import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore;
 import java.nio.charset.StandardCharsets;
@@ -45,29 +35,27 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 2.0 PR-2.0-2d-1: 자체 발급 엔진(gate)의 client — secret 해시의 보관·회전(실제 PostgreSQL)과 gate 가 묻는 내부 API.
- * 전환기에는 secret 을 Keycloak 이 만들므로 Keycloak 은 WireMock 이다.
+ * 표준 OIDC client — 관리 API(상태 · secret 발급)와 secret 해시의 보관·회전(실제 PostgreSQL), 그리고 gate 가 묻는 내부 API.
+ *
+ * <p>2.0 PR-2.0-2d-1 에서 생겼고, PR-2.0-2h-1 에서 Keycloak 대역(WireMock)을 걷어냈다 — client 는 서비스 프로파일 그 자체이고
+ * secret 은 hub 가 만든다. 프로파일을 저장할 때도 secret 을 발급할 때도 바깥 시스템을 부르지 않는다.
  *
  * <p>테스트 인스턴스는 클래스에 하나다 — 관리자 로그인을 한 번만 한다. 메서드마다 새로 로그인하면 TOTP 재사용 방지 때문에
  * 네 번째 로그인부터 다음 30초 구간을 기다린다(이 클래스가 그렇게 4분 넘게 걸렸다).
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@DisplayName("2.0 — 표준 OIDC client: secret 해시 보관·회전과 gate 가 묻는 내부 API 통합 테스트 (PostgreSQL · Keycloak WireMock)")
+@DisplayName("2.0 — 표준 OIDC client: 관리 API(상태 · secret 발급) · secret 해시 보관·회전 · gate 가 묻는 내부 API 통합 테스트 (PostgreSQL)")
 class OidcClientApiIntegrationTest extends IntegrationTestBase {
 
     private static final String SIG_SECRET = "integration-test-internal-sig-secret";
+    private static final String ISSUER = "https://sso.example.org";
     private static final String CODE = "IT_2D1_OIDC";
     private static final String HANDOFF = "IT_2D1_DIRECT";
-    private static final String CLIENTS = "/admin/realms/idem/clients";
-    private static final String KC_UUID = "uuid-2d1";
     private static final Instant T0 = Instant.parse("2026-12-05T00:00:00Z");
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
-        registry.add("idem.hub.keycloak.base-url", () -> "http://localhost:" + wireMockServer.port());
-        registry.add("idem.hub.keycloak.realm", () -> "idem");
-        registry.add("idem.hub.oidc-rp.provisioner.client-secret", () -> "it-provisioner-secret");
-        registry.add("idem.hub.oidc-rp.issuer", () -> "https://sso.example.org/realms/idem");
+        registry.add("idem.hub.oidc.issuer", () -> ISSUER);
         registry.add("idem.hub.gate.internal-sig-secret", () -> SIG_SECRET);
     }
 
@@ -79,23 +67,11 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
 
     @BeforeEach
     void setUp() {
-        WireMock.configureFor("localhost", wireMockServer.port());
-        wireMockServer.resetAll();
+        wireMockServer.resetAll();     // 이 클래스는 바깥을 부르지 않는다 — 다른 클래스가 남긴 대역만 치운다
         for (String code : List.of(CODE, HANDOFF)) {
             jdbc.update("DELETE FROM idem_hub.agency_meta_history WHERE agency_code = ?", code);
             jdbc.update("DELETE FROM idem_hub.agency_meta WHERE agency_code = ?", code);     // secret 행은 FK 가 함께 지운다
         }
-        // Keycloak admin API: 토큰 → client 없음 → 생성(201) → 그 뒤로는 있음. 갱신(PUT)은 언제나 204
-        stubFor(post(urlEqualTo("/realms/idem/protocol/openid-connect/token")).willReturn(json(200, "{\"access_token\":\"prov-tok\",\"expires_in\":300}")));
-        stubFor(get(urlPathEqualTo(CLIENTS)).inScenario("kc").whenScenarioStateIs(Scenario.STARTED).willReturn(json(200, "[]")));
-        stubFor(post(urlEqualTo(CLIENTS)).inScenario("kc").whenScenarioStateIs(Scenario.STARTED)
-                .willReturn(aResponse().withStatus(201).withHeader("Location", "http://kc" + CLIENTS + "/" + KC_UUID)).willSetStateTo("created"));
-        stubFor(get(urlPathEqualTo(CLIENTS)).inScenario("kc").whenScenarioStateIs("created")
-                .willReturn(json(200, "[{\"id\":\"" + KC_UUID + "\",\"clientId\":\"idem-svc-" + CODE + "\",\"enabled\":true,"
-                        + "\"redirectUris\":[\"https://rp.example.org/cb\"]}]")));
-        stubFor(put(urlEqualTo(CLIENTS + "/" + KC_UUID)).willReturn(aResponse().withStatus(204)));
-        stubFor(get(urlEqualTo(CLIENTS + "/" + KC_UUID + "/protocol-mappers/models"))
-                .willReturn(json(200, "[{\"name\":\"idem-identity-provider\"},{\"name\":\"idem-service\"}]")));
     }
 
     // ── 저장소 (실제 PostgreSQL) ─────────────────────────────────────────────────
@@ -105,13 +81,16 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
     void store_overlapKeepsThePreviousUntilItExpires() {
         putProfile(HANDOFF, directProfile());
         assertThat(store.liveHashes(HANDOFF, T0)).isEmpty();
+        assertThat(store.currentIssuedAt(HANDOFF)).isEmpty();
 
         store.replace(HANDOFF, "h1", Duration.ZERO, "admin", T0);
         assertThat(store.liveHashes(HANDOFF, T0)).containsExactly("h1");
+        assertThat(store.currentIssuedAt(HANDOFF)).contains(T0);
 
         Instant t1 = T0.plusSeconds(600);
         store.replace(HANDOFF, "h2", Duration.ofHours(24), "admin", t1);
         assertThat(store.liveHashes(HANDOFF, t1)).as("지금의 것이 먼저").containsExactly("h2", "h1");
+        assertThat(store.currentIssuedAt(HANDOFF)).as("겹침 중인 옛 secret 이 아니라 지금의 것").contains(t1);
         assertThat(store.liveHashes(HANDOFF, t1.plus(Duration.ofHours(24)).minusSeconds(1))).containsExactly("h2", "h1");
         assertThat(store.liveHashes(HANDOFF, t1.plus(Duration.ofHours(24)))).as("겹침이 끝난 순간부터 옛 secret 은 받지 않는다").containsExactly("h2");
     }
@@ -196,7 +175,7 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
     @DisplayName("내부 API: 서명이 없거나 틀리면 답하지 않는다 — client 가 있는지도 알려 주지 않는다")
     void api_requiresTheInternalSignature() {
         putProfile(CODE, oidcProfile("ACTIVE", ""));
-        rotate("", "kc-secret-1");
+        rotate("");
 
         HttpHeaders none = new HttpHeaders();
         none.set("X-Correlation-Id", UUID.randomUUID().toString());
@@ -216,10 +195,11 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("내부 API: 없는 서비스 · Handoff 로 붙는 서비스 · 코드 꼴이 아닌 값은 404 다")
+    @DisplayName("내부 API: 없는 서비스 · Handoff 로 붙는 서비스 · 코드 꼴이 아닌 값 · 1.2 의 client_id(idem-svc-…)는 404 다")
     void api_unknownClientsAre404() {
         putProfile(HANDOFF, directProfile());
-        for (String client : List.of("IT_2D1_NOPE", HANDOFF, "idem-svc-" + CODE + "x", "A", "AG%20X")) {
+        putProfile(CODE, oidcProfile("ACTIVE", ""));
+        for (String client : List.of("IT_2D1_NOPE", HANDOFF, "idem-svc-" + CODE, "idem-svc-" + CODE + "x", "A", "AG%20X")) {
             ResponseEntity<String> res = client(client);
             assertThat(res.getStatusCode().value()).as("client=%s body=%s", client, res.getBody()).isEqualTo(404);
             assertThat(res.getBody()).as("404 에는 본문이 없다").isNull();
@@ -238,7 +218,7 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
                                                    "clientAuthMethod":"CLIENT_SECRET_POST"}},
                  "policy":{"minAuthLevel":"L1","session":{"idleMinutes":15,"absoluteMinutes":240}}}
                 """);
-        rotate("", "kc-secret-1");
+        String secret = rotate("").path("clientSecret").asString();
 
         ResponseEntity<String> res = client(CODE);
 
@@ -251,7 +231,7 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
         assertThat(body.path("serviceCode").asString()).isEqualTo(CODE);
         assertThat(body.path("active").asBoolean()).isTrue();
         assertThat(body.path("clientAuthMethod").asString()).isEqualTo("client_secret_post");
-        assertThat(texts(body.path("secretHashes"))).containsExactly(sha256("kc-secret-1"));
+        assertThat(texts(body.path("secretHashes"))).containsExactly(sha256(secret));
         assertThat(texts(body.path("redirectUris"))).containsExactly("https://rp.example.org/cb", "https://rp.example.org/cb2");
         assertThat(texts(body.path("postLogoutRedirectUris"))).containsExactly("https://rp.example.org/bye");
         assertThat(body.path("backchannelLogoutUri").asString()).isEqualTo("https://rp.example.org/bc");
@@ -273,50 +253,153 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
         assertThat(body.has("sessionPolicy")).isFalse();
     }
 
-    // ── 관리 API 의 회전 → 해시 ──────────────────────────────────────────────────
+    // ── 관리 API: 상태 ──────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("회전: secret 은 응답에서 한 번 보이고 hub 에는 해시만 남는다 — 겹침을 주면 옛 것과 함께, 주지 않으면 새 것만")
-    void rotation_storesOnlyTheHash() throws Exception {
+    @DisplayName("상태: 표준 OIDC 프로파일을 저장하면 곧 client 다 — client_id 는 서비스 코드, issuer 는 gate 의 공개 주소. secret 은 발급 전이다")
+    void status_profileIsTheClient() throws Exception {
         putProfile(CODE, oidcProfile("ACTIVE", ""));
 
-        assertThat(rotate("", "kc-secret-1").path("clientSecret").asString()).isEqualTo("kc-secret-1");
-        assertThat(hashes()).containsExactly(sha256("kc-secret-1"));
-        assertThat(jdbc.queryForList("SELECT secret_hash FROM idem_hub.oidc_client_secret WHERE service_code = ?", String.class, CODE))
-                .as("원문은 어디에도 없다").containsExactly(sha256("kc-secret-1"));
-        assertThat(jdbc.queryForObject("SELECT created_by FROM idem_hub.oidc_client_secret WHERE service_code = ?", String.class, CODE))
-                .as("누가 회전했는지 남는다").isNotBlank();
+        JsonNode before = status(CODE);
 
-        rotate("?overlapHours=24", "kc-secret-2");
-        assertThat(hashes()).containsExactly(sha256("kc-secret-2"), sha256("kc-secret-1"));
+        assertThat(before.propertyNames()).as("발급 전에는 secretRotatedAt 이 없다")
+                .containsExactlyInAnyOrder("serviceCode", "clientId", "issuer", "discoveryUrl", "provisioned", "enabled", "redirectUris", "secretIssued");
+        assertThat(before.path("serviceCode").asString()).isEqualTo(CODE);
+        assertThat(before.path("clientId").asString()).as("1.2 의 idem-svc-{code} 가 아니다").isEqualTo(CODE);
+        assertThat(before.path("issuer").asString()).isEqualTo(ISSUER);
+        assertThat(before.path("discoveryUrl").asString()).isEqualTo(ISSUER + "/.well-known/openid-configuration");
+        assertThat(before.path("provisioned").asBoolean()).isTrue();
+        assertThat(before.path("enabled").asBoolean()).isTrue();
+        assertThat(texts(before.path("redirectUris"))).containsExactly("https://rp.example.org/cb");
+        assertThat(before.path("secretIssued").asBoolean()).isFalse();
 
-        rotate("", "kc-secret-3");
-        assertThat(hashes()).as("기본은 겹침 없음 — 옛 secret 은 그 자리에서 끝난다").containsExactly(sha256("kc-secret-3"));
+        Instant issuedAfter = Instant.now().minusSeconds(5);
+        JsonNode issued = rotate("");
+        JsonNode after = status(CODE);
+
+        assertThat(after.path("secretIssued").asBoolean()).isTrue();
+        assertThat(Instant.parse(after.path("secretRotatedAt").asString())).isBetween(issuedAfter, Instant.now().plusSeconds(5));
+        assertThat(after.toString()).as("상태에는 secret 도 해시도 없다")
+                .doesNotContain(issued.path("clientSecret").asString()).doesNotContain(sha256(issued.path("clientSecret").asString()));
     }
 
     @Test
-    @DisplayName("회전: overlapHours 가 범위(0~168) 밖이면 400 이고 아무것도 바뀌지 않는다 — Keycloak 의 secret 도 그대로다")
+    @DisplayName("상태: 꺼진 서비스는 enabled=false, 표준 OIDC 가 아닌 서비스는 provisioned=false, 없는 서비스는 403 E-AGENCY-301")
+    void status_inactiveNonOidcAndUnknown() throws Exception {
+        putProfile(CODE, oidcProfile("INACTIVE", ""));
+        JsonNode inactive = status(CODE);
+        assertThat(inactive.path("provisioned").asBoolean()).isTrue();
+        assertThat(inactive.path("enabled").asBoolean()).isFalse();
+
+        putProfile(HANDOFF, directProfile());
+        JsonNode handoff = status(HANDOFF);
+        assertThat(handoff.path("provisioned").asBoolean()).isFalse();
+        assertThat(handoff.path("enabled").asBoolean()).isFalse();
+        assertThat(handoff.path("secretIssued").asBoolean()).isFalse();
+        assertThat(handoff.path("redirectUris")).isEmpty();
+
+        ResponseEntity<String> unknown = rest.exchange(url("/api/v1/admin/services/IT_2D1_NOPE/oidc-client"), HttpMethod.GET,
+                new HttpEntity<>(adminHeaders(rest, url(""))), String.class);
+        assertThat(unknown.getStatusCode().value()).as(unknown.getBody()).isEqualTo(403);
+        assertThat(unknown.getBody()).contains("E-AGENCY-301");
+    }
+
+    // ── 관리 API: secret 발급(회전) ──────────────────────────────────────────────
+
+    @Test
+    @DisplayName("발급: hub 가 secret 을 만든다 — 43자 base64url, 부를 때마다 다르고, 응답에서 한 번 보이고 hub 에는 해시만 남는다")
+    void rotation_hubGeneratesTheSecretAndKeepsOnlyTheHash() throws Exception {
+        putProfile(CODE, oidcProfile("ACTIVE", ""));
+
+        JsonNode first = rotate("");
+        String s1 = first.path("clientSecret").asString();
+
+        assertThat(first.propertyNames()).containsExactlyInAnyOrder("serviceCode", "clientId", "clientSecret", "issuer", "discoveryUrl");
+        assertThat(first.path("clientId").asString()).isEqualTo(CODE);
+        assertThat(first.path("issuer").asString()).isEqualTo(ISSUER);
+        assertThat(first.path("discoveryUrl").asString()).isEqualTo(ISSUER + "/.well-known/openid-configuration");
+        assertThat(s1).as("32바이트의 base64url").matches("^[A-Za-z0-9_-]{43}$");
+        assertThat(hashes()).containsExactly(sha256(s1));
+        assertThat(jdbc.queryForList("SELECT secret_hash FROM idem_hub.oidc_client_secret WHERE service_code = ?", String.class, CODE))
+                .as("원문은 어디에도 없다").containsExactly(sha256(s1));
+        assertThat(jdbc.queryForObject("SELECT COALESCE(profile::text, '') FROM idem_hub.agency_meta WHERE agency_code = ?", String.class, CODE))
+                .as("프로파일에도 secret 은 없다").doesNotContain(s1).doesNotContain(sha256(s1));
+        assertThat(jdbc.queryForObject("SELECT created_by FROM idem_hub.oidc_client_secret WHERE service_code = ?", String.class, CODE))
+                .as("누가 발급했는지 남는다").isEqualTo(AdminTestSupport.USERNAME);
+
+        String s2 = rotate("?overlapHours=24").path("clientSecret").asString();
+        assertThat(s2).matches("^[A-Za-z0-9_-]{43}$").isNotEqualTo(s1);
+        assertThat(hashes()).as("겹침을 주면 옛 것과 함께 — 지금의 것이 먼저").containsExactly(sha256(s2), sha256(s1));
+
+        String s3 = rotate("").path("clientSecret").asString();
+        assertThat(s3).isNotIn(s1, s2);
+        assertThat(hashes()).as("기본은 겹침 없음 — 옛 secret 은 그 자리에서 끝난다").containsExactly(sha256(s3));
+
+        // 감사는 테스트 사이에 지우지 않는다 — 이 클래스의 다른 메서드가 남긴 줄이 있을 수 있어 "셋 이상" 으로 본다
+        JsonNode audit = auditPage(CODE, "OIDC_CLIENT_SECRET_ROTATED", 3);
+        assertThat(audit.path("total").asLong()).as(audit.toString()).isGreaterThanOrEqualTo(3);
+        JsonNode row = audit.path("items").get(0);
+        assertThat(row.path("actorId").asString()).isEqualTo(AdminTestSupport.USERNAME);
+        assertThat(row.path("resourceType").asString()).isEqualTo("OIDC_CLIENT");
+        assertThat(row.path("resourceId").asString()).as("client_id = 서비스 코드").isEqualTo(CODE);
+        assertThat(audit.toString()).as("감사에 secret 이 남지 않는다").doesNotContain(s1).doesNotContain(s2).doesNotContain(s3);
+    }
+
+    @Test
+    @DisplayName("발급: overlapHours 가 범위(0~168) 밖이면 400 이고 아무것도 바뀌지 않는다")
     void rotation_overlapOutOfRangeChangesNothing() throws Exception {
         putProfile(CODE, oidcProfile("ACTIVE", ""));
-        rotate("", "kc-secret-1");
-        wireMockServer.resetRequests();
+        String secret = rotate("").path("clientSecret").asString();
 
         for (String query : List.of("?overlapHours=-1", "?overlapHours=169")) {
-            stubFor(post(urlEqualTo(CLIENTS + "/" + KC_UUID + "/client-secret")).willReturn(json(200, "{\"type\":\"secret\",\"value\":\"must-not-be-issued\"}")));
             ResponseEntity<String> res = rest.exchange(url("/api/v1/admin/services/" + CODE + "/oidc-client/secret" + query), HttpMethod.POST,
                     new HttpEntity<>(adminHeaders(rest, url(""))), String.class);
             assertThat(res.getStatusCode().value()).as(res.getBody()).isEqualTo(400);
-            assertThat(res.getBody()).contains("E-IDO-113");
+            assertThat(res.getBody()).contains("E-IDO-113").doesNotContain("clientSecret");
         }
-        wireMockServer.verify(0, postRequestedFor(urlEqualTo(CLIENTS + "/" + KC_UUID + "/client-secret")));
-        assertThat(hashes()).containsExactly(sha256("kc-secret-1"));
+        assertThat(hashes()).containsExactly(sha256(secret));
+        assertThat(rows(CODE)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("발급: 표준 OIDC 가 아닌 서비스에는 secret 을 내주지 않는다(400 E-IDO-121) — 없는 서비스는 403 E-AGENCY-301")
+    void rotation_onlyForOidcServices() {
+        putProfile(HANDOFF, directProfile());
+
+        ResponseEntity<String> handoff = rest.exchange(url("/api/v1/admin/services/" + HANDOFF + "/oidc-client/secret"), HttpMethod.POST,
+                new HttpEntity<>(adminHeaders(rest, url(""))), String.class);
+        assertThat(handoff.getStatusCode().value()).as(handoff.getBody()).isEqualTo(400);
+        assertThat(handoff.getBody()).contains("E-IDO-121").doesNotContain("clientSecret");
+        assertThat(rows(HANDOFF)).isZero();
+
+        ResponseEntity<String> unknown = rest.exchange(url("/api/v1/admin/services/IT_2D1_NOPE/oidc-client/secret"), HttpMethod.POST,
+                new HttpEntity<>(adminHeaders(rest, url(""))), String.class);
+        assertThat(unknown.getStatusCode().value()).as(unknown.getBody()).isEqualTo(403);
+        assertThat(unknown.getBody()).contains("E-AGENCY-301").doesNotContain("clientSecret");
+        assertThat(rows("IT_2D1_NOPE")).isZero();
+    }
+
+    @Test
+    @DisplayName("발급: 꺼진 서비스에도 미리 발급해 둘 수 있다 — 켜기 전에 기관에 전달하는 순서가 된다")
+    void rotation_worksBeforeTheServiceIsActivated() throws Exception {
+        putProfile(CODE, oidcProfile("INACTIVE", ""));
+
+        String secret = rotate("").path("clientSecret").asString();
+
+        JsonNode view = om.readTree(client(CODE).getBody());
+        assertThat(view.path("active").asBoolean()).isFalse();
+        assertThat(texts(view.path("secretHashes"))).containsExactly(sha256(secret));
+
+        putProfile(CODE, oidcProfile("ACTIVE", ""));
+        assertThat(hashes()).as("켜도 secret 은 그대로다").containsExactly(sha256(secret));
+        assertThat(status(CODE).path("enabled").asBoolean()).isTrue();
     }
 
     @Test
     @DisplayName("표준 OIDC 를 그만 쓰면 client 가 아니게 되고 secret 은 지워진다 — 유형을 되돌려도 옛 secret 은 되살아나지 않는다")
     void leavingOidcDeletesTheSecrets() throws Exception {
         putProfile(CODE, oidcProfile("ACTIVE", ""));
-        rotate("", "kc-secret-1");
+        rotate("");
         assertThat(rows(CODE)).isEqualTo(1);
 
         putProfile(CODE, """
@@ -324,19 +407,17 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
                 """);
         assertThat(client(CODE).getStatusCode().value()).isEqualTo(404);
         assertThat(rows(CODE)).isZero();
+        assertThat(status(CODE).path("provisioned").asBoolean()).isFalse();
 
         putProfile(CODE, oidcProfile("ACTIVE", ""));
         assertThat(hashes()).as("다시 표준 OIDC 가 되어도 secret 은 새로 발급해야 한다").isEmpty();
+        assertThat(status(CODE).path("secretIssued").asBoolean()).isFalse();
     }
 
     // ── 도우미 ──────────────────────────────────────────────────────────────────
 
     private String url(String path) {
         return "http://localhost:" + port + path;
-    }
-
-    private static com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder json(int status, String body) {
-        return aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body);
     }
 
     private static String sha256(String secret) {
@@ -366,13 +447,33 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
         assertThat(res.getStatusCode().value()).as("profile PUT body=%s", res.getBody()).isEqualTo(200);
     }
 
-    /** 관리 API 로 secret 을 회전한다 — Keycloak(WireMock)이 {@code issued} 를 새 secret 으로 내준다. */
-    private JsonNode rotate(String query, String issued) {
-        stubFor(post(urlEqualTo(CLIENTS + "/" + KC_UUID + "/client-secret")).willReturn(json(200, "{\"type\":\"secret\",\"value\":\"" + issued + "\"}")));
+    private JsonNode adminGet(String path) {
+        ResponseEntity<String> res = rest.exchange(url(path), HttpMethod.GET, new HttpEntity<>(adminHeaders(rest, url(""))), String.class);
+        assertThat(res.getStatusCode().value()).as("GET %s body=%s", path, res.getBody()).isEqualTo(200);
+        return om.readTree(res.getBody());
+    }
+
+    private JsonNode status(String code) {
+        return adminGet("/api/v1/admin/services/" + code + "/oidc-client");
+    }
+
+    /** 관리 API 로 secret 을 발급한다 — 응답의 {@code clientSecret} 이 hub 가 만든 새 secret 이다. */
+    private JsonNode rotate(String query) {
         ResponseEntity<String> res = rest.exchange(url("/api/v1/admin/services/" + CODE + "/oidc-client/secret" + query), HttpMethod.POST,
                 new HttpEntity<>(adminHeaders(rest, url(""))), String.class);
         assertThat(res.getStatusCode().value()).as("rotate body=%s", res.getBody()).isEqualTo(200);
         return om.readTree(res.getBody());
+    }
+
+    /** 감사는 비동기(@Async) 적재 — 잠깐 기다린다. */
+    private JsonNode auditPage(String code, String action, int minTotal) throws InterruptedException {
+        JsonNode page = null;
+        for (int i = 0; i < 50; i++) {
+            page = adminGet("/api/v1/admin/audit?agencyCode=" + code + "&action=" + action + "&size=5");
+            if (page.path("total").asLong() >= minTotal) return page;
+            Thread.sleep(100);
+        }
+        return page;
     }
 
     /** gate 와 같은 규격의 내부 서명 — HMAC("{cid}:{epoch}"). cid 는 hub 의 규격(36자 이내) 안이어야 한다. */

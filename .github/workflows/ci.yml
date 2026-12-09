@@ -506,8 +506,6 @@ jobs:
           # ③ 재기동 — 첫 기동과 같은 레시피 (헬스 4종까지 본다)
           LOG_DIR=/tmp/idem scripts/ci/start-apps.sh
           # ④ 판정 — Discovery, 기존 관리자(첫 스모크가 바꾼 비밀번호 + 등록한 2단계 비밀) 로그인, 복구된 기관 목록. 라운드트립은 이어지는 k6 스모크가 복구된 DB 로 돈다
-          iss=$(curl -sf http://localhost:8081/realms/idem/.well-known/openid-configuration | jq -r '.issuer')
-          [ "$iss" = "http://localhost:8081/realms/idem" ] && echo "✅ discovery issuer = $iss" || { echo "❌ issuer $iss"; exit 1; }
           # 2.0 (2g): 자체 발급 엔진 — 복구한 DB 의 봉인된 서명 키를 같은 마스터 키로 연다(열지 못하면 gate 가 뜨지 않는다 — 위 ③ 에서 걸린다)
           iss=$(curl -sf http://localhost:8081/.well-known/openid-configuration | jq -r '.issuer')
           [ "$iss" = "http://localhost:8081" ] && echo "✅ 자체 발급 엔진 issuer = $iss" || { echo "❌ 자체 발급 엔진 issuer $iss"; exit 1; }

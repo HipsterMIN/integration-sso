@@ -156,13 +156,13 @@ function OidcCard({ code }: { code: string }) {
   const refresh = useCallback(() => get<OidcClientStatus>(`/services/${encodeURIComponent(code)}/oidc-client`).then(setStatus).catch(setError), [code]);
   useEffect(() => { void refresh(); }, [refresh]);
   const rotate = async () => {
-    if (!confirm('client secret 을 회전하면 기관 RP 의 기존 secret 은 즉시 무효가 됩니다. 계속할까요?')) return;
+    if (status?.secretIssued && !confirm('client secret 을 회전하면 기관 RP 의 기존 secret 은 즉시 무효가 됩니다. 계속할까요?')) return;
     setBusy(true); setError(null);
     try { setSecret(await post<OidcClientSecret>(`/services/${encodeURIComponent(code)}/oidc-client/secret`)); await refresh(); }
     catch (e) { setError(e); } finally { setBusy(false); }
   };
   return (
-    <Section title="표준 OIDC client (Keycloak 은 보이지 않는다)" actions={canWrite(me) && <button className="btn secondary small" disabled={busy} onClick={() => void rotate()}>client secret 회전</button>}>
+    <Section title="표준 OIDC client" actions={canWrite(me) && status?.provisioned && <button className="btn secondary small" disabled={busy} onClick={() => void rotate()}>{status.secretIssued ? 'client secret 회전' : 'client secret 발급'}</button>}>
       <ErrorBox error={error} />
       {secret && (
         <>
@@ -175,7 +175,8 @@ function OidcCard({ code }: { code: string }) {
           <dt>client_id</dt><dd className="mono">{status.clientId}</dd>
           <dt>issuer</dt><dd className="mono">{status.issuer}</dd>
           <dt>discovery</dt><dd className="mono">{status.discoveryUrl}</dd>
-          <dt>프로비저닝</dt><dd><span className={`pill ${status.provisioned ? 'ok' : 'bad'}`}>{status.provisioned ? '있음' : '없음'}</span> <span className={`pill ${status.enabled ? 'ok' : 'warn'}`}>{status.enabled ? 'enabled' : 'disabled'}</span></dd>
+          <dt>client</dt><dd><span className={`pill ${status.provisioned ? 'ok' : 'bad'}`}>{status.provisioned ? '프로파일이 곧 client' : '표준 OIDC 가 아님'}</span> <span className={`pill ${status.enabled ? 'ok' : 'warn'}`}>{status.enabled ? '켜짐' : '꺼짐'}</span></dd>
+          <dt>client_secret</dt><dd>{status.secretIssued ? <>발급됨 <span className="muted">({fmt(status.secretRotatedAt)})</span></> : <span className="pill bad">없음 — 발급해야 토큰을 받는다</span>}</dd>
           <dt>redirect URIs</dt><dd>{status.redirectUris.length ? status.redirectUris.map((u) => <div key={u} className="mono">{u}</div>) : '—'}</dd>
         </dl>
       )}

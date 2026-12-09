@@ -1,11 +1,7 @@
 package io.github.hipstermin.idem.gate.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import io.github.hipstermin.idem.common.event.UserEvent;
 import io.github.hipstermin.idem.common.json.JsonContractExpectations;
@@ -15,20 +11,13 @@ import io.github.hipstermin.idem.gate.config.KafkaConsumerConfig;
 import io.github.hipstermin.idem.gate.config.KafkaProducerConfig;
 import io.github.hipstermin.idem.gate.config.QSignWebConfig;
 import io.github.hipstermin.idem.gate.keycloak.KeycloakStateEntry;
-import io.github.hipstermin.idem.gate.oidcfront.AccessDecision;
-import io.github.hipstermin.idem.gate.oidcfront.AccessDecisionCache;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
@@ -69,35 +58,6 @@ class GateJsonContractTest {
         assertThat(tolerant.getState()).isEqualTo("s");
         assertThat(tolerant.getCodeVerifier()).isEqualTo("cv");
         assertThat(tolerant.getNonce()).isNull();
-    }
-
-    @Test
-    @DisplayName("접근 판정 — Redis 캐시에 남는 JSON 과 왕복(null 은 빠진다)")
-    @SuppressWarnings("unchecked")
-    void accessDecision() throws Exception {
-        AccessDecision allowed = new AccessDecision(true, null, null, "ALLOW", "SVC1", "user-1", "APPROVED", "sub-1", "PAIRWISE_HMAC",
-                List.of("VIEWER", "EDITOR"), true, "L2", "MOCK", new AccessDecision.SessionPolicy(20, 240, null));
-        String allowedJson = "{\"allowed\":true,\"rule\":\"ALLOW\",\"serviceCode\":\"SVC1\",\"qimUserId\":\"user-1\",\"state\":\"APPROVED\","
-                + "\"agencySubjectId\":\"sub-1\",\"subjectScheme\":\"PAIRWISE_HMAC\",\"roles\":[\"VIEWER\",\"EDITOR\"],\"assigned\":true,"
-                + "\"authLevel\":\"L2\",\"providerCode\":\"MOCK\",\"sessionPolicy\":{\"idleMinutes\":20,\"absoluteMinutes\":240}}";
-        assertThat(web.writeValueAsString(allowed)).isEqualTo(allowedJson);
-        assertThat(web.readValue(allowedJson, AccessDecision.class)).isEqualTo(allowed);
-        assertThat(web.writeValueAsString(AccessDecision.denied("E-IDO-120", "할당 없음")))
-                .isEqualTo("{\"allowed\":false,\"denyCode\":\"E-IDO-120\",\"denyMessage\":\"할당 없음\"}");
-        assertThat(web.readValue("{\"allowed\":true,\"addedLater\":{\"x\":1},\"sessionPolicy\":{\"idleMinutes\":5,\"zzz\":1}}", AccessDecision.class)
-                .sessionPolicy().idleMinutes()).isEqualTo(5);
-
-        // 캐시 컴포넌트를 거쳐도 같은 글자가 저장되고 그대로 읽힌다
-        StringRedisTemplate redis = mock(StringRedisTemplate.class);
-        ValueOperations<String, String> ops = mock(ValueOperations.class);
-        when(redis.opsForValue()).thenReturn(ops);
-        AtomicReference<String> stored = new AtomicReference<>();
-        doAnswer(inv -> { stored.set(inv.getArgument(1)); return null; }).when(ops).set(anyString(), anyString(), any(Duration.class));
-        AccessDecisionCache cache = new AccessDecisionCache(redis, web);
-        cache.put("client-1", "sub-1", allowed, 60);
-        assertThat(stored.get()).isEqualTo(allowedJson);
-        when(ops.get(anyString())).thenReturn(allowedJson);
-        assertThat(cache.get("client-1", "sub-1")).contains(allowed);
     }
 
     @Test

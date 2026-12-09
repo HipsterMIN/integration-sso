@@ -27,14 +27,17 @@ import org.springframework.boot.test.context.SpringBootTest;
  * 넣은 뒤 19개가 같았고, 달라진 2개(경로에 {@code ;} 나 {@code //} 가 든 요청)는 Spring Security 의 방화벽이 400 으로 막는 것이다 —
  * 그 둘은 {@link #firewallRejectsMalformedPaths()} 가 따로 고정한다.
  *
- * <p>DB 는 H2 빈 스키마, Kafka 는 끔, Redis 는 닫힌 포트(쓰지 않는 경로만 본다 — 프런트 레이트리밋은 끈다). CI 의 단위 테스트 잡에서 돈다.
+ * <p><b>2.0 PR-2.0-2h-1</b>: 그 가운데 넷은 Keycloak 을 앞에서 가리던 프런트({@code /realms/**} · 루트 Discovery · Back-Channel 수신)의 것이었고
+ * 프런트와 함께 없어졌다 — {@link #keycloakFrontIsGone()} 이 "없다" 를 고정한다. 표의 나머지는 처음 잰 값 그대로다.
+ *
+ * <p>DB 는 H2 빈 스키마, Kafka 는 끔, Redis 는 닫힌 포트(쓰지 않는 경로만 본다). CI 의 단위 테스트 잡에서 돈다.
  * 관리 포트는 앱 포트와 따로 뜬다(Helm 설치본과 같은 모양 — {@code management.server.port} 가 다른 값).
  */
 @SpringBootTest(classes = QSignApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:gateguard;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa", "spring.datasource.password=", "spring.flyway.enabled=false", "spring.jpa.hibernate.ddl-auto=none",
         "spring.data.redis.host=127.0.0.1", "spring.data.redis.port=1",
-        "idem.kafka.enabled=false", "idem.gate.oidc-front.rate-limit.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
+        "idem.kafka.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
         "management.health.redis.enabled=false", "management.health.db.enabled=false"})
 @DisplayName("기존 경로 가드 — Spring Security 를 올려도 gate 의 기존 경로는 종전과 같다")
 class GateExistingPathsGuardTest {
@@ -72,17 +75,11 @@ class GateExistingPathsGuardTest {
 
     /** {요청, 기대 상태, 기대 헤더 이름} — Spring Security 를 넣기 전에 잰 값. */
     private static final String[][] BEFORE_SPRING_SECURITY = {
-            {"GET /.well-known/openid-configuration", "200", FULL},
             // 내부 API 는 gate 의 서명 검증이 막는다(Spring Security 가 아니다) — 서명 없는 요청의 응답이 그대로여야 한다
             {"POST /api/v1/auth/broker-input {}", "400", FULL},
             {"POST /api/v1/oidc/KAKAO_OIDC/auth-url {}", "403", FULL},
             {"POST /api/v1/internal/session/logout {}", "401",
                     "[cache-control, content-security-policy, permissions-policy, pragma, referrer-policy, strict-transport-security, x-content-type-options, x-frame-options]"},
-            {"POST /api/v1/oidc/backchannel-logout", "415",
-                    "[accept, cache-control, content-security-policy, content-type, permissions-policy, pragma, referrer-policy, strict-transport-security, x-content-type-options, x-frame-options]"},
-            // OIDC 프런트(Keycloak 프록시 경로)는 보안 헤더 필터를 건너뛴다
-            {"GET /realms/idem/protocol/openid-connect/auth?client_id=nope&response_type=code", "400", "[cache-control, content-type]"},
-            {"GET /realms/other/.well-known/openid-configuration", "404", "[]"},
             {"GET /no/such/path", "404", FULL},
             {"GET /api/v1/auth/a%2Fb", "400", "[content-language, content-type]"},      // 인코딩된 슬래시 — Tomcat 이 막는다
             // 관리 포트가 따로 뜨면 앱 포트의 actuator 는 없다
@@ -113,10 +110,28 @@ class GateExistingPathsGuardTest {
     }
 
     @Test
-    @DisplayName("앱 포트 — 상태 코드와 응답 헤더 이름이 Spring Security 를 넣기 전과 같다(12개 요청)")
+    @DisplayName("앱 포트 — 상태 코드와 응답 헤더 이름이 Spring Security 를 넣기 전과 같다(8개 요청)")
     void applicationPortAnswersAsBefore() throws Exception {
         List<String> diffs = differences(port, BEFORE_SPRING_SECURITY);
         assertThat(diffs).as("기존 경로의 응답이 달라졌다:\n" + String.join("\n", diffs)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Keycloak 프런트는 없다 — /realms/** · 루트 Discovery(발급 엔진을 끈 gate) · Back-Channel 수신은 404 이고 보안 헤더가 붙는다")
+    void keycloakFrontIsGone() throws Exception {
+        // 2h-1 앞에는 차례로 200 · 400 · 404(헤더 없음) · 415 였다. 프런트가 Keycloak 의 응답을 그대로 흘리느라 건너뛰던 보안 헤더도 이제 붙는다
+        for (String request : List.of("GET /.well-known/openid-configuration",
+                "GET /realms/idem/.well-known/openid-configuration",
+                "GET /realms/idem/protocol/openid-connect/auth?client_id=nope&response_type=code",
+                "GET /realms/other/.well-known/openid-configuration", "GET /resources/x.css",
+                "POST /api/v1/oidc/backchannel-logout")) {
+            String[] parts = request.split(" ");
+            Seen seen = call(port, parts[0], parts[1], null);
+            assertThat(seen.status()).as(request).isEqualTo(404);
+            // 확장자가 붙은 경로의 404 에는 Spring 이 Content-Disposition 을 더한다 — 보안 헤더가 빠지지 않았는지만 본다
+            assertThat(seen.headers()).as(request).contains("content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options");
+        }
+        assertThat(context.getBeanDefinitionNames()).noneMatch(n -> n.toLowerCase(java.util.Locale.ROOT).contains("oidcfront"));
     }
 
     @Test

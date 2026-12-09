@@ -52,7 +52,7 @@ openssl rand -hex 32
 | `IDEM_HUB_HANDOFF_AES_KEY`, `IDEM_HUB_HANDOFF_HMAC_KEY`, `IDEM_HUB_WEBHOOK_SIGNING_SECRET` | Handoff 티켓·웹훅 서명 |
 | `IDEM_REGISTRY_AES_SHARED_KEY` | registry ↔ hub CI 전달 공유키 (base64 32바이트) |
 | `IDEM_REGISTRY_DI_SECRET`, `IDEM_REGISTRY_CI_AES_KEY_V1` | registry 기관별 식별자(DI) HMAC 비밀(hex 32)·저장 CI 암호화 키(base64 32바이트). (D3) 종전 예시에 빠져 registry 가 기동을 거부했다 — 바꾸면 기존 식별자·CI 를 잃는다 |
-| `KEYCLOAK_PROVISIONER_CLIENT_SECRET`, `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` | hub 의 OIDC client 프로비저닝 서비스 계정 · gate 의 단일 로그아웃 서비스 계정 |
+| `KEYCLOAK_PROVISIONER_CLIENT_SECRET`, `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` | Keycloak realm import 의 서비스 계정 둘. 앞의 것은 2.0 에서 앱이 쓰지 않는다(hub 가 Keycloak 에 client 를 만들지 않는다) — 설치본의 Keycloak 과 함께 없어진다. 뒤의 것은 gate 의 단일 로그아웃 서비스 계정 |
 | `IDEM_HUB_KMS_MASTER_KEY`, `IDEM_GATE_KMS_MASTER_KEY` | 로컬 KMS 의 마스터 키(base64 32바이트) — hub 의 회전된 Handoff 키 재료(1.0.1) · gate 자체 발급 엔진의 서명 키(2.0)를 봉인한다. 없으면 올라오지 않고, 바꾸면 봉인해 둔 것을 열지 못한다 |
 | `IDEM_HUB_CAST_PRIVATE_KEY`, `IDEM_HUB_CAST_PUBLIC_KEY` | SSO 토큰(CAST) Ed25519 서명키 — 아래 명령으로 생성. (D2) 없으면 hub 가 기동을 거부한다 |
 | `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD`, `IDEM_HUB_ADMIN_SECRET_KEY` | (S7) 첫 관리자(`admin`, SYSTEM_ADMIN)의 초기 비밀번호(10자 이상·3종 문자·`admin` 포함 금지, 첫 로그인에서 변경 요구) · 관리자 2단계(TOTP) 비밀 봉인 키(base64 32바이트). 관리 API 는 관리자 로그인 뒤에만 열린다 — `docs/admin-auth.md` |
@@ -123,11 +123,11 @@ curl -s http://localhost:8083/api/v1/admin/auth/me "${ADM[@]}"                 #
    - (1.1) **브라우저 진입**도 같은 Mock 으로 확인할 수 있다: 관리 콘솔(또는 `PUT /api/v1/admin/services/{code}/profile`)로 `protocol.type=DIRECT` + `endpoints.callbackWhitelist` 를 둔 서비스를 만들고, 브라우저에서 `http://localhost:8083/api/v1/handoff/login?service={code}&callback={화이트리스트 URL}&state=x` 를 연다 → Mock 로그인 → `{callback}?ticketId=…&state=x` 로 돌아오면 기관 서버가 verify 한다. `scripts/ci/install-smoke.sh` 의 ⑦b 가 이 순서를 curl 로 돈다. 샘플 기관은 `AGENCY_STUB_URL`(기본 `http://localhost:8084`) 의 `/agency/login` 이 같은 일을 한다(콜백 `{AGENCY_STUB_URL}/agency/callback` 을 화이트리스트에).
 3. `IDEM_PLUGINS_MOCK_AUTH_ENABLED=false` 로 되돌리고 `IDEM_SPRING_PROFILE` 줄을 지운 뒤(=`prod`) hub 재기동.
 
-### 5.1 표준 OIDC 로 기관 붙이기 (S6 — Keycloak 은 보이지 않는다)
+### 5.1 표준 OIDC 로 기관 붙이기
 
-기관이 표준 OIDC Relying Party 로 붙는 경로다. 사람이 Keycloak 콘솔에 들어가는 단계는 없다.
+기관이 표준 OIDC Relying Party 로 붙는 경로다. 발급은 gate 가 한다(2.0) — issuer 는 gate 의 공개 주소다(경로 없이).
 
-1. 기관 프로파일을 `protocol.type=OIDC_RP` 로 저장한다 — hub 가 같은 트랜잭션에서 Keycloak client `idem-svc-{code}` 를 만든다(실패하면 저장도 되돌린다, `E-IDO-122`):
+1. 기관 프로파일을 `protocol.type=OIDC_RP` 로 저장한다 — 이 프로파일이 곧 client 다(`client_id` 는 서비스 코드). 따로 만들어지는 것이 없어 저장이 바깥 장애로 실패하지 않는다:
    ```bash
    curl -X PUT http://localhost:8083/api/v1/admin/services/AGENCY_B/profile -H 'Content-Type: application/json' "${ADM[@]}" -d '{
      "schemaVersion":1, "service":{"code":"AGENCY_B","name":"기관 B","status":"ACTIVE"},
@@ -135,19 +135,20 @@ curl -s http://localhost:8083/api/v1/admin/auth/me "${ADM[@]}"                 #
                                           "postLogoutRedirectUris":["https://b.example.org/"]}},
      "policy":{"minAuthLevel":"L1"}}'
    ```
-2. client secret 을 한 번 받아 기관에 전달한다(Idem 은 저장하지 않는다 — 다시 보려면 다시 회전):
+2. client secret 을 발급해 기관에 전달한다. **저장한 뒤 한 번은 발급해야 한다** — 발급 전의 client 는 토큰을 받지 못한다. hub 가 만든 값이 응답에 한 번 나오고 hub 에는 해시만 남는다(다시 보려면 다시 발급):
    ```bash
    curl -X POST http://localhost:8083/api/v1/admin/services/AGENCY_B/oidc-client/secret "${ADM[@]}"
-   # → {"clientId":"idem-svc-AGENCY_B","clientSecret":"…","issuer":"http://localhost:8081/realms/idem","discoveryUrl":"…/.well-known/openid-configuration"}
+   # → {"serviceCode":"AGENCY_B","clientId":"AGENCY_B","clientSecret":"…","issuer":"http://localhost:8081","discoveryUrl":"http://localhost:8081/.well-known/openid-configuration"}
+   # 운영 중에 바꿀 때는 ?overlapHours=24 — 옛 secret 을 그 시간만큼 함께 받는다(0~168, 기본 0 = 그 자리에서 끝낸다)
    ```
-3. 로그아웃까지 표준으로 끝난다(S6 PR-2): 기관 RP 가 `end_session_endpoint` 로 RP-Initiated Logout 을 보내거나 Idem 쪽에서 세션을 끊으면, Keycloak 이 프로파일 `protocol.oidc.backchannelLogoutUri` 로 Back-Channel Logout 을 보낸다. Idem 자신의 FE 세션은 gate 의 `/api/v1/oidc/backchannel-logout` 수신기가 정리한다(realm import 의 내부 client 가 가리킴 — `IDEM_PUBLIC_URL_GATE` 가 아니라 컨테이너 내부 주소 `http://idem-gate:8081` 이다). 세션 종료용 서비스 계정 비밀 `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` 이 없으면 FE 세션은 끝나지만 Keycloak 세션은 남는다(gate 로그 `[KeycloakLogout]`).
-4. 기관 샘플(`idem-tenant-sample`)로 확인: `AGENCY_PROTOCOL=OIDC_RP AGENCY_OIDC_CLIENT_ID=idem-svc-AGENCY_B AGENCY_OIDC_CLIENT_SECRET=… IDEM_OIDC_ISSUER={IDEM_PUBLIC_URL_GATE}/realms/idem` 로 띄우고 `/agency/oidc/login` → 로그인 → `/agency/oidc/logout`. 프로파일의 `redirectUris` 는 `http://<샘플>/agency/oidc/callback`, `backchannelLogoutUri` 는 `http://<샘플>/agency/oidc/backchannel-logout`.
-5. 감사 조회(S7): 방금 한 관리 행위와 로그인이 남아 있다 — `curl -s 'http://localhost:8083/api/v1/admin/audit?agencyCode=AGENCY_B' "${ADM[@]}"`, `…/audit?category=ADMIN`.
-6. 기관에는 **issuer·client_id·client_secret** 셋만 준다. 기관 RP 는 `{issuer}/.well-known/openid-configuration` 으로 나머지를 찾는다. Authorization Code + PKCE(S256) 만 허용되며, 토큰 교환 시 hub 가 Idem 정책(점검·인증수준·허용 제공자·사용자 상태·할당)을 판정해 거부하면 토큰이 나가지 않는다(`access_denied`, 사유 `E-IDO-1xx`). userinfo 에는 `idem_service·idem_state·idem_subject·idem_roles·idem_assigned` 가 실린다.
+3. 로그아웃까지 표준으로 끝난다: 기관 RP 가 `end_session_endpoint`(`{gate}/connect/logout`)로 RP-Initiated Logout 을 보내거나 Idem 쪽에서 세션이 끝나면, gate 가 그 세션의 토큰을 폐기하고 프로파일 `protocol.oidc.backchannelLogoutUri` 로 Back-Channel Logout 을 보낸다. 내부망의 RP(사설 주소)로 보내려면 `IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS=true`(`docs/install-inputs.md` §4).
+4. 기관 샘플(`idem-tenant-sample`)로 확인: `AGENCY_PROTOCOL=OIDC_RP AGENCY_OIDC_CLIENT_ID=AGENCY_B AGENCY_OIDC_CLIENT_SECRET=… IDEM_OIDC_ISSUER={IDEM_PUBLIC_URL_GATE}` 로 띄우고 `/agency/oidc/login` → 로그인 → `/agency/oidc/logout`. 프로파일의 `redirectUris` 는 `http://<샘플>/agency/oidc/callback`, `backchannelLogoutUri` 는 `http://<샘플>/agency/oidc/backchannel-logout`.
+5. 감사 조회(S7): 방금 한 관리 행위와 로그인이 남아 있다 — `curl -s 'http://localhost:8083/api/v1/admin/audit?agencyCode=AGENCY_B' "${ADM[@]}"`, `…/audit?category=ADMIN`, 발급 엔진의 사건은 `…/audit?category=OIDC`.
+6. 기관에는 **issuer·client_id·client_secret** 셋만 준다. 기관 RP 는 `{issuer}/.well-known/openid-configuration` 으로 나머지를 찾는다. Authorization Code + PKCE(S256) 만 허용되며 scope 는 `openid`(와 `profile`)다. Idem 정책(점검·인증수준·허용 제공자·사용자 상태·할당)은 **로그인에서** 판정한다 — 거부면 코드가 나가지 않고 RP 의 콜백으로 `error=access_denied`(사유 `E-IDO-1xx`)가 돌아온다. 코드 교환 · 토큰 갱신 · userinfo 때 다시 판정해, 그 사이 막힌 사용자는 `invalid_grant` 다. userinfo 에는 `idem_service·idem_state·idem_subject·idem_roles·idem_assigned` 가 실린다.
 
-issuer 는 `{IDEM_PUBLIC_URL_GATE}/realms/idem` 다. gate 가 `/realms/**`·`/resources/**` 를 Keycloak 으로 투명 프록시하므로 리버스 프록시는 gate 하나만 공개하면 된다. Keycloak 콘솔(`http://localhost:8088`, admin / `KEYCLOAK_ADMIN_PASSWORD`)은 설치자의 진단용이며, **Idem 이 만든 client(`idem-svc-*`)를 콘솔에서 고치지 않는다** — 다음 프로파일 저장이 덮어쓴다.
+issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 gate 와 hub(로그인 화면)를 공개한다. 1.2 의 issuer(`{gate}/realms/idem`)와 client_id(`idem-svc-{code}`)는 쓰지 않는다 — gate 가 Keycloak 을 앞에서 가리던 프런트는 2.0 에서 없어졌다(옛 주소는 404). 설치본의 Keycloak 컨테이너는 Keycloak 을 걷어내는 작업이 끝날 때까지 남아 있지만 표준 OIDC 는 그것을 쓰지 않는다.
 
-`IDEM_HUB_BROKER_MODE=keycloak` 은 hub 의 브라우저 로그인(FE 세션) 을 Keycloak 브로커로 돌리는 별개 설정이다.
+`IDEM_HUB_BROKER_MODE=keycloak`(hub 의 브라우저 로그인을 Keycloak 브로커로 돌리던 설정)은 2.0 에서 쓰지 않는다 — 브라우저가 Keycloak 의 로그인 화면에 닿던 길이 위의 프런트였다. 설정과 코드는 Keycloak 을 걷어내는 다음 PR 에서 지운다.
 
 ## 6. Kafka 없이 무엇이 어떻게 도는가
 
@@ -192,9 +193,9 @@ docker compose --env-file infra/docker/install.env -f infra/docker/compose.insta
 
 - **CI 가 매 PR 마다 설치본과 같은 환경변수로 앱을 실기동한다** (`.github/workflows/ci.yml` smoke-test, D3 — compose 자체는 `config` 검증, 앱은 boot jar 로 기동, 1.0.1 부터 prod 프로파일·로컬 KMS·관리 포트도 확인): `install.env.example` 의 필수 키를 1회용 값으로 채워
   `compose.install.yml` 을 `config` 로 렌더링하고, compose 와 같은 이미지·realm import·hostname 의 Keycloak 컨테이너와 registry·authz·gate·hub
-  부트 jar 를 compose 의 환경변수 이름 그대로 띄운 뒤 `scripts/ci/install-smoke.sh` 가 §4·§5.1 을 자동으로 수행한다 — 4개 헬스 · gate 를 통한
-  Discovery(issuer = `{IDEM_PUBLIC_URL_GATE}/realms/idem`) · OIDC_RP 프로파일 PUT → Keycloak client 생성·secret 회전 · gate 프런트의 로그인
-  화면 프록시(PKCE 사전검사, 타 client 거부) · Mock 본인확인 → registry 등록 · registry 이벤트 피드(Kafka 없는 상태 전파) · 코어 에디션의 KR
+  부트 jar 를 compose 의 환경변수 이름 그대로 띄운 뒤 `scripts/ci/install-smoke.sh` 가 §4·§5.1 을 자동으로 수행한다 — 4개 헬스 · 발급 엔진의
+  Discovery(issuer = `{IDEM_PUBLIC_URL_GATE}`)와 1.2 의 Keycloak 프런트 경로 404 · OIDC_RP 프로파일 PUT → client 상태·secret 발급 · 인가 요청의
+  사전 검사(PKCE 없는 요청, 모르는 client 거부) · Mock 본인확인 → registry 등록 · registry 이벤트 피드(Kafka 없는 상태 전파) · 코어 에디션의 KR
   엔드포인트 404 · (S7) 관리자 로그인(2단계 등록·첫 비밀번호 변경)과 무인증 관리 API/actuator 401·CSRF 403 · 감사 조회(로그인·비밀번호 변경·거부·기관 관리 행위) → 로그아웃.
   이어서 k6 스모크가 hub + 실제 registry 로 돈다(종전에는 registry 가 Node 스텁이었다).
 - 같은 스크립트를 로컬(PostgreSQL 16·Redis·Keycloak 24.0.5 + 부트 jar 4개)에서 돌려 2026-09-25 전 항목 통과를 확인했다. 그 과정에서 registry

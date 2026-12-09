@@ -216,7 +216,7 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 - **구현(2d-1)**: `hub.oidc.client` — 표 `idem_hub.oidc_client_secret`(Flyway V33. `expires_at` 이 NULL 인 행이 지금의 secret 이고 부분 유일 인덱스가 서비스마다 하나로 묶는다), 내부 API `GET /api/internal/v1/oidc/clients/{clientId}`. 정한 것:
   - **겹치는 옛 secret 은 하나뿐이다.** 겹침 중에 또 회전하면 더 오래된 것은 그 자리에서 끝난다 — 한 client 가 받는 secret 은 많아야 둘이다. 겹침은 0 ~ 7일.
   - **겹침의 기본값은 지금 0 이다**(위의 24시간이 아니다). 전환기에는 secret 을 Keycloak 이 만들고 Keycloak 에는 겹침이 없다 — 두 길의 기본 동작을 같게 뒀다. 24시간으로 올리는 것과 콘솔의 선택지는 전환(2g) 때 한다.
-  - **전환기에는 Keycloak 이 만든 secret 의 해시를 둔다.** secret 하나가 두 길에서 통하고, Keycloak 호출은 그대로다. hub 가 secret 을 만드는 것은 Keycloak 을 걷어낼 때(2h)다.
+  - **전환기에는 Keycloak 이 만든 secret 의 해시를 둔다.** secret 하나가 두 길에서 통하고, Keycloak 호출은 그대로다. hub 가 secret 을 만드는 것은 Keycloak 을 걷어낼 때(2h)다. **2h-1 에서 그렇게 했다** — hub 가 32바이트(base64url 43자)를 만들고 해시만 둔다. 프로파일 저장은 바깥을 부르지 않는다.
   - 같은 서비스의 회전은 서비스 행을 잠가 한 줄로 세운다. 표준 OIDC 를 그만 쓰는 서비스의 secret 은 지운다.
 
 ### 6.6 이용자용 아이디·비밀번호 인증 수단
@@ -402,7 +402,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 | 2e 로그아웃 | **2e-1** hub 의 세션 종료를 gate 에 알리기(인가 상태 폐기) · refresh 재사용 탐지 · **2e-2** Back-Channel Logout 송신·재시도 · **2e-3** RP 가 시작하는 로그아웃 · **2e-4a** gate 사건의 감사 전달 · **2e-4b** 요청 한도와 클라이언트 IP(레이트리밋 이전) | 중 |
 | 2f 아이디·비밀번호 | **2f-1** 공통 모듈 추출 + 계정 저장소 · 관리 API · **2f-2** `LOCAL_PASSWORD` 인증 수단과 로그인 화면(비밀번호 · 첫 로그인 변경 · TOTP) · **2f-3** 콘솔 화면 | 대 |
 | 2g 전환 | **2g-1** 설치본(compose · Helm)에서 발급 엔진과 아이디 · 비밀번호 로그인을 켠다 · 설치본 스모크의 새 발급 엔진 구간 · 실제 스택 리허설 · **2g-2** k6 · tenant-sample RP · 프로브 · 캡처 스크립트를 새 issuer 로. 앱의 기본값은 그대로(끔)이고 설치본이 켠다 — 관리 콘솔이 기관에 보이는 값(issuer · client_id)은 2h 에서 바뀐다 | 대 |
-| 2h Keycloak 제거 | gate `keycloak`(1,565줄)·`oidcfront` 의 프록시 쪽, hub `broker/keycloak`(1,436줄)·`OidcRpClientProvisioner`, 설치본의 Keycloak 서비스·`KC_*`·realm 파일 두 벌·서비스 계정 비밀, 스크립트, docs-lint 의 K·R 규칙, CI 단계, 문서 | 대(대부분 삭제) |
+| 2h Keycloak 제거 | gate `keycloak`(1,565줄)·`oidcfront` 의 프록시 쪽, hub `broker/keycloak`(1,436줄)·`OidcRpClientProvisioner`, 설치본의 Keycloak 서비스·`KC_*`·realm 파일 두 벌·서비스 계정 비밀, 스크립트, docs-lint 의 K·R 규칙, CI 단계, 문서. 셋으로 나눈다 — **2h-1** 표준 OIDC 의 Keycloak 길(gate `oidcfront` · hub 의 프로비저너와 Keycloak 관리 클라이언트 · 관리 API 의 client 가 프로파일에서 답한다) · **2h-2** 중계 로그인과 Keycloak 세션(gate `keycloak` · hub `broker/keycloak` · 단일 로그아웃의 IdP 재시도) · **2h-3** 설치본 · 스크립트 · CI · 문서와 Keycloak 없는 실제 스택 리허설 | 대(대부분 삭제) |
 | 2i 적합성 | OpenID 적합성 시험 리허설과 거기서 나온 수리 | 미정 |
 
 2f 는 2d 뒤면 언제든 할 수 있다. 2g 는 2c~2f 가 모두 있어야 한다(Keycloak 의 아이디·비밀번호 로그인을 대신할 것이 필요하다).
@@ -461,10 +461,13 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **"취소" 한 뒤**(2e-3): hub 의 "로그아웃하지 않았습니다" 화면에서 끝난다. RP 로 돌려보내지 않는다(RP 는 로그아웃이 된 줄 안다). RP 는 대개 제 세션을 이미 지웠다 — 이용자가 서비스로 돌아가면 화면 없이 다시 로그인된다.
 - **동의 화면의 답은 세션에 묶여 있지 않다**(2e-3 에서 알게 된 것): 로그아웃 확인의 답은 그 화면을 본 세션에서 온 것만 받는다(§3.5). 로그인 프런트의 동의 화면(1.1)은 요청의 id 만 본다 — Handoff 진입은 누구나 부를 수 있어 id 를 얻을 수 있다. 지금은 쿠키의 `SameSite=Lax` 와 `/api/v1/handoff/**` 의 출처 검사(`idem.hub.cors.*`)가 다른 사이트의 form 제출을 막는다. 같은 방식으로 묶을지 정한다.
 - **Discovery 의 주소**(2g): `/.well-known/openid-configuration` 은 지금 Keycloak 프런트(`OidcFrontController`)가 답한다. 발급 엔진을 켜면 같은 주소를 새 엔진이 가져간다(2c-4 에서 확인했다 — Keycloak 프런트의 문서는 `/realms/{realm}/…` 에 남는다). 2g-1 의 리허설에서 다시 봤다 — 발급 엔진을 켠 gate 에서 그 주소는 새 엔진의 문서다(issuer 에 경로가 없다).
-- **관리 콘솔이 기관에 보이는 값**(2g-1): 콘솔의 OIDC client 카드는 아직 Keycloak 의 issuer(`…/realms/idem`)와 client_id(`idem-svc-{코드}`)를 보인다. 새 엔진의 값은 issuer = gate 의 공개 URL(경로 없이) · client_id = 서비스 코드이고 secret 은 같다(§6.5). 전환기에는 두 길이 모두 통한다. 콘솔은 Keycloak 을 걷어내는 2h 에서 바꾼다 — 그 API(`…/oidc-client`)가 Keycloak 의 관리 API 를 읽고 있어서 함께 바뀐다.
+- **관리 콘솔이 기관에 보이는 값**(2g-1): 콘솔의 OIDC client 카드는 아직 Keycloak 의 issuer(`…/realms/idem`)와 client_id(`idem-svc-{코드}`)를 보인다. 새 엔진의 값은 issuer = gate 의 공개 URL(경로 없이) · client_id = 서비스 코드이고 secret 은 같다(§6.5). 전환기에는 두 길이 모두 통한다. 콘솔은 Keycloak 을 걷어내는 2h 에서 바꾼다 — 그 API(`…/oidc-client`)가 Keycloak 의 관리 API 를 읽고 있어서 함께 바뀐다. **2h-1 에서 바꿨다**: 관리 API 와 콘솔이 새 엔진의 값을 보이고, Keycloak 의 길(`…/realms/idem` · `idem-svc-{코드}`)은 없어졌다(404 · 400).
 - **scope 는 `openid` 와 `profile` 뿐이다**(2g-2 에서 봤다): 그 밖의 값(`email` 등)을 청하면 `invalid_scope` 로 돌려보낸다. Keycloak 은 `email` 을 받았다 — 기관 샘플 RP 의 기본값이 `openid profile email` 이라 그대로는 로그인되지 않았고, 기본값을 고쳤다. 기존 RP 설정을 옮기는 기관이 같은 일을 겪는다 — 연동 가이드에 적는다(2h).
 - **이용자의 2단계 등록 화면에 QR 이 없다**(2g-1 의 화면 확인에서 봤다): 키와 `otpauth:` 링크만 보인다. PC 에서 등록하려면 키를 손으로 옮겨야 한다. 관리 콘솔은 QR 을 그린다. 코어 로그인 프런트는 스크립트를 쓰지 않으므로(CSP) 서버에서 그림을 만들어야 한다 — 할지 정한다.
 - **compose 설치본이 넘기지 않는 선택 입력값**(2g-1 에서 봤다): `docs/install-inputs.md` §4 가 compose 의 입력값으로 적은 이름 가운데 30개가 `compose.install.yml` 에 없었다 — `install.env` 에 적어도 컨테이너에 닿지 않는다(compose 는 `environment:` 에 적힌 것만 넘긴다). 2g-1 은 발급 엔진의 것(요청 한도 4개와 새로 적은 4개)을 넘기게 했다. 나머지 26개(1.0.1 · 1.1 의 것 — hub 인증 한도 · gate 프런트 한도 · SCIM · SLO 재시도 · 감사 이상 탐지 …)는 순서 밖의 수리 PR 로 고친다. Helm 은 `config` 맵이 통째로 가므로 해당하지 않는다. **fix-5 에서 닫았다.** 정확히 세면 31개였다 — 위의 수는 compose 의 주석에만 나온 이름 하나를 넘기는 것으로 잘못 세었다. 발급 엔진의 4개는 2g-1 이, hub 의 18개(인증 한도 · 할당 변경 전파 · SCIM · 감사 이상 탐지 · 감사 WAL)는 fix-5 가 넘긴다. 남은 9개는 일부러 넘기지 않고 문서의 그 줄에 그렇다고 적었다 — Keycloak 과 함께 없어지는 8개(gate 프런트 한도 · 세션 종료 재시도 · 중계 로그인)와 개명 호환 1개. `scripts/ci/docs-lint.py` 의 I 규칙이 문서 · compose · 앱의 기본값이 어긋나면 잡는다. **fix-6 에서 하나를 바로잡았다**: 남은 9개 가운데 로그인 프런트의 브로커 제공자(`IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS`)는 Keycloak 과 함께 없어지지 않는다 — 플러그인의 직접 브로커 인증 수단(KR 에디션의 Any-ID)이 같은 설정으로 선택 화면에 나온다. compose 가 넘기게 했다(일부러 넘기지 않는 것은 8개).
+- **secret 을 발급하지 않은 client**(2h-1): 1.2 는 Keycloak 이 client 를 만들 때 secret 도 만들어 두었다(아무도 본 적 없는 값). 이제 프로파일을 저장한 직후의 client 에는 secret 이 없다 — 토큰 요청은 `401 invalid_client` 다. 관리 API 의 상태(`secretIssued` · `secretRotatedAt`)와 콘솔의 카드가 알린다. 저장하면서 함께 발급하지 않은 까닭: secret 은 응답에서 한 번만 보여야 하는데 프로파일 저장의 응답은 프로파일이다.
+- **중계 로그인의 브라우저 구간**(2h-1): 브라우저가 Keycloak 의 로그인 화면에 닿던 길이 gate 의 프런트(`/realms/**`)였다. 프런트를 지우면서 그 길이 끊겼다 — hub 의 `broker.mode=keycloak` 과 Keycloak 을 거치는 인증 수단은 이 PR 뒤로 동작하지 않는다(코드는 2h-2 에서 지운다). 기본 설치본은 그 길을 쓰지 않는다(브로커 제공자 기본값이 비어 있고 realm 의 외부 IdP 는 꺼져 있다). 플러그인의 직접 브로커(KR 의 Any-ID)는 Keycloak 을 거치지 않아 그대로다.
+- **KR 포털의 로그인 화면**(2h 의 범위 조사에서 봤다): `editions/idem-kr-portal` 의 로그인 화면은 Keycloak 의 로그인 테마가 넘겨주는 값(`action_url` 등)에 기대고 있다. Keycloak 을 걷어내면 그 화면은 갈 곳이 없다 — 2h 는 그 화면을 건드리지 않는다. 포털의 로그인을 hub 의 로그인 프런트로 옮길지는 따로 정한다.
 
 **확인하지 못한 것**
 - hub 쪽 설계는 코드를 읽고 쓴 것이다. 시제품에서는 대역이었다.

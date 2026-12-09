@@ -108,8 +108,8 @@
 ### 옵션 C: 표준 OIDC (OIDC_RP) — 기관이 표준 Relying Party 로 붙는다
 
 ```
-기관 서비스 (OIDC RP)  ──authorization code + PKCE──▶  Idem OIDC Provider (gate 공개 URL/realms/idem)
-        ▲                                                   │ 토큰 교환 시 Idem 정책 판정(점검·인증수준·제공자·상태·할당)
+기관 서비스 (OIDC RP)  ──authorization code + PKCE──▶  Idem OIDC Provider (issuer = gate 공개 URL)
+        ▲                                                   │ 로그인에서 Idem 정책 판정(점검·인증수준·제공자·상태·할당)
         └──────── id_token · access_token · userinfo(idem_*) ◀┘
 ```
 
