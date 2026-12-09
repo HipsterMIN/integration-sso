@@ -100,6 +100,21 @@ export interface AdminView {
   createdAt: string;
 }
 
+/** 2.0 (2f): 이용자용 아이디 · 비밀번호 계정 — hub `LocalAccountService.AccountView`. 관리자 계정과 다르다 */
+export type LocalAccountStatus = 'ACTIVE' | 'LOCKED' | 'DISABLED';
+
+export interface LocalAccountView {
+  accountId: string;
+  username: string;
+  displayName: string | null;
+  status: LocalAccountStatus;
+  totpEnrolled: boolean;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  lockedUntil: string | null;
+  createdAt: string;
+}
+
 export interface TenantView {
   code: string;
   name: string;
