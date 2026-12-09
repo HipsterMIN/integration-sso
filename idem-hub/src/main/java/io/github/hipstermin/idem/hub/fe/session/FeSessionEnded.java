@@ -18,6 +18,4 @@ public record FeSessionEnded(String sid, String qimUserId, String reason, boolea
     public static final String REAUTH_OTHER_USER = "REAUTH_OTHER_USER";
     /** 동시 세션 상한을 넘어 오래된 세션을 끝냈다 */
     public static final String CONCURRENT_LIMIT = "CONCURRENT_LIMIT";
-    /** 외부 IdP(Keycloak)가 세션 종료를 알려 왔다 */
-    public static final String IDP_LOGOUT = "IDP_LOGOUT";
 }

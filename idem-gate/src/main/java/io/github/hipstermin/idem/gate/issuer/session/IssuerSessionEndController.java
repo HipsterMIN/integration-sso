@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
  * (Back-Channel Logout, 2e-2), 보내는 쪽을 깨운다 — 이 요청은 RP 를 기다리지 않는다.
  *
  * <p>Keycloak 세션을 끊는 종전 API({@code POST /api/v1/internal/session/logout})와는 다른 길이다 — 그쪽의 {@code sid} 는 Keycloak 의
- * 세션 id 다. 종전 API 는 Keycloak 과 함께 없어진다(2h).
+ * 세션 id 다. 종전 API 는 Keycloak 과 함께 없어졌다(2h-2).
  */
 @RestController
 @ConditionalOnProperty(name = "idem.gate.issuer.enabled", havingValue = "true")

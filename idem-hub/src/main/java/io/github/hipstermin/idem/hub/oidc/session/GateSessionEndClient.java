@@ -21,7 +21,7 @@ import org.springframework.web.client.RestTemplate;
  * gate 는 그 {@code sid} 로 나간 코드 · 토큰을 폐기한다. 몇 번을 알려도 같다.
  *
  * <p>Keycloak 세션을 끊는 종전 호출({@code IdpSessionRevoker} — {@code …/internal/session/logout})과는 다른 길이다. 그쪽의 {@code sid} 는
- * Keycloak 의 세션 id 이고 여기의 것은 hub 세션의 것이다. 종전 호출은 Keycloak 과 함께 없어진다(2h).
+ * Keycloak 의 세션 id 이고 여기의 것은 hub 세션의 것이다. 종전 호출은 Keycloak 과 함께 없어졌다(2h-2).
  */
 @Component
 public class GateSessionEndClient {

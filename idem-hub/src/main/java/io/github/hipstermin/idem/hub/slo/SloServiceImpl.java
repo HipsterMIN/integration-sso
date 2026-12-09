@@ -8,9 +8,7 @@ import io.github.hipstermin.idem.hub.webhook.WebhookDispatcherService;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.*;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * SLO (Single Logout) 오케스트레이션 서비스 구현체
@@ -18,7 +16,6 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p><b>실행 순서</b>:
  * <ol>
- *   <li>Q-Sign → Keycloak 세션 종료 (실패하면 재시도 큐 — 1.1)</li>
  *   <li>기관 로그아웃 Webhook Outbox 적재 (비치명적)</li>
  *   <li>감사 로그 기록 (비치명적)</li>
  * </ol>
@@ -26,6 +23,9 @@ import tools.jackson.databind.ObjectMapper;
  * <p><b>비치명적 원칙</b>:
  * 각 단계 실패가 전체 SLO 흐름을 중단하지 않는다.
  * feSession 만료는 SloController에서 이미 완료된 상태로 이 메서드 진입.
+ *
+ * <p>2.0 (PR-2.0-2h-2): Keycloak 세션을 끊던 첫 단계와 그 재시도 큐는 Keycloak 과 함께 없어졌다. 표준 OIDC 로 나간 토큰은
+ * 세션이 끝났다는 사건({@code FeSessionEnded})을 {@code OidcSessionEndNotifier} 가 받아 gate 에 알려 폐기한다.
  */
 @Slf4j
 @Service
@@ -37,12 +37,9 @@ public class SloServiceImpl implements SloService {
     private static final String ACTOR_TYPE_USER        = "USER";
     private static final String RESOURCE_TYPE_SESSION  = "FE_SESSION";
 
-    private final IdpSessionRevoker            idpSessionRevoker;       // 1.1: gate 호출 하나로 (첫 시도·재시도 공용)
-    private final SloIdpLogoutRetryQueue       retryQueue;              // 1.1: 실패 시 적재
     private final WebhookDispatcherService     webhookDispatcherService;
     private final AuditLogPublisher            auditLogPublisher;
     private final InstMbrIdMappingRepository   instMbrIdMappingRepository;
-    private final ObjectMapper                 objectMapper;
 
     // ════════════════════════════════════════════════════════════════════════
 
@@ -54,39 +51,16 @@ public class SloServiceImpl implements SloService {
         log.info("[SLO] SLO 시작: qimUserId={} feSessionId={} correlationId={}",
                 qimUserId, feSessionId, correlationId);
 
-        // ① Q-Sign → Keycloak 세션 종료 (비치명적) — S6 PR-2: FE 세션이 기억하는 Keycloak sub·sid 로 정확히 그 세션만
-        if (session.getIdpSub() != null || session.getIdpSid() != null) {
-            revokeKeycloakSessionOrEnqueue(session, correlationId);
-        } else {
-            log.info("[SLO] Keycloak 세션 정보 없음(비 Keycloak 로그인) — IdP 단계 건너뜀: qimUserId={} correlationId={}", qimUserId, correlationId);
-        }
-
-        // ② 기관 로그아웃 Webhook Outbox 적재 (비치명적)
+        // ① 기관 로그아웃 Webhook Outbox 적재 (비치명적)
         enqueueLogoutWebhookSafely(qimUserId, correlationId);
 
-        // ③ 감사 로그 기록 (비치명적)
+        // ② 감사 로그 기록 (비치명적)
         publishAuditLogSafely(qimUserId, feSessionId, correlationId);
 
         log.info("[SLO] SLO 완료: qimUserId={} correlationId={}", qimUserId, correlationId);
     }
 
-    // ── private: ① Keycloak 세션 종료 ──────────────────────────────────────
-
-    /**
-     * gate 내부 API 로 Keycloak 세션 종료. 1.1: 실패(비 2xx·예외·outcome=FAILED)는 WARN 으로 끝내지 않고
-     * {@code slo_idp_logout_retry} 에 적재해 {@link SloIdpLogoutRetryRelay} 가 지수 백오프로 재시도한다.
-     */
-    private void revokeKeycloakSessionOrEnqueue(FeSession session, String correlationId) {
-        String qimUserId = session.getQimUserId();
-        IdpSessionRevoker.Result r = idpSessionRevoker.revoke(session.getIdpSub(), session.getIdpSid(), qimUserId, correlationId);
-        if (r.success()) {
-            log.info("[SLO] Q-Sign Keycloak 세션 종료 완료: qimUserId={} outcome={} correlationId={}", qimUserId, r.outcome(), correlationId);
-            return;
-        }
-        retryQueue.enqueue(session.getFeSessionId(), qimUserId, session.getIdpSub(), session.getIdpSid(), correlationId, r.error());
-    }
-
-    // ── private: ② 기관 로그아웃 Webhook ────────────────────────────────────
+    // ── private: ① 기관 로그아웃 Webhook ────────────────────────────────────
 
     /**
      * instMbrId 조회 후 기관 로그아웃 Webhook Outbox 적재
@@ -115,7 +89,7 @@ public class SloServiceImpl implements SloService {
         }
     }
 
-    // ── private: ③ 감사 로그 ────────────────────────────────────────────────
+    // ── private: ② 감사 로그 ────────────────────────────────────────────────
 
     private void publishAuditLogSafely(String qimUserId, String feSessionId, String correlationId) {
         try {

@@ -14,8 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Q-Sign 보안 HTTP 응답 헤더 필터 (CSP 포함)
  *
  * <p>모든 HTTP 응답에 보안 헤더를 추가하여 주요 웹 취약점을 방어한다.
- * Q-Sign은 Keycloak Redirect URI를 수신하는 서버이므로
- * 일부 정책이 IdO와 다를 수 있다 (redirect 허용 등).
+ * gate 는 화면을 내지 않는 서버다(발급 엔진의 엔드포인트와 내부 API) — 그래서 CSP 는 {@code default-src 'none'} 에서 시작한다.
  *
  * <p><b>적용 헤더</b>:
  * <ul>
@@ -37,10 +36,6 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
 
     @Value("${idem.gate.csp.allowed-origin:}")
     private String allowedOrigin;
-
-    /** Keycloak 베이스 URL (CSP connect-src에 추가) */
-    @Value("${idem.gate.keycloak.base-url:}")
-    private String keycloakBaseUrl;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
@@ -69,13 +64,10 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         StringBuilder csp = new StringBuilder();
         csp.append("default-src 'none'");
 
-        // connect-src: API 자기 자신 + 허용 Origin + Keycloak (Token Endpoint 호출)
+        // connect-src: API 자기 자신 + 허용 Origin
         csp.append("; connect-src 'self'");
         if (allowedOrigin != null && !allowedOrigin.isBlank()) {
             csp.append(" ").append(allowedOrigin.trim());
-        }
-        if (keycloakBaseUrl != null && !keycloakBaseUrl.isBlank()) {
-            csp.append(" ").append(keycloakBaseUrl.trim());
         }
 
         csp.append("; frame-ancestors 'none'");

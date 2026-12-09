@@ -148,7 +148,7 @@ curl -s http://localhost:8083/api/v1/admin/auth/me "${ADM[@]}"                 #
 
 issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 gate 와 hub(로그인 화면)를 공개한다. 1.2 의 issuer(`{gate}/realms/idem`)와 client_id(`idem-svc-{code}`)는 쓰지 않는다 — gate 가 Keycloak 을 앞에서 가리던 프런트는 2.0 에서 없어졌다(옛 주소는 404). 설치본의 Keycloak 컨테이너는 Keycloak 을 걷어내는 작업이 끝날 때까지 남아 있지만 표준 OIDC 는 그것을 쓰지 않는다.
 
-`IDEM_HUB_BROKER_MODE=keycloak`(hub 의 브라우저 로그인을 Keycloak 브로커로 돌리던 설정)은 2.0 에서 쓰지 않는다 — 브라우저가 Keycloak 의 로그인 화면에 닿던 길이 위의 프런트였다. 설정과 코드는 Keycloak 을 걷어내는 다음 PR 에서 지운다.
+1.2 의 `IDEM_HUB_BROKER_MODE`(표준 OIDC 사업자를 Keycloak 으로 중계하던 설정)는 없어졌다(2.0). 브로커 진입(`/api/v1/broker/{이름}/authorize`)은 플러그인의 직접 브로커 인증 수단만 처리하고, 외부 OIDC 사업자(카카오 등)를 청하면 `502 E-IDP-401` 로 거절한다.
 
 ## 6. Kafka 없이 무엇이 어떻게 도는가
 

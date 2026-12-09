@@ -70,7 +70,7 @@ class OidcSessionEndIntegrationTest extends IntegrationTestBase {
     }
 
     private FeSession oidcSession(String user) {
-        FeSession fe = sessions.create(user, "ar-" + user, "L2", null, null, null, "MOCK");
+        FeSession fe = sessions.create(user, "ar-" + user, "L2", null, "MOCK");
         sessions.markOidcLogin(fe.getFeSessionId());
         return fe;
     }
@@ -136,7 +136,7 @@ class OidcSessionEndIntegrationTest extends IntegrationTestBase {
     @DisplayName("gate 가 모르는 세션은 알리지 않는다 — Handoff 로만 쓴 세션, 수명이 다해 치운 세션. 큐에 들어가는 것도 없다")
     void sessionsGateDoesNotKnowAreNotTold() throws Exception {
         gateAnswers(200);
-        FeSession handoffOnly = sessions.create("qim-2e1-0003", "ar-3", "L2", null, null, null, "MOCK");
+        FeSession handoffOnly = sessions.create("qim-2e1-0003", "ar-3", "L2", null, "MOCK");
         FeSession expired = oidcSession("qim-2e1-0004");
 
         sessions.expire(handoffOnly.getFeSessionId());

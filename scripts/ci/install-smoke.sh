@@ -3,14 +3,13 @@
 # 설치본 스모크 (D3) — CI(.github/workflows/ci.yml smoke-test)와 로컬이 같은 스크립트를 쓴다.
 #
 # 전제: registry·authz·gate·hub 가 compose.install.yml 의 환경 계약으로 떠 있다. hub 는 Mock 본인확인 플러그인이 켜져 있다.
-#       Keycloak 은 ④′ 만 쓴다(gate 의 내부 세션 종료가 Keycloak 관리 API 를 부른다 — Keycloak 을 걷어내는 다음 PR 에서 함께 없어진다).
+#       Keycloak 은 쓰지 않는다(2.0 2h-2 — 앱이 Keycloak 을 부르는 곳이 없다).
 #
 # 검사: ① 4개 헬스 ② Discovery(자체 발급 엔진 — issuer = gate 공개 URL) + 1.2 의 Keycloak 프런트 경로(/realms/**)는 없다(404, 2.0 2h-1)
 #       ②′ 관리자 로그인(2단계, 무인증 관리 API 401)
 #       ③ OIDC_RP 프로파일 PUT → 프로파일이 곧 client(client_id = 서비스 코드) · hub 가 client secret 을 만든다(2h-1 — Keycloak 을 부르지 않는다)
 #       ④ 인가 요청의 사전 검사: PKCE 없는 요청은 RP 로 error=invalid_request · 모르는 client · 1.2 의 client_id · 등록되지 않은 redirect_uri 는 400
-#       ④′ gate 내부 세션 종료 API → Keycloak 관리 API(1.2: 서비스 계정 idem-session-manager 토큰이 통하는가.
-#          Keycloak 26.8.2+ 는 그 client 에 client scope kc-admin-api 가 있어야 한다 — 기존 realm 은 scripts/upgrade/keycloak-realm-1.2.sh)
+#       ④′ 1.2 의 Keycloak 길은 없다: gate 의 내부 세션 종료 API · Keycloak 콜백 · 인가 URL 발급, hub 의 Keycloak 콜백 · 바인드 코드(404, 2.0 2h-2)
 #       ⑤ Mock 본인확인 → registry 등록 라운드트립 ⑥ registry 이벤트 피드(Kafka 없는 상태 전파) ⑦ 코어 에디션이면 KR 전용 엔드포인트 404
 #       ⑦b Handoff 브라우저 진입(1.1 코어 로그인 프런트: DIRECT 프로파일 → 진입 → MOCK → 발급 → 콜백 → verify → 재검증 409)
 #       ⑧a 지표(1.1.1 G1-4): 네 앱 관리 주소의 /actuator/prometheus 200 + jvm 지표 — 1.0.x 는 레지스트리 미등록이라 404 였다
@@ -30,7 +29,6 @@
 #   IDEM_ADMIN_NEW_PASSWORD                    첫 로그인 비밀번호 변경이 요구되면 이 값으로(없으면 1회용 값을 만든다 — 다시 로그인할 수 없다)
 #   IDEM_ADMIN_TOTP_SECRET                     이미 2단계 등록된 관리자면 그 비밀 (첫 로그인은 스크립트가 등록한다)
 #   IDEM_REGISTRY_INTERNAL_API_KEY                       있으면 ⑥ 을 검사한다
-#   IDEM_HUB_INTERNAL_SIG_SECRET               있으면 ④′ 를 검사한다 (hub ↔ gate 내부 서명 비밀 — 설치본의 그 값)
 #   IDEM_EDITION                               core(기본) | kr
 # ═══════════════════════════════════════════════════════════════════════════
 set -euo pipefail
@@ -128,31 +126,17 @@ for q in "client_id=not-idem&redirect_uri=$cb" "client_id=idem-svc-$SERVICE_CODE
   [ "$code" = "400" ] && ok "400 — ${q%%&*}$([ "${q#*evil}" != "$q" ] && echo ' + 등록되지 않은 redirect_uri')" || fail "사전 검사를 지나갔다($code): $q"
 done
 
-if [ -n "${IDEM_HUB_INTERNAL_SIG_SECRET:-}" ]; then
-  echo "④′ gate 내부 세션 종료 API → Keycloak 관리 API (서비스 계정 idem-session-manager, 1.2)"
-  # hub 가 단일 로그아웃 때 부르는 경로다. 없는 세션 ID 로 불러 Keycloak 까지 다녀오는지만 본다 — 관리 API 가 서비스 계정 토큰을 받으면
-  # 404 → NOT_FOUND(204), 받지 않으면(Keycloak 26.8.2+ 에서 client scope kc-admin-api 누락) 401 → FAILED(502)
-  lcid="$CID-slo"
-  sig=$(SIG_SECRET="$IDEM_HUB_INTERNAL_SIG_SECRET" python3 -c 'import hashlib, hmac, os, sys, time
-print(hmac.new(os.environ["SIG_SECRET"].encode(), f"{sys.argv[1]}:{int(time.time())}".encode(), hashlib.sha256).hexdigest())' "$lcid")
-  nosid=$(python3 -c 'import uuid; print(uuid.uuid4())')
-  code=$(curl -s -o /dev/null -D /tmp/smoke-slo.hdr -w '%{http_code}' -X POST "$GATE_URL/api/v1/internal/session/logout" \
-         -H 'Content-Type: application/json' -H "X-Correlation-Id: $lcid" -H 'X-Internal-Caller: install-smoke' -H "X-Internal-Sig: $sig" \
-         -d "{\"sid\":\"$nosid\"}")
-  outcome=$(tr -d '\r' < /tmp/smoke-slo.hdr | awk -F': ' 'tolower($1) == "x-idp-logout-outcome" { print $2 }')
-  if [ "$code" = "204" ] && [ "$outcome" = "NOT_FOUND" ]; then
-    ok "없는 세션 종료 요청 204 (X-Idp-Logout-Outcome: NOT_FOUND) — 서비스 계정 토큰으로 Keycloak 관리 API 왕복"
-  elif [ "$code" = "401" ]; then
-    fail "gate 내부 세션 종료가 401 — 내부 서명이 맞지 않는다 (IDEM_HUB_INTERNAL_SIG_SECRET 이 gate 의 값과 같은지, 이 호스트와 gate 의 시계 차이가 60초 안인지)"
-  else
-    fail "gate 내부 세션 종료가 $code (outcome=${outcome:-없음}) — Keycloak 관리 API 가 idem-session-manager 토큰을 받지 않는다 (Keycloak 26.8.2+: client scope kc-admin-api — scripts/upgrade/keycloak-realm-1.2.sh)"
-  fi
-  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$GATE_URL/api/v1/internal/session/logout" \
-         -H 'Content-Type: application/json' -H "X-Correlation-Id: $lcid" -d "{\"sid\":\"$nosid\"}")
-  [ "$code" = "401" ] && ok "서명 없는 내부 호출은 401" || fail "서명 없는 내부 호출이 $code"
-else
-  echo "④′ (IDEM_HUB_INTERNAL_SIG_SECRET 없음 — gate 내부 세션 종료 검사 생략)"
-fi
+echo "④′ 1.2 의 Keycloak 길은 없다 (중계 로그인 · Keycloak 세션 종료 — 2.0 2h-2)"
+for probe in "POST $GATE_URL/api/v1/internal/session/logout" "POST $GATE_URL/api/v1/oidc/KAKAO_OIDC/auth-url" "GET $GATE_URL/api/v1/oidc/keycloak/callback?code=x&state=y" \
+             "GET $HUB_URL/api/v1/broker/callback?code=x&state=y" "GET $HUB_URL/api/v1/fe-session/bind?code=x" "POST $HUB_URL/api/internal/v1/oidc/complete" "POST $HUB_URL/api/internal/v1/session/idp-logout"; do
+  m=${probe%% *}; u=${probe#* }
+  if [ "$m" = POST ]; then code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "X-Correlation-Id: $CID" -d '{}' "$u")
+  else code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Correlation-Id: $CID" "$u"); fi
+  [ "$code" = "404" ] && ok "없음: $m /${u#http*://*/} → 404" || fail "Keycloak 길이 남아 있다: $m $u → $code"
+done
+# 외부 OIDC 사업자(카카오 등)는 중계할 곳이 없다 — 브로커 진입이 거절한다(직접 브로커로 흘려보내지 않는다)
+code=$(curl -s -o /tmp/smoke-broker.json -w '%{http_code}' -H "X-Correlation-Id: $CID" "$HUB_URL/api/v1/broker/KAKAO_OIDC/authorize?returnUrl=https%3A%2F%2Ffe.local%2Freturn")
+[ "$code" = "502" ] && grep -q 'E-IDP-401' /tmp/smoke-broker.json && ok "외부 OIDC 사업자의 브로커 진입은 거절 (502 E-IDP-401)" || fail "외부 OIDC 사업자의 브로커 진입이 $code: $(head -c 300 /tmp/smoke-broker.json)"
 
 echo "⑤ Mock 본인확인 → registry 등록 라운드트립"
 h=(-H 'Content-Type: application/json' -H "X-Correlation-Id: $CID")

@@ -79,7 +79,7 @@ import org.testcontainers.utility.DockerImageName;
         "idem.kms.enabled=true", "idem.kms.provider=local", "idem.kms.local.master-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",   // 시험용 32바이트
         "spring.data.redis.host=127.0.0.1", "spring.data.redis.port=1",
         "idem.gate.hub.internal-sig-secret=" + IssuerConfigurationIntegrationTest.SIG_SECRET,
-        "idem.kafka.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
+        "idem.kafka.enabled=false",
         "management.health.redis.enabled=false"})
 @DisplayName("발급 엔진 — 스프링 연결(실제 PostgreSQL): 켜면 키가 만들어지고 JwtEncoder·JWKS 가 그 키를 쓴다. 인가 상태 저장소는 우리 것이고, "
         + "hub 는 설정의 주소로 설정의 비밀로 서명해 부른다")

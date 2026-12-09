@@ -26,7 +26,6 @@ class FeSessionFieldsTest {
                 .feSessionId("fe-full").qimUserId("u-full").authResultId("ar-full").authLevel("L2")
                 .createdAt(T).lastActivityAt(T.plusSeconds(60)).absoluteExpiresAt(T.plus(Duration.ofHours(8)))
                 .returnUrl("https://portal.example.org/back")
-                .idpSub("kc-sub").idpSid("kc-sid")
                 .sid("sid-full").providerCode("MOCK").authTime(T.plusSeconds(5))
                 .advisoryFlag(true)
                 .build();

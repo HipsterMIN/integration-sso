@@ -142,7 +142,6 @@ hub:
   resources:
     requests: { cpu: 500m, memory: 1Gi }
     limits:   { cpu: "2",  memory: 2Gi }
-  brokerMode: qsign             # qsign(본인확인 SPI 경로) | keycloak(표준 OIDC 로그인)
   adminBootstrapUsername: admin
   adminCookieSecure: "true"
   config:

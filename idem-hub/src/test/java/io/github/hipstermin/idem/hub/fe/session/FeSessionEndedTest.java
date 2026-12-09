@@ -35,7 +35,7 @@ class FeSessionEndedTest {
     @Test
     @DisplayName("세션을 끝내면 사건이 하나 난다 — sid · 사람 · 까닭. 표준 OIDC 로그인이 나가지 않은 세션은 그렇게 적혀 나간다")
     void expirePublishesOnce() {
-        FeSession fe = sut.create("u1", "ar-1", "L2", null, null, null, "MOCK");
+        FeSession fe = sut.create("u1", "ar-1", "L2", null, "MOCK");
 
         sut.expire(fe.getFeSessionId());
 
@@ -50,7 +50,7 @@ class FeSessionEndedTest {
     @Test
     @DisplayName("표시: 표준 OIDC 로그인이 나갔다고 적으면 세션이 끝날 때의 사건에 실린다. 세션 값도 유휴 시간도 건드리지 않고, 세션이 끝나면 같이 지워진다")
     void markIsKeptApartAndCarriedByTheEvent() {
-        FeSession fe = sut.create("u1", "ar-1", "L2", null, null, null, "MOCK");
+        FeSession fe = sut.create("u1", "ar-1", "L2", null, "MOCK");
         String key = SESSION + fe.getFeSessionId();
         redis.ttls.put(key, Duration.ofSeconds(777));                        // 유휴 시간이 이만큼 남았다
         byte[] before = redis.values.get(key);
@@ -76,7 +76,7 @@ class FeSessionEndedTest {
     @Test
     @DisplayName("표시의 수명: 세션이 살 수 있는 가장 긴 시간(절대 만료까지)이다 — 세션보다 먼저 사라지지 않고, 유휴로 사라진 세션의 표시가 끝없이 남지도 않는다")
     void markLivesAsLongAsTheSessionCan() {
-        FeSession fe = sut.create("u1", "ar-1", "L2", null, null, null, "MOCK");
+        FeSession fe = sut.create("u1", "ar-1", "L2", null, "MOCK");
 
         sut.markOidcLogin(fe.getFeSessionId());
         assertThat(redis.ttls.get(MARK + fe.getFeSessionId()).getSeconds()).isBetween(480 * 60L - 5, 480 * 60L);
@@ -89,7 +89,7 @@ class FeSessionEndedTest {
     @Test
     @DisplayName("표시: 없는 세션 · 이미 끝난 세션에는 적지 않는다")
     void markNeedsALiveSession() {
-        FeSession fe = sut.create("u1", "ar-1", "L2", null, null, null, "MOCK");
+        FeSession fe = sut.create("u1", "ar-1", "L2", null, "MOCK");
         sut.expire(fe.getFeSessionId());
 
         sut.markOidcLogin("no-such-session");
@@ -102,7 +102,7 @@ class FeSessionEndedTest {
     @Test
     @DisplayName("표시는 지우면서 읽는다 — 같은 세션을 둘이 동시에 끝내도 '표준 OIDC 로그인이 나간 세션' 으로 알리는 것은 한 번이다")
     void markIsConsumedOnce() {
-        FeSession fe = sut.create("u1", "ar-1", "L2", null, null, null, "MOCK");
+        FeSession fe = sut.create("u1", "ar-1", "L2", null, "MOCK");
         sut.markOidcLogin(fe.getFeSessionId());
         String key = SESSION + fe.getFeSessionId();
         byte[] session = redis.values.get(key);
@@ -118,9 +118,9 @@ class FeSessionEndedTest {
     @Test
     @DisplayName("일괄 무효화: 그 사람의 세션마다 사건이 난다 — 준 사유와 함께, 표시가 있는 세션은 표시와 함께")
     void invalidateByUserPublishesPerSession() {
-        FeSession oidc = sut.create("u1", "ar-1", "L2", null, null, null, "MOCK");
-        FeSession handoffOnly = sut.create("u1", "ar-2", "L2", null, null, null, "MOCK");
-        FeSession someoneElse = sut.create("u2", "ar-3", "L2", null, null, null, "MOCK");
+        FeSession oidc = sut.create("u1", "ar-1", "L2", null, "MOCK");
+        FeSession handoffOnly = sut.create("u1", "ar-2", "L2", null, "MOCK");
+        FeSession someoneElse = sut.create("u2", "ar-3", "L2", null, "MOCK");
         sut.markOidcLogin(oidc.getFeSessionId());
 
         sut.invalidateByQimUserId("u1", "WITHDRAWN");
@@ -134,7 +134,7 @@ class FeSessionEndedTest {
     @Test
     @DisplayName("수명이 다한 세션을 읽다가 치우면 까닭은 EXPIRED 다 — 누가 끝낸 것이 아니다")
     void expiredOnReadIsToldApart() {
-        FeSession fe = sut.create("u1", "ar-1", "L2", null, null, null, "MOCK");
+        FeSession fe = sut.create("u1", "ar-1", "L2", null, "MOCK");
         sut.markOidcLogin(fe.getFeSessionId());
         sut.applySessionPolicy(fe.getFeSessionId(), null, 1, null);          // 절대 만료를 1분 뒤로 당긴다
         FeSession stored = sut.findById(fe.getFeSessionId()).orElseThrow();
@@ -149,7 +149,7 @@ class FeSessionEndedTest {
     @Test
     @DisplayName("듣는 쪽이 실패해도 세션은 끝난다 — 알리지 못한 것이 로그아웃을 막지 않는다")
     void listenerFailureDoesNotKeepTheSession() {
-        FeSession fe = sut.create("u1", "ar-1", "L2", null, null, null, "MOCK");
+        FeSession fe = sut.create("u1", "ar-1", "L2", null, "MOCK");
         listenerFails = true;
 
         sut.expire(fe.getFeSessionId());

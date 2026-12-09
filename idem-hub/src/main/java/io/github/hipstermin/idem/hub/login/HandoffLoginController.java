@@ -71,7 +71,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  *         · 제공자: provider 파라미터 / 등록 제공자가 하나면 자동 / 여럿이면 선택 화면
  *     → GET …/login/start?req=&provider=                                                                             ②
  *         · SPI 제공자: initiate(returnUrl = …/login/continue?req=) → 제공자 화면으로 302
- *         · broker:&lt;name&gt;: {hub}/api/v1/broker/&lt;name&gt;/authorize?returnUrl=…/login/continue?req= 로 302 (Keycloak·NonOidc)
+ *         · broker:&lt;name&gt;: {hub}/api/v1/broker/&lt;name&gt;/authorize?returnUrl=…/login/continue?req= 로 302 (직접 브로커 — 플러그인 어댑터 · NonOidc)
  *     → GET …/login/continue?req=&amp;…제공자 콜백 파라미터                                                             ③
  *         · FE 세션 쿠키가 있으면(브로커 경로) 그대로, 없으면 SPI complete → registry 확정 → FE 세션 + 쿠키
  *     → (1.1 동의 카탈로그) 프로파일 consent.enabled 이고 registry 카탈로그에 <b>필수</b> 미동의 항목이 있으면 동의 화면 200    ③′
@@ -363,7 +363,7 @@ public class HandoffLoginController {
         }
         if (fe == null) {
             // 2.0: 인증 수단을 세션에 남긴다 — 이 세션을 다른 서비스가 이어 쓸 때(SSO)도 어떤 수단으로 인증했는지 안다
-            fe = feSessionService.create(done.qimUserId(), done.identity().txId(), level, null, null, null, req.providerCode());
+            fe = feSessionService.create(done.qimUserId(), done.identity().txId(), level, null, req.providerCode());
             response.addHeader(HttpHeaders.SET_COOKIE, FeSessionCookie.build(fe.getFeSessionId()).toString());
         }
         log.info("[HandoffLogin] 로그인 완료 → FE 세션: req={} provider={} newUser={} cid={}",

@@ -456,7 +456,7 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
 
         String loginUrl = register(tx(), "[]", null, "[]");
         String req = loginUrl.substring(loginUrl.indexOf("req=") + 4);
-        ResponseEntity<String> broker = http.getForEntity(URI.create(base + "/api/v1/handoff/login/start?req=" + req + "&provider=broker:keycloak"), String.class);
+        ResponseEntity<String> broker = http.getForEntity(URI.create(base + "/api/v1/handoff/login/start?req=" + req + "&provider=broker:mobile-id"), String.class);
         assertThat(broker.getStatusCode().value()).isEqualTo(400);
         assertThat(location(broker)).isNull();
     }

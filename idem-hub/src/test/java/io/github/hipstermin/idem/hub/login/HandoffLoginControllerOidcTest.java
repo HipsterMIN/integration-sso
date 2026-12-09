@@ -199,14 +199,14 @@ class HandoffLoginControllerOidcTest {
     @Test
     @DisplayName("진입: 인증 수단이 여럿이면 고르는 화면 — 브로커(외부 IdP 중계)는 목록에 없다")
     void entry_chooserHasNoBrokers() {
-        sut = controller(List.of(provider("MOCK"), provider("LOCAL_PASSWORD")), "keycloak");
+        sut = controller(List.of(provider("MOCK"), provider("LOCAL_PASSWORD")), "mobile-id");
         String req = oidcRequest(false);
 
         ResponseEntity<String> r = sut.oidcEntry(req, browserWith(null));
 
         assertThat(r.getStatusCode().value()).isEqualTo(200);
         assertThat(r.getBody()).contains("provider=MOCK").contains("provider=LOCAL_PASSWORD").contains("표준 OIDC 기관")
-                .doesNotContain("broker:").doesNotContain("keycloak");
+                .doesNotContain("broker:").doesNotContain("mobile-id");
     }
 
     @Test
@@ -238,10 +238,10 @@ class HandoffLoginControllerOidcTest {
     @Test
     @DisplayName("인증 수단: 표준 OIDC 요청에는 브로커를 쓸 수 없다(주소를 고쳐 넣어도 400)")
     void start_brokerIsRefused() {
-        sut = controller(List.of(provider("MOCK")), "keycloak");
+        sut = controller(List.of(provider("MOCK")), "mobile-id");
         String req = oidcRequest(false);
 
-        ResponseEntity<String> r = sut.start(req, "broker:keycloak");
+        ResponseEntity<String> r = sut.start(req, "broker:mobile-id");
 
         assertThat(r.getStatusCode().value()).isEqualTo(400);
         assertThat(location(r)).isNull();
@@ -256,7 +256,7 @@ class HandoffLoginControllerOidcTest {
         String req = startedOidcRequest();
         spiCompletesAs("u1");
         FeSession created = fe("fe-new", "u1");
-        given(feSessionService.create("u1", "tx-spi", "L2", null, null, null, "MOCK")).willReturn(created);
+        given(feSessionService.create("u1", "tx-spi", "L2", null, "MOCK")).willReturn(created);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         ResponseEntity<String> r = sut.resume(req, Map.of("req", req), browserWith(null), response);
@@ -285,7 +285,7 @@ class HandoffLoginControllerOidcTest {
         verify(oidcLogin).approve(any(), eq(again), any(), anyString());
         verify(feSessionService, never()).expire(anyString());
         verify(feSessionService, never()).expire(anyString(), anyString());
-        verify(feSessionService, never()).create(anyString(), anyString(), anyString(), any(), any(), any(), anyString());
+        verify(feSessionService, never()).create(anyString(), anyString(), anyString(), any(), anyString());
     }
 
     @Test
@@ -297,7 +297,7 @@ class HandoffLoginControllerOidcTest {
         FeSession created = fe("fe-2", "u2");
         given(feSessionService.findById("fe-1")).willReturn(Optional.of(old));
         given(oidcLogin.satisfies(any(), eq(old))).willReturn(false);
-        given(feSessionService.create("u2", "tx-spi", "L2", null, null, null, "MOCK")).willReturn(created);
+        given(feSessionService.create("u2", "tx-spi", "L2", null, "MOCK")).willReturn(created);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         sut.resume(req, Map.of("req", req), browserWith("fe-1"), response);
@@ -318,7 +318,7 @@ class HandoffLoginControllerOidcTest {
         given(feSessionService.findById("fe-1")).willReturn(Optional.of(old));
         given(oidcLogin.satisfies(any(), eq(old))).willReturn(false);
         given(feSessionService.reauthenticated("fe-1", "tx-spi", "L2", "MOCK")).willReturn(Optional.empty());
-        given(feSessionService.create("u1", "tx-spi", "L2", null, null, null, "MOCK")).willReturn(created);
+        given(feSessionService.create("u1", "tx-spi", "L2", null, "MOCK")).willReturn(created);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         sut.resume(req, Map.of("req", req), browserWith("fe-1"), response);

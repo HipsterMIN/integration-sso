@@ -22,7 +22,6 @@ import org.springframework.web.bind.annotation.*;
  *     → POST /api/v1/slo/initiate
  *       ① feSession 만료 (Redis 삭제)
  *       ② SloServiceImpl.executeSlo() 위임
- *           → Q-Sign → Keycloak 세션 종료 (비치명적)
  *           → 기관 로그아웃 Webhook Outbox 적재 (비치명적)
  *           → 감사 로그 기록
  *       ③ feSessionId 쿠키 제거
@@ -50,7 +49,7 @@ public class SloController {
      * <ol>
      *   <li>feSessionId 쿠키 유효성 확인</li>
      *   <li>feSession 만료 (Redis 즉시 삭제)</li>
-     *   <li>SloService.executeSlo() — Keycloak + Webhook + 감사로그 (비치명적)</li>
+     *   <li>SloService.executeSlo() — Webhook + 감사로그 (비치명적)</li>
      *   <li>feSessionId 쿠키 Clear-Site-Data 제거</li>
      * </ol>
      *
@@ -79,7 +78,7 @@ public class SloController {
             log.info("[SLO] feSession 만료: feSessionId={} correlationId={}", feSessionId, cid);
             sloMetrics.incrementSloCompleted();
 
-            // ② SLO 오케스트레이션 실행 (Keycloak + Webhook + 감사로그)
+            // ② SLO 오케스트레이션 실행 (Webhook + 감사로그)
             if (session != null) {
                 sloService.executeSlo(session, cid);
             } else {

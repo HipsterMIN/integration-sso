@@ -96,14 +96,6 @@ management:
   crypto:
     rotation-enabled: false
 
-  # ⚠️  IDEM_HUB_BROKER_MODE는 "표준 OIDC(카카오·네이버)" 처리 백엔드만 결정한다.
-  # 플러그인 직접 브로커 인증수단(AnyID 모바일신분증·간편인증 등)은 이 값과 무관하게 플러그인이 처리.
-  #
-  # qsign    : [표준 OIDC] q-sign 위임 (기본)
-  # keycloak : [표준 OIDC] Keycloak 직접 연동 → IDEM_HUB_BROKER_MODE=keycloak 환경변수 설정
-  broker:
-    mode: ${IDEM_HUB_BROKER_MODE:qsign}
-
   # ── Any-ID 설치형 연동: S5b 부터 코어 설정에 없다 — plugins/idem-plugin-anyid 기본값 + 환경변수(ANYID_*) ──
   # ⚠️ 2026-09-11: 이 블록에 남아 있던 KMS client-info 평문(및 config/anyid/*.json·sso-adaptor-conf-local.properties 의
   #    app_key·client_info·PID clientId/Secret/ApiKey·SSO secret)을 저장소에서 제거했다. 히스토리에 남아 있으므로 벤더에 키 교체를 요청한다.
@@ -124,12 +116,6 @@ management:
   internal:
     allow-empty-callers: true
     allow-empty-sig-secret: true   # D2 로컬 전용 — prod/stage 는 FailSecureBootGuard 가 거부
-
-  # Sprint γ-1 / F2.1 — 로컬은 keycloak.client-secret 미주입 허용
-  # (IDEM_HUB_BROKER_MODE=qsign 인 경우 실제 사용 안 함. keycloak 모드에서는 실제 secret 필요)
-  # 운영은 application.yml 에서 강제 (KEYCLOAK_CLIENT_SECRET 환경변수 필수).
-  keycloak:
-    allow-empty-client-secret: true
 
   # F-18: SP 수신 감사 로그 OFF
   qim:

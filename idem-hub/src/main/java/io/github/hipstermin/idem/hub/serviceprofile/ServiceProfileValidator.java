@@ -172,8 +172,8 @@ public class ServiceProfileValidator {
                 }
             }
         }
-        // 1.0.1(3차 점검 M15): backchannelLogoutUri 는 Keycloak(서버)이 POST 하는 주소다 — 테넌트 관리자가 내부 주소를 적으면 SSRF.
-        // 같은 URL 규칙 + 내부·루프백·사설 호스트 거부. 스킴은 http(s) 를 허용하되 운영 문서는 https 를 권한다(Keycloak 이 검증한다).
+        // 1.0.1(3차 점검 M15): backchannelLogoutUri 는 발급 엔진(서버)이 POST 하는 주소다 — 테넌트 관리자가 내부 주소를 적으면 SSRF.
+        // 같은 URL 규칙 + 내부·루프백·사설 호스트 거부. 스킴은 http(s) 를 허용하되 운영 문서는 https 를 권한다(gate 가 보낼 때 대상 주소를 다시 본다).
         JsonNode bc = oidc.get("backchannelLogoutUri");
         if (bc != null && !bc.isNull()) {
             String v = JsonNodes.asText(bc, "");

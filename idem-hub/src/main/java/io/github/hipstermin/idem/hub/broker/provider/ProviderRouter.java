@@ -22,10 +22,10 @@ import org.springframework.stereotype.Service;
  * <p><b>사용 예시</b>:
  * <pre>{@code
  * BrokerRoute route = providerRouter.resolve("KAKAO_OIDC", correlationId);
- * if (route.isKeycloakRelay()) {
- *     // keycloakProperties.buildAuthorizationUrl(...) 호출
+ * if (route.isDirectBroker()) {
+ *     // 플러그인 어댑터 또는 nonOidcBrokerAdapter
  * } else {
- *     // nonOidcBrokerAdapter.initiateAuth(...) 호출
+ *     // 외부 OIDC 사업자 — 2.0 에는 중계 경로가 없다(거절)
  * }
  * }</pre>
  */
@@ -35,8 +35,6 @@ import org.springframework.stereotype.Service;
 public class ProviderRouter {
 
     private final ProviderConfigRepository providerConfigRepository;
-    /** D3: 이름 휴리스틱(KAKAO/NAVER) 대신 Keycloak idp-hint 매핑에 있는 provider 를 relay 로 본다 */
-    private final io.github.hipstermin.idem.hub.broker.keycloak.KeycloakProperties keycloakProperties;
 
     // ────────────────────────────────────────────────────────────────────
     // 공개 API
@@ -78,30 +76,21 @@ public class ProviderRouter {
      * provider_config 에서 로드한 ProviderType → BrokerRoute 변환
      */
     public BrokerRoute fromProviderType(ProviderConfig.ProviderType providerType) {
-        if (providerType == null) return BrokerRoute.KEYCLOAK_RELAY;
+        if (providerType == null) return BrokerRoute.EXTERNAL_OIDC;
         return switch (providerType) {
-            case STANDARD_OIDC, SEMI_STANDARD_OIDC -> BrokerRoute.KEYCLOAK_RELAY;
+            case STANDARD_OIDC, SEMI_STANDARD_OIDC -> BrokerRoute.EXTERNAL_OIDC;
             case NON_STANDARD                      -> BrokerRoute.DIRECT_BROKER;
         };
     }
 
     /**
      * providerCode suffix 기반 휴리스틱 라우팅 (provider_config 없을 때 fallback)
-     * - "_OIDC" suffix · KEYCLOAK 포함 · idp-hint-mapping 의 키 → KEYCLOAK_RELAY
+     * - "_OIDC" suffix → EXTERNAL_OIDC
      * - 그 외 → DIRECT_BROKER
      */
     private BrokerRoute heuristicRoute(String providerCode) {
-        if (providerCode == null) return BrokerRoute.KEYCLOAK_RELAY;
-        String upper = providerCode.toUpperCase();
-        if (upper.endsWith("_OIDC") || upper.contains("KEYCLOAK")) {
-            return BrokerRoute.KEYCLOAK_RELAY;
-        }
-        // 설정된 Keycloak IdP 별칭(idem.hub.keycloak.idp-hint-mapping)에 있으면 relay — 사업자 이름을 코드에 두지 않는다 (D3)
-        java.util.Map<String, String> hints = keycloakProperties != null ? keycloakProperties.getIdpHintMapping() : null;
-        if (hints != null && hints.containsKey(providerCode.toLowerCase())) {
-            return BrokerRoute.KEYCLOAK_RELAY;
-        }
-        return BrokerRoute.DIRECT_BROKER;
+        if (providerCode == null) return BrokerRoute.EXTERNAL_OIDC;
+        return providerCode.toUpperCase().endsWith("_OIDC") ? BrokerRoute.EXTERNAL_OIDC : BrokerRoute.DIRECT_BROKER;
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -113,10 +102,10 @@ public class ProviderRouter {
      */
     public enum BrokerRoute {
         /**
-         * Keycloak OIDC relay 경로
-         * → {@link io.github.hipstermin.idem.hub.broker.keycloak.KeycloakOidcService}
+         * 외부 표준 OIDC 사업자 — 1.2 까지 Keycloak 이 중계했다. 2.0 에는 처리할 곳이 없어 {@code BrokerService} 가 거절한다
+         * (hub 의 인증 수단으로 직접 붙이는 것은 2.1 후보).
          */
-        KEYCLOAK_RELAY,
+        EXTERNAL_OIDC,
 
         /**
          * 비OIDC 직접 처리 경로
@@ -124,7 +113,7 @@ public class ProviderRouter {
          */
         DIRECT_BROKER;
 
-        public boolean isKeycloakRelay() { return this == KEYCLOAK_RELAY; }
+        public boolean isExternalOidc()  { return this == EXTERNAL_OIDC; }
         public boolean isDirectBroker()  { return this == DIRECT_BROKER; }
     }
 }

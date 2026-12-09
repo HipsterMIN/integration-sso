@@ -78,7 +78,7 @@ public record ServiceProfile(
     }
 
     /**
-     * OIDC_RP 전용 설정 (S6) — Keycloak client 프로비저닝의 입력. PKCE S256 은 플랫폼 규칙이라 항목이 없다.
+     * OIDC_RP 전용 설정 (S6) — 이 값이 곧 발급 엔진(gate)의 client 다(2.0). PKCE S256 은 플랫폼 규칙이라 항목이 없다.
      *
      * @param redirectUris           기관 RP 의 redirect_uri (정확 일치)
      * @param postLogoutRedirectUris RP-Initiated Logout 후 복귀 URI

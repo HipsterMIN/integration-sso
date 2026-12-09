@@ -1,7 +1,6 @@
 package io.github.hipstermin.idem.hub.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -14,7 +13,6 @@ import io.github.hipstermin.idem.common.json.JsonContractProbe;
 import io.github.hipstermin.idem.hub.admin.auth.AdminRole;
 import io.github.hipstermin.idem.hub.admin.auth.AdminSessionStore;
 import io.github.hipstermin.idem.hub.broker.provider.ProviderConfig;
-import io.github.hipstermin.idem.hub.broker.state.IdoOidcStateEntry;
 import io.github.hipstermin.idem.hub.config.IdoWebConfig;
 import io.github.hipstermin.idem.hub.config.KafkaConsumerConfig;
 import io.github.hipstermin.idem.hub.config.RedisConfig;
@@ -87,13 +85,13 @@ class HubJsonContractTest {
     }
 
     @Test
-    @DisplayName("캐시 직렬화기 — 캐시 넷, 범용 값은 같은 JSON, provider-config 는 타입을 지정해 왕복한다")
+    @DisplayName("캐시 직렬화기 — 캐시 셋, 범용 값은 같은 JSON, provider-config 는 타입을 지정해 왕복한다")
     void cacheSerializers() {
         RedisCacheManager cacheManager = new RedisConfig().cacheManager(mock(RedisConnectionFactory.class));
         cacheManager.afterPropertiesSet();
-        assertThat(cacheManager.getCacheNames()).containsExactlyInAnyOrder("qimUserStatus", "agencyMeta", "keycloakJwks", "provider-config");
+        assertThat(cacheManager.getCacheNames()).containsExactlyInAnyOrder("qimUserStatus", "agencyMeta", "provider-config");
 
-        for (String name : new String[] {"qimUserStatus", "agencyMeta", "keycloakJwks"}) {
+        for (String name : new String[] {"qimUserStatus", "agencyMeta"}) {
             RedisCacheConfiguration cfg = cacheManager.getCacheConfigurations().get(name);
             ByteBuffer bytes = cfg.getValueSerializationPair().write(JsonContractProbe.wide());
             assertThat(StandardCharsets.UTF_8.decode(bytes).toString()).as(name).isEqualTo(JsonContractExpectations.WRITE_ISO.get("record"));
@@ -148,11 +146,11 @@ class HubJsonContractTest {
         HandoffLoginRequestStore store = new HandoffLoginRequestStore(redis);
 
         HandoffLoginRequest request = HandoffLoginRequest.builder().requestId("req-1").agencyCode("AGENCY001")
-                .callbackUrl("https://agency.example.org/cb").requestedLevel("L2").providerCode("broker:keycloak").txId("tx-1")
+                .callbackUrl("https://agency.example.org/cb").requestedLevel("L2").providerCode("broker:mobile-id").txId("tx-1")
                 .state("st-1").correlationId("cid-1").createdAt(T).build();
         store.save(request);
         assertThat(stored.get()).isEqualTo(
-                "{\"requestId\":\"req-1\",\"agencyCode\":\"AGENCY001\",\"callbackUrl\":\"https://agency.example.org/cb\",\"requestedLevel\":\"L2\",\"providerCode\":\"broker:keycloak\","
+                "{\"requestId\":\"req-1\",\"agencyCode\":\"AGENCY001\",\"callbackUrl\":\"https://agency.example.org/cb\",\"requestedLevel\":\"L2\",\"providerCode\":\"broker:mobile-id\","
                 + "\"txId\":\"tx-1\",\"state\":\"st-1\",\"correlationId\":\"cid-1\",\"createdAt\":\"2026-12-05T06:00:00.120Z\",\"oidc\":null,\"brokerProvider\":true}");
         // 2.0 (PR-2.0-2d-2): oidc 구성요소가 생겼다 — Handoff 진입에서는 null 이다. 표준 OIDC 진입은 아래 handoffLoginRequestStore_oidc
 
@@ -164,23 +162,6 @@ class HubJsonContractTest {
             assertThat(r.requestId()).isEqualTo("req-2");
             assertThat(r.createdAt()).isNull();
         });
-    }
-
-    @Test
-    @DisplayName("hub 직결 OIDC state — 쓰기는 되고 읽기는 지금 실패한다(기존 결함, 설치본은 이 경로를 쓰지 않는다)")
-    void oidcStateEntry() {
-        IdoOidcStateEntry entry = IdoOidcStateEntry.builder().state("st-1").nonce("n-1").correlationId("cid-1")
-                .returnUrl("https://hub.example.org/r").requestedLevel("L2").provider("keycloak").build();
-        assertThat(entry.toJson()).isEqualTo(
-                "{\"state\":\"st-1\",\"nonce\":\"n-1\",\"correlationId\":\"cid-1\",\"returnUrl\":\"https://hub.example.org/r\",\"requestedLevel\":\"L2\",\"provider\":\"keycloak\"}");
-        assertThat(IdoOidcStateEntry.builder().state("s").build().toJson()).isEqualTo(
-                "{\"state\":\"s\",\"nonce\":null,\"correlationId\":null,\"returnUrl\":null,\"requestedLevel\":null,\"provider\":null}");
-
-        // gate 의 쌍둥이(KeycloakStateEntry)는 D3 에서 @Jacksonized 를 받았고 이 클래스는 빠졌다 — 빌더만 있어 Jackson 이 만들지 못한다.
-        // hub 가 Keycloak 을 직접 부르는 경로(IDEM_HUB_BROKER_MODE 가 qsign 이 아닐 때)의 콜백이 항상 실패한다는 뜻이다.
-        // 2.0 에서 Keycloak 과 함께 지울 코드라 고치지 않는다(플랜 §6 #4). 이 단언이 깨지면 동작이 바뀐 것이니 알고 넘어간다.
-        assertThatThrownBy(() -> IdoOidcStateEntry.fromJson(entry.toJson()))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("역직렬화 실패");
     }
 
     @Test
@@ -213,7 +194,7 @@ class HubJsonContractTest {
             + "\"identity\":{\"subjectScheme\":\"PAIRWISE_HMAC\",\"attributes\":[\"name_masked\",{\"name\":\"email\",\"required\":true},"
             + "{\"name\":\"phone\",\"masking\":\"partial\"},{\"name\":\"plain\",\"required\":null}],"
             + "\"attributeMapping\":{\"name_masked\":\"displayName\",\"email\":\"mail\"}},"
-            + "\"policy\":{\"minAuthLevel\":\"L2\",\"policyVersion\":\"1.4\",\"allowedProviders\":[\"MOCK\",\"broker:keycloak\"],"
+            + "\"policy\":{\"minAuthLevel\":\"L2\",\"policyVersion\":\"1.4\",\"allowedProviders\":[\"MOCK\",\"broker:mobile-id\"],"
             + "\"session\":{\"idleMinutes\":20,\"absoluteMinutes\":240,\"concurrent\":1},"
             + "\"maintenance\":[{\"dayOfWeek\":\"SUN\",\"startTime\":\"01:00\",\"endTime\":\"02:00\"}],"
             + "\"rules\":[{\"type\":\"IP_RANGE\",\"params\":{\"cidr\":\"10.0.0.0/8\",\"n\":1}}],\"assignment\":{\"required\":true,\"selfSignup\":false}},"
@@ -230,7 +211,7 @@ class HubJsonContractTest {
             + "\"scim\":{\"enabled\":true,\"baseUrl\":\"https://scim.example.org/v2\",\"credentialRef\":\"vault:scim/svc\",\"groups\":true,\"onUnassign\":\"DEACTIVATE\","
             + "\"onWithdraw\":\"DELETE\"}},\"identity\":{\"subjectScheme\":\"PAIRWISE_HMAC\",\"attributes\":[\"name_masked\",{\"name\":\"email\",\"required\":true},{\"name\":\"phone\","
             + "\"masking\":\"PARTIAL\"},\"plain\"],\"attributeMapping\":{\"name_masked\":\"displayName\",\"email\":\"mail\"}},\"policy\":{\"minAuthLevel\":\"L2\",\"policyVersion\":\"1.4\","
-            + "\"allowedProviders\":[\"MOCK\",\"broker:keycloak\"],\"session\":{\"idleMinutes\":20,\"absoluteMinutes\":240,\"concurrent\":1},\"maintenance\":[{\"dayOfWeek\":\"SUN\","
+            + "\"allowedProviders\":[\"MOCK\",\"broker:mobile-id\"],\"session\":{\"idleMinutes\":20,\"absoluteMinutes\":240,\"concurrent\":1},\"maintenance\":[{\"dayOfWeek\":\"SUN\","
             + "\"startTime\":\"01:00\",\"endTime\":\"02:00\"}],\"rules\":[{\"type\":\"IP_RANGE\",\"params\":{\"cidr\":\"10.0.0.0/8\",\"n\":1}}],"
             + "\"assignment\":{\"required\":true,\"selfSignup\":false}},\"limits\":{\"tps\":50,\"daily\":5000},\"ui\":{\"brandName\":\"브랜드\","
             + "\"logoUrl\":\"https://cdn.example.org/logo.png\",\"locale\":\"ko\"},\"consent\":{\"enabled\":true,\"includePlatform\":false}}";

@@ -36,15 +36,14 @@ public class ProviderConfig {
 
     /**
      * 브로커 처리 모드
-     * - keycloak   : Keycloak OIDC relay 경로 (KeycloakOidcService)
+     * - keycloak   : (1.2 까지) Keycloak 중계 — 2.0 에는 처리할 곳이 없다
      * - nonoidc    : 비OIDC 직접 처리 경로 (NonOidcBrokerAdapter)
      * - agency_stub: 테스트/PoC용 Agency Stub
      */
     private final String brokerMode;
 
     /**
-     * IdP 힌트 (Keycloak identity_provider_hint 파라미터 값)
-     * STANDARD_OIDC / SEMI_STANDARD_OIDC 에서만 사용
+     * IdP 힌트 — 1.2 까지 Keycloak 의 identity_provider_hint 값이었다. 2.0 은 읽기만 하고 쓰지 않는다(열은 남아 있다)
      * 예: social-kakao, social-naver
      */
     private final String idpHint;
@@ -61,7 +60,7 @@ public class ProviderConfig {
     // ── ProviderType 열거형 ──────────────────────────────────────────────
 
     public enum ProviderType {
-        /** RFC 준수 OIDC — Keycloak relay */
+        /** RFC 준수 OIDC 사업자 — 1.2 까지 Keycloak 이 중계했다 */
         STANDARD_OIDC,
         /** OIDC 부분 준수 — 국내 간편인증 등 */
         SEMI_STANDARD_OIDC,
@@ -75,14 +74,6 @@ public class ProviderConfig {
             } catch (IllegalArgumentException e) {
                 return STANDARD_OIDC;
             }
-        }
-
-        /**
-         * Keycloak relay 경로 사용 여부
-         * STANDARD_OIDC 또는 SEMI_STANDARD_OIDC → Keycloak 경유
-         */
-        public boolean usesKeycloakRelay() {
-            return this == STANDARD_OIDC || this == SEMI_STANDARD_OIDC;
         }
 
         /**
