@@ -15,7 +15,7 @@ _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 - **설치 입력값**: `IDEM_HUB_BROKER_MODE`(compose · Helm `hub.brokerMode`)와 `IDEM_HUB_SLO_RETRY_*` 가 없어졌다. compose 가 일부러 넘기지 않는 것은 1개가 남는다(개명 호환).
 - **스모크 ④′**: Keycloak 관리 API 왕복 대신 "1.2 의 Keycloak 길은 없다"를 본다 — gate 셋 · hub 넷이 404, 외부 OIDC 사업자의 브로커 진입은 502. K8s 리허설은 스모크에 내부 서명 비밀을 넘기지 않는다.
 - **남은 것**: DB 의 `idem_hub.slo_idp_logout_retry` 표와 registry 의 소셜 계정 내부 API(`…/find-by-social-sub` · `…/register-social`)는 쓰는 곳이 없어졌다 — 호환 제거 단계에서 지운다. gate 의 resilience4j 의존성도 쓰는 곳이 없다. README 의 Keycloak 절과 나머지 문서는 2h-3.
-- **검증**: gate 단위 266 · hub 단위 896 · KR 에디션 hub 35 통과(가드 테스트가 지운 경로를 404 로 고정하고, gate 가 Keycloak 설정 없이 뜨는 것을 본다). 통합 테스트는 gate 104건 전부와 hub 의 관련 여섯(로그인 프런트 · 표준 OIDC 로그인 · 로그아웃 · 세션 종료 · 기관 간 SSO · Handoff — 51건)을 먼저 돌렸다. 전체는 push 훅이 돈다. 샌드박스의 실제 스택에서 이 PR 의 jar 와 기동 스크립트로 앱을 띄워 스모크가 116/116 이었다(발급 엔진 구간과 Handoff 진입을 포함한다). docs-lint 통과 — 설치 입력값 54개.
+- **검증**: gate 단위 266 · hub 단위 845 · KR 에디션 hub 35 통과(가드 테스트가 지운 경로를 404 로 고정하고, gate 가 Keycloak 설정 없이 뜨는 것을 본다). 통합 테스트는 gate 104건 전부와 hub 의 관련 여섯(로그인 프런트 · 표준 OIDC 로그인 · 로그아웃 · 세션 종료 · 기관 간 SSO · Handoff — 51건)을 먼저 돌렸고, push 훅이 전체를 돌렸다(gate 104 · hub 124 · KR 에디션 hub 7 — 실패 0). 샌드박스의 실제 스택에서 이 PR 의 jar 와 기동 스크립트로 앱을 띄워 스모크가 116/116 이었다(발급 엔진 구간과 Handoff 진입을 포함한다). docs-lint 통과 — 설치 입력값 54개.
 - **확인하지 못한 것**: KR 에디션의 직접 브로커 인증 수단(Any-ID)을 끝까지 밟아 보지 않았다(벤더 SDK 가 있어야 한다) — 어댑터 선택과 주소 조립은 단위 테스트가 본다.
 
 ### 2.0 · PR-2.0-2h-1 — Keycloak 제거 ①: 표준 OIDC 의 Keycloak 길 (2026-12-09)
