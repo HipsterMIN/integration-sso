@@ -482,6 +482,8 @@ jobs:
           mkdir -p /tmp/idem; (umask 077; printf '%s' "$IDEM_ADMIN_NEW_PASSWORD" > /tmp/idem/admin-new-pw)
           export IDEM_ADMIN_TOTP_SECRET_FILE=/tmp/idem/admin-totp
           IDEM_EDITION=core scripts/ci/install-smoke.sh
+          # 복구 리허설 단계가 복구 뒤의 서명 키와 견준다 (2.0 2g — 공개 값이다)
+          curl -sf http://localhost:8081/oauth2/jwks | jq -r '.keys[0].kid' > /tmp/idem/issuer-kid
 
       - name: "백업·복구 (scripts/ops — pg_dump → 새 DB 에 복구 → 표·행 수 대조; 시험 항목 G-5 의 자동 부분)"
         run: |
@@ -506,6 +508,11 @@ jobs:
           # ④ 판정 — Discovery, 기존 관리자(첫 스모크가 바꾼 비밀번호 + 등록한 2단계 비밀) 로그인, 복구된 기관 목록. 라운드트립은 이어지는 k6 스모크가 복구된 DB 로 돈다
           iss=$(curl -sf http://localhost:8081/realms/idem/.well-known/openid-configuration | jq -r '.issuer')
           [ "$iss" = "http://localhost:8081/realms/idem" ] && echo "✅ discovery issuer = $iss" || { echo "❌ issuer $iss"; exit 1; }
+          # 2.0 (2g): 자체 발급 엔진 — 복구한 DB 의 봉인된 서명 키를 같은 마스터 키로 연다(열지 못하면 gate 가 뜨지 않는다 — 위 ③ 에서 걸린다)
+          iss=$(curl -sf http://localhost:8081/.well-known/openid-configuration | jq -r '.issuer')
+          [ "$iss" = "http://localhost:8081" ] && echo "✅ 자체 발급 엔진 issuer = $iss" || { echo "❌ 자체 발급 엔진 issuer $iss"; exit 1; }
+          kid=$(curl -sf http://localhost:8081/oauth2/jwks | jq -r '.keys[0].kid // empty')
+          [ -n "$kid" ] && [ "$kid" = "$(cat /tmp/idem/issuer-kid 2>/dev/null)" ] && echo "✅ 복구 뒤 서명 키가 같다 (kid ${kid:0:8}…)" || { echo "❌ 복구 뒤 서명 키가 다르다: 지금 ${kid:0:8} / 복구 전 $(cut -c1-8 /tmp/idem/issuer-kid 2>/dev/null)"; exit 1; }
           export HUB_URL=http://localhost:8083 IDEM_ADMIN_PASSWORD="$(cat /tmp/idem/admin-new-pw)" IDEM_ADMIN_TOTP_SECRET_FILE=/tmp/idem/admin-totp
           SID=$(scripts/lib/admin-login.sh) && echo "✅ 복구 뒤 기존 관리자 로그인(2단계)" || { echo "❌ 복구 뒤 관리자 로그인 실패"; exit 1; }
           n=$(curl -sf "$HUB_URL/api/v1/admin/agencies?size=100" -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: ci-restore' | jq '.items | length')

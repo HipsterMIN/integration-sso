@@ -34,7 +34,7 @@ import tools.jackson.databind.JsonNode;
  * GET  /agency/oidc/login              → Idem authorization_endpoint 로 302 (PKCE·state·nonce)
  * GET  /agency/oidc/callback           → code 교환 → id_token·userinfo 검증 → 기관 세션(AGSID) 생성
  * GET  /agency/oidc/logout             → 기관 세션 종료 + Idem end_session_endpoint 로 302 (RP-Initiated Logout)
- * POST /agency/oidc/backchannel-logout → Idem(Keycloak) 이 보내는 logout_token → 그 sid 의 기관 세션 종료
+ * POST /agency/oidc/backchannel-logout → Idem 이 보내는 logout_token → 그 sid 의 기관 세션 종료
  * </pre>
  * Handoff 진입(`/agency/entry`)과 세션 저장소·쿠키는 같다 — 기관 코드에서 바뀌는 것은 "어떻게 들어오느냐" 뿐이다.
  */
@@ -45,7 +45,7 @@ import tools.jackson.databind.JsonNode;
 public class OidcLoginController {
 
     static final String COOKIE_NAME = "AGSID";
-    static final String OIDC_TICKET_PREFIX = "";   // agency_local_session.ticket_id(36자) 에 Keycloak sid(UUID) 를 그대로 남겨 Back-Channel Logout 이 찾는다
+    static final String OIDC_TICKET_PREFIX = "";   // agency_local_session.ticket_id(36자) 에 Idem 의 sid(32자) 를 그대로 남겨 Back-Channel Logout 이 찾는다
 
     private final OidcRelyingPartyClient rp;
     private final OidcRpProperties props;
@@ -130,7 +130,7 @@ public class OidcLoginController {
             return ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.SET_COOKIE, clear.toString())
                     .location(URI.create(props.getPostLogoutRedirectUri())).build();
         }
-        // RP-Initiated Logout: Idem 이 Keycloak 세션을 끝내고, 그 세션에 참여한 다른 RP 에 Back-Channel Logout 을 보낸다
+        // RP-Initiated Logout: Idem 이 그 브라우저의 세션을 끝내고, 그 세션으로 토큰을 받아 간 RP 에 Back-Channel Logout 을 보낸다
         return ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.SET_COOKIE, clear.toString())
                 .location(URI.create(rp.endSessionUrl(rawIdToken))).build();
     }

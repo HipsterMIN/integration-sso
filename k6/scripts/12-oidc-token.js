@@ -1,49 +1,50 @@
 /**
- * 12 | 표준 OIDC(OIDC_RP) 로그인 — gate 프런트 + Keycloak + hub 정책 판정, 토큰 교환 p95
+ * 12 | 표준 OIDC(OIDC_RP) 로그인 — 자체 발급 엔진(gate) + hub 로그인 프런트, 토큰 교환 p95
  *
- * 기관 RP 가 하는 Authorization Code + PKCE(S256) 흐름을 브라우저 없이 그대로 한다:
- *   ① GET  {gate}/realms/{realm}/protocol/openid-connect/auth?client_id=idem-svc-…&code_challenge…   → Keycloak 로그인 화면(200, gate 프록시)
- *   ② POST 로그인 폼(username/password)                                                             → 302 redirect_uri?code=
- *   ③ POST {gate}/realms/{realm}/protocol/openid-connect/token (code + code_verifier + client_secret) → 200 토큰 ★ hub 판정 포함
- *   ④ GET  userinfo (Bearer)                                                                          → idem_state·idem_subject 보강
- *   ⑤ POST logout (id_token_hint) — Keycloak 세션 정리, 측정 제외
+ * 기관 RP 가 하는 Authorization Code + PKCE(S256) 흐름을 브라우저 없이 그대로 한다 (2.0 — 발급은 gate 가 한다. issuer = gate 공개 URL, 경로 없이):
+ *   ① GET  {gate}/oauth2/authorize?client_id=<서비스 코드>&code_challenge…  → 302 hub 로그인 프런트(…/login/oidc?req=) → 인증 수단 선택(MOCK)
+ *   ② GET  hub …/login/continue?req=&mockTxId= (+ VU 마다 다른 사람)        → 본인확인 완료 · 회원 확정 · 세션 → 302 gate /oidc/login/callback
+ *        → gate 가 로그인 결과를 받아 인가 요청을 이어 간다                  → 302 redirect_uri?code=
+ *   ③ POST {gate}/oauth2/token (code + code_verifier, client_secret_basic)   → 200 토큰 ★ (hub 재판정 포함)
+ *   ④ GET  {gate}/userinfo (Bearer)                                          → sub
+ *   ⑤ GET  {gate}/connect/logout?id_token_hint= — 세션 정리, 측정 제외
  *
- * 부하: 0→5 VU(30s) → 5(60s) → 5→10(30s) → 10(60s) → 0(20s), 약 3분 20초. Keycloak 비밀번호 해시가 CPU 를 쓴다.
+ * 인증 수단은 설치 검증용 Mock 본인확인이다(IDEM_PLUGINS_MOCK_AUTH_ENABLED=true) — 재려는 것은 발급 엔진과 hub 의 판정이지 인증 수단이 아니다.
+ * 아이디 · 비밀번호 수단은 로그인마다 PBKDF2(31만 회)를 한 번 한다 — 그 값은 이 시나리오에 들어 있지 않다.
  *
- * 환경변수: GATE_URL(기본 http://localhost:8081) GATE_PUBLIC_URL(폼 action 이 공개 주소면 바꿔 친다) OIDC_REALM(idem)
- *          OIDC_CLIENT_ID(idem-svc-PERF_RP) OIDC_CLIENT_SECRET(export) OIDC_REDIRECT_URI(https://rp.example.org/callback — 프로파일 redirectUris)
- *          OIDC_USER / OIDC_PASSWORD(export) — Keycloak realm 의 시험 사용자(필수). 설치 realm 에는 기본 사용자가 없다 —
- *          scripts/perf/run-k6.sh 는 KC_ADMIN_PASSWORD 가 있으면 임시 사용자를 만들어 넘기고 끝나면 지운다
- *          (직접 돌릴 때는 scripts/dev/kc-test-user.py create). OIDC_LOGOUT=false 면 ⑤ 생략
+ * 부하: 0→5 VU(30s) → 5(60s) → 5→10(30s) → 10(60s) → 0(20s), 약 3분 20초.
  *
- * 전제: 부하 발생기가 한 IP 이면 gate OIDC 프런트의 IP 레이트리밋(기본 20/초·300/분, `/realms/**`)이 1분 안에 걸린다 —
- *       시험 동안 IDEM_GATE_FRONT_RL_ENABLED=false 또는 한도를 올린다(성능 보고서 §3). 기관 한도(200 tps)는 그대로 둔다.
+ * 환경변수: GATE_URL(기본 http://localhost:8081) GATE_PUBLIC_URL · HUB_URL(http://localhost:8083) HUB_PUBLIC_URL(리다이렉트가 공개 주소로 오면 바꿔 친다)
+ *          OIDC_CLIENT_ID(PERF_RP — 서비스 코드) OIDC_CLIENT_SECRET(export) OIDC_REDIRECT_URI(https://rp.example.org/callback — 프로파일 redirectUris)
+ *          OIDC_LOGOUT=false 면 ⑤ 생략
+ *
+ * 전제: 부하 발생기가 한 주소이면 주소당 요청 한도에 걸릴 수 있다 — gate 발급 엔드포인트(기본 100/초 · 3000/분, IDEM_GATE_ISSUER_RL_*)와
+ *       hub 로그인 프런트(100/초 · 3000/분, IDEM_HUB_AUTH_RL_*). 이 부하(10 VU)는 기본값 안이다. 기관 한도(limits.tps)는 그대로 둔다.
  */
 
 import http from 'k6/http';
 import crypto from 'k6/crypto';
+import encoding from 'k6/encoding';
 import { check, sleep } from 'k6';
 import { Trend, Counter } from 'k6/metrics';
-import { cookieHeader, queryParam, parseJson, enc } from '../lib/idem.js';
+import { queryParam, parseJson, enc, identityFor } from '../lib/idem.js';
 
 const strip = (u) => (u || '').replace(/\/+$/, '');
 const GATE_URL        = strip(__ENV.GATE_URL || 'http://localhost:8081');
 const GATE_PUBLIC_URL = strip(__ENV.GATE_PUBLIC_URL || GATE_URL);
-const REALM           = __ENV.OIDC_REALM || 'idem';
-const CLIENT_ID       = __ENV.OIDC_CLIENT_ID || 'idem-svc-PERF_RP';
+const HUB_URL         = strip(__ENV.HUB_URL || __ENV.BASE_URL || 'http://localhost:8083');
+const HUB_PUBLIC_URL  = strip(__ENV.HUB_PUBLIC_URL || HUB_URL);
+const CLIENT_ID       = __ENV.OIDC_CLIENT_ID || 'PERF_RP';
 const CLIENT_SECRET   = __ENV.OIDC_CLIENT_SECRET || '';
 const REDIRECT_URI    = __ENV.OIDC_REDIRECT_URI || 'https://rp.example.org/callback';
-const USER            = __ENV.OIDC_USER || '';
-const PASSWORD        = __ENV.OIDC_PASSWORD || '';
 const LOGOUT          = (__ENV.OIDC_LOGOUT || 'true') !== 'false';
-const OIDC            = `${GATE_URL}/realms/${REALM}/protocol/openid-connect`;
 
-const authorizeTrend = new Trend('oidc_authorize_duration', true);   // ① 로그인 화면까지 (gate 사전검사 + Keycloak 렌더링)
-const loginTrend     = new Trend('oidc_login_duration', true);       // ② 자격 검증 (Keycloak)
-const tokenTrend     = new Trend('oidc_token_duration', true);       // ③ 토큰 교환 ★ (Keycloak 토큰 + hub 정책 판정)
-const userinfoTrend  = new Trend('oidc_userinfo_duration', true);    // ④ userinfo 보강
+const authorizeTrend = new Trend('oidc_authorize_duration', true);   // ① 인가 요청 → 인증 수단을 고르기까지 (gate 의 요청 검사 · hub 의 로그인 요청 등록)
+const loginTrend     = new Trend('oidc_login_duration', true);       // ② 본인확인 완료 → code (hub 의 회원 확정 · 세션 · 정책 판정, gate 의 인가 코드)
+const tokenTrend     = new Trend('oidc_token_duration', true);       // ③ 토큰 교환 ★ (gate 의 서명 · 저장 + hub 재판정)
+const userinfoTrend  = new Trend('oidc_userinfo_duration', true);    // ④ userinfo (hub 재판정)
 const e2eTrend       = new Trend('oidc_e2e_duration', true);         // ①~④
-const tokenDenied    = new Counter('oidc_token_denied_total');       // 403 access_denied / 429 / 503
+const tokenDenied    = new Counter('oidc_token_denied_total');       // 400 invalid_grant / 429 / 503
 
 export const options = {
   scenarios: {
@@ -70,86 +71,128 @@ export const options = {
   },
 };
 
-// 자격이 없으면 부하를 걸기 전에 멈춘다 — 종전 기본 사용자(poc-testuser)는 1.2 에서 설치 realm 에서 빠졌다
 export function setup() {
-  if (!USER || !PASSWORD || !CLIENT_SECRET) {
-    throw new Error('OIDC_USER · OIDC_PASSWORD · OIDC_CLIENT_SECRET 가 필요하다 — 설치 realm 에는 기본 사용자가 없다. '
-      + 'scripts/perf/run-k6.sh 에 KC_ADMIN_PASSWORD 를 주면 임시 사용자를 만든다(또는 scripts/dev/kc-test-user.py create)');
+  if (!CLIENT_SECRET) {
+    throw new Error('OIDC_CLIENT_SECRET 가 필요하다 — scripts/perf/run-k6.sh 가 시험 서비스의 secret 을 내서 넘긴다');
+  }
+  const d = http.get(`${GATE_URL}/.well-known/openid-configuration`);
+  const doc = parseJson(d);
+  if (d.status !== 200 || !doc || doc.issuer !== GATE_PUBLIC_URL) {
+    throw new Error(`자체 발급 엔진의 Discovery 가 이상하다(${d.status}, issuer=${doc && doc.issuer}) — IDEM_GATE_ISSUER_ENABLED=true 인지, GATE_PUBLIC_URL 이 issuer 와 같은지 본다`);
   }
 }
 
-function rebaseGate(url) {
-  if (url && GATE_PUBLIC_URL !== GATE_URL && url.indexOf(GATE_PUBLIC_URL) === 0) return GATE_URL + url.substring(GATE_PUBLIC_URL.length);
+/** 공개 주소로 온 Location 을 부하 대상 주소로 */
+function rebase(url) {
+  if (!url) return url;
+  if (GATE_PUBLIC_URL !== GATE_URL && url.indexOf(GATE_PUBLIC_URL) === 0) return GATE_URL + url.substring(GATE_PUBLIC_URL.length);
+  if (HUB_PUBLIC_URL !== HUB_URL && url.indexOf(HUB_PUBLIC_URL) === 0) return HUB_URL + url.substring(HUB_PUBLIC_URL.length);
   return url;
 }
 
+/**
+ * 한 반복 = 새 브라우저. 쿠키는 응답에서 읽어 직접 싣는다 — Secure 쿠키를 http 대상에도 보내야 하고(k6 의 쿠키 통은 보내지 않는다),
+ * gate 와 hub 의 쿠키 이름은 겹치지 않는다.
+ */
+function browser() {
+  const jar = {};
+  const get = (url, tags, expected) => {
+    const names = Object.keys(jar);
+    const res = http.get(rebase(url), {
+      jar: new http.CookieJar(), redirects: 0, tags,
+      headers: names.length ? { Cookie: names.map((n) => `${n}=${jar[n]}`).join('; ') } : {},
+      responseCallback: http.expectedStatuses(...expected),
+    });
+    Object.keys(res.cookies || {}).forEach((n) => {
+      const arr = res.cookies[n];
+      if (arr && arr.length > 0) { if (arr[0].value) jar[n] = arr[0].value; else delete jar[n]; }
+    });
+    return res;
+  };
+  return { get };
+}
+const within = (url) => !!url && (url.indexOf(GATE_PUBLIC_URL + '/') === 0 || url.indexOf(HUB_PUBLIC_URL + '/') === 0
+  || url.indexOf(GATE_URL + '/') === 0 || url.indexOf(HUB_URL + '/') === 0);
+
 export default function () {
-  // 새 브라우저: 요청마다 빈 jar — Keycloak 쿠키는 ①의 응답에서 읽어 ②에 직접 넣는다(Secure 쿠키를 http 대상에도 보내기 위해)
+  const b = browser();
+  const identity  = identityFor(__VU);
   const verifier  = crypto.hexEncode(crypto.randomBytes(32));
   const challenge = crypto.sha256(verifier, 'base64rawurl');
   const state     = crypto.hexEncode(crypto.randomBytes(8));
   const nonce     = crypto.hexEncode(crypto.randomBytes(8));
   const t0 = Date.now();
 
-  // ① authorize → 로그인 화면
-  const authUrl = `${OIDC}/auth?client_id=${enc(CLIENT_ID)}&response_type=code&scope=openid&redirect_uri=${enc(REDIRECT_URI)}`
-                + `&state=${state}&nonce=${nonce}&code_challenge=${challenge}&code_challenge_method=S256`;
-  const a = http.get(authUrl, { jar: new http.CookieJar(), redirects: 0, tags: { endpoint: 'oidc_authorize' } });
-  authorizeTrend.add(a.timings.duration);
-  let action = null;
-  if (a.status === 200) {
-    try { action = a.html().find('form#kc-form-login').attr('action'); } catch (_) { action = null; }
+  // ① 인가 요청 → hub 로그인 프런트 → 인증 수단(MOCK)을 고른다 → continue 주소
+  let spent = 0;
+  let r = b.get(`${GATE_URL}/oauth2/authorize?client_id=${enc(CLIENT_ID)}&response_type=code&scope=openid&redirect_uri=${enc(REDIRECT_URI)}`
+              + `&state=${state}&nonce=${nonce}&code_challenge=${challenge}&code_challenge_method=S256`, { endpoint: 'oidc_authorize' }, [302]);
+  spent += r.timings.duration;
+  let loc = r.headers['Location'] || '';
+  if (r.status === 302 && loc.indexOf('/api/v1/handoff/login/oidc?') > 0) {
+    r = b.get(loc, { endpoint: 'oidc_login_entry' }, [200, 302]);
+    spent += r.timings.duration;
+    if (r.status === 200) {   // 인증 수단이 둘 이상 — 선택 화면. 이용자가 MOCK 을 고른다
+      r = b.get(`${HUB_URL}/api/v1/handoff/login/start?req=${enc(queryParam(loc, 'req'))}&provider=MOCK`, { endpoint: 'oidc_login_start' }, [302]);
+      spent += r.timings.duration;
+    }
+    loc = r.headers['Location'] || '';
   }
-  if (!check(a, { 'authorize: login form (200)': () => a.status === 200 && !!action })) { sleep(1); return; }
+  authorizeTrend.add(spent);
+  if (!check(r, { 'authorize: → MOCK continue (302)': () => r.status === 302 && loc.indexOf('/api/v1/handoff/login/continue?') > 0 && loc.indexOf('mockTxId=') > 0 })) { sleep(1); return; }
 
-  // ② 로그인 폼 제출
-  const l = http.post(rebaseGate(action), { username: USER, password: PASSWORD, credentialId: '' }, {
-    jar: new http.CookieJar(), redirects: 0,
-    headers: { Cookie: cookieHeader(a) },
-    tags: { endpoint: 'oidc_login' },
-    responseCallback: http.expectedStatuses(302),
-  });
-  loginTrend.add(l.timings.duration);
-  const loc  = l.headers['Location'] || '';
+  // ② 본인확인 완료(VU 마다 다른 사람) → gate 콜백 → 인가 요청 재개 → redirect_uri?code=
+  spent = 0;
+  loc = `${loc}&name=${enc(identity.name)}&phone=${enc(identity.phone)}&birthDate=${enc(identity.birthDate)}`;
+  let hops = 0;
+  do {
+    r = b.get(loc, { endpoint: 'oidc_login' }, [302]);
+    spent += r.timings.duration;
+    loc = r.headers['Location'] || '';
+    hops += 1;
+  } while (r.status === 302 && within(loc) && hops < 6);
+  loginTrend.add(spent);
   const code = queryParam(loc, 'code');
-  if (!check(l, {
-    'login: 302 to redirect_uri with code': () => l.status === 302 && loc.indexOf(REDIRECT_URI) === 0 && !!code,
+  if (!check(r, {
+    'login: 302 to redirect_uri with code': () => r.status === 302 && loc.indexOf(REDIRECT_URI) === 0 && !!code,
     'login: state echoed':                   () => queryParam(loc, 'state') === state,
   })) { sleep(1); return; }
 
-  // ③ 토큰 교환 ★ — gate 가 Keycloak 토큰을 받은 뒤 hub 정책 판정(점검·인증수준·제공자·상태·할당·한도)을 거친다
-  const t = http.post(`${OIDC}/token`, {
-    grant_type: 'authorization_code', code, redirect_uri: REDIRECT_URI,
-    client_id: CLIENT_ID, client_secret: CLIENT_SECRET, code_verifier: verifier,
-  }, { jar: new http.CookieJar(), tags: { endpoint: 'oidc_token' }, responseCallback: http.expectedStatuses(200, 403, 429, 503) });
+  // ③ 토큰 교환 ★ — gate 가 코드를 확인하고 hub 에 다시 묻는다(세션 · 정책), 서명하고 저장한다
+  const basic = 'Basic ' + encoding.b64encode(`${enc(CLIENT_ID)}:${enc(CLIENT_SECRET)}`);
+  const t = http.post(`${GATE_URL}/oauth2/token`, { grant_type: 'authorization_code', code, redirect_uri: REDIRECT_URI, code_verifier: verifier }, {
+    jar: new http.CookieJar(), headers: { Authorization: basic }, tags: { endpoint: 'oidc_token' },
+    responseCallback: http.expectedStatuses(200, 400, 429, 503),
+  });
   tokenTrend.add(t.timings.duration);
   const tok = parseJson(t);
   if (t.status !== 200) tokenDenied.add(1);
   if (!check(t, {
-    'token: 200':               (r) => r.status === 200,
+    'token: 200':               (res) => res.status === 200,
     'token: id_token present':  () => !!tok && typeof tok.id_token === 'string',
   })) { sleep(1); return; }
 
-  // ④ userinfo — idem_* 클레임
-  const u = http.get(`${OIDC}/userinfo`, {
-    jar: new http.CookieJar(),
-    headers: { Authorization: `Bearer ${tok.access_token}` },
-    tags: { endpoint: 'oidc_userinfo' },
+  // ④ userinfo
+  const u = http.get(`${GATE_URL}/userinfo`, {
+    jar: new http.CookieJar(), headers: { Authorization: `Bearer ${tok.access_token}` }, tags: { endpoint: 'oidc_userinfo' },
   });
   userinfoTrend.add(u.timings.duration);
   const ui = parseJson(u);
   check(u, {
-    'userinfo: 200':                      (r) => r.status === 200,
-    'userinfo: idem_state APPROVED|GUEST': () => !!ui && (ui.idem_state === 'APPROVED' || ui.idem_state === 'GUEST'),
+    'userinfo: 200':         (res) => res.status === 200,
+    'userinfo: sub present': () => !!ui && typeof ui.sub === 'string' && ui.sub.length > 0,
   });
   e2eTrend.add(Date.now() - t0);
 
-  // ⑤ 로그아웃 (측정 제외) — Keycloak 사용자 세션이 쌓이지 않게
+  // ⑤ 로그아웃 (측정 제외) — 그 브라우저의 hub 세션을 끝낸다. 세션이 쌓이지 않게
   if (LOGOUT) {
-    http.post(`${OIDC}/logout`, { id_token_hint: tok.id_token, client_id: CLIENT_ID }, {
-      jar: new http.CookieJar(), redirects: 0, tags: { endpoint: 'oidc_logout' },
-      responseCallback: http.expectedStatuses(200, 204, 302),
-    });
+    loc = `${GATE_URL}/connect/logout?id_token_hint=${enc(tok.id_token)}`;
+    hops = 0;
+    do {
+      r = b.get(loc, { endpoint: 'oidc_logout' }, [200, 302]);
+      loc = r.headers['Location'] || '';
+      hops += 1;
+    } while (r.status === 302 && within(loc) && hops < 6);
   }
 
   sleep(0.3 + Math.random() * 0.4);

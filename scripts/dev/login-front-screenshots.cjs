@@ -13,8 +13,8 @@
  *   CALLBACK 은 SERVICE 프로파일의 callbackWhitelist 에 있어야 한다(console-screenshots.cjs 의 시드가 넣는다). 호스트는 공개 도메인 모양이어야
  *   한다(프로파일 검증기가 localhost·사설 IP 를 거부) — 이름 풀이는 host-resolver-rules 가 맡으니 DNS 는 필요 없다.
  *
- * 전제: hub 에 Mock 제공자(IDEM_PLUGINS_MOCK_AUTH_ENABLED=true)와 두 번째 인증 방법(선택 화면을 보려면
- * IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS=keycloak 처럼)이 있고, SERVICE 는 consent.enabled 프로파일 + 필수 플랫폼 동의 항목이 있다
+ * 전제: hub 에 Mock 제공자(IDEM_PLUGINS_MOCK_AUTH_ENABLED=true)와 두 번째 인증 방법(선택 화면을 보려면 — 2.0 의 설치본은
+ * 아이디 · 비밀번호(IDEM_HUB_LOCAL_LOGIN_ENABLED=true)가 기본으로 켜져 있다)이 있고, SERVICE 는 consent.enabled 프로파일 + 필수 플랫폼 동의 항목이 있다
  * (scripts/dev/console-screenshots.cjs 의 시드가 만든다). OUT_DIR 기본 docs/manuals/images/login.
  */
 const path = require('path');
