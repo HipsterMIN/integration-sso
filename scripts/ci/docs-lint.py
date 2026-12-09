@@ -17,6 +17,10 @@
   R  설치 realm — infra/docker/keycloak/realm-export.json(= Helm 사본)은 모든 설치본이 import 한다. 사람 계정·비밀번호가 없어야 하고
      (서비스 계정만 — 1.1.x 까지 든 시험 계정은 비밀번호가 저장소에 공개된 기본 계정이었다), client secret 은 ${환경변수} 자리표시자,
      자리표시자 client id 의 인증 제공자는 꺼져 있고, sslRequired 는 none 이 아니며, 표시 문자열에 옛 제품·모듈 이름이 없어야 한다.
+  I  설치 입력값 — docs/install-inputs.md §4 의 compose 칸에 적힌 환경변수 이름은 (1) 앱의 설정이나 compose 가 아는 이름이고
+     (2) compose.install.yml 이 `${이름}` 으로 읽어 컨테이너에 넘겨야 한다 — compose 는 environment 에 적힌 것만 넘기므로, 빠지면
+     install.env 에 적어도 닿지 않는다(2.0 fix-5: 1.0.1 · 1.1 의 입력값 27개가 그랬다). 일부러 넘기지 않는 것은 I_NOT_PASSED 에 까닭과 함께 둔다.
+     (3) compose 의 기본값(`${이름:-값}`)은 앱의 기본값과 같아야 한다 — 설치본이 일부러 다르게 주는 것은 I_INSTALL_OVERRIDES 에 둔다.
 실행: python3 scripts/ci/docs-lint.py   (저장소 루트, 의존성 없음). 줄 끝에 `docs-lint:ignore` 가 있으면 그 줄은 N·E·L 검사에서 뺀다.
 """
 import glob
@@ -245,7 +249,80 @@ else:
             if not re.search(pat, read(path)):
                 err(path, 1, f'[T] {what} 가 시험 항목표 집계(항목 {n_rows}, 자동 {A}, CI {CI_}, 로컬 IT {LIT}, 수동 {MAN})와 다름')
 
-# ── 운영 문서 집합 (E·N·L) ─────────────────────────────────────────────
+# ── I. 설치 입력값 (install-inputs.md §4 ↔ compose.install.yml ↔ 앱의 기본값) ──────────
+I_INPUTS = 'docs/install-inputs.md'
+I_COMPOSE = 'infra/docker/compose.install.yml'
+# compose 가 일부러 넘기지 않는 이름과 그 까닭. 문서의 그 줄에도 같은 말을 적는다. 넘기게 되거나 문서에서 빠지면 여기서도 지운다(아래에서 검사)
+I_NOT_PASSED = {
+    'DB_SSLMODE': 'compose 안의 PostgreSQL 은 TLS 가 없다 — disable 로 고정',
+    'IDEM_HUB_AUDIT_WAL_DIR': 'compose 는 볼륨 경로로 고정',
+    'IDEM_NAMING_LEGACY_REPAIR': '0.x 에서 올라온 설치본만 쓴다 — 호환 제거 단계에서 없어진다',
+    'IDEM_GATE_FRONT_RL_ENABLED': 'Keycloak 프런트의 한도 — Keycloak 제거(2h)에서 없어진다',
+    'IDEM_GATE_FRONT_RL_PER_SECOND': 'Keycloak 프런트의 한도 — Keycloak 제거(2h)에서 없어진다',
+    'IDEM_GATE_FRONT_RL_PER_MINUTE': 'Keycloak 프런트의 한도 — Keycloak 제거(2h)에서 없어진다',
+    'IDEM_GATE_FRONT_RL_TRUST_XFF': 'Keycloak 프런트의 한도 — Keycloak 제거(2h)에서 없어진다',
+    'IDEM_HUB_SLO_RETRY_ENABLED': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
+    'IDEM_HUB_SLO_RETRY_INTERVAL_MS': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
+    'IDEM_HUB_SLO_RETRY_MAX': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
+    'IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS': 'Keycloak 중계 로그인 — Keycloak 제거(2h)에서 없어진다',
+}
+# 설치본이 앱의 기본값과 다르게 주는 것 — 설치본이 켜는 기능(2g)과 Vault 없이 뜨게 하는 로컬 KMS
+I_INSTALL_OVERRIDES = {'IDEM_GATE_ISSUER_ENABLED', 'IDEM_HUB_LOCAL_LOGIN_ENABLED', 'IDEM_HUB_KMS_PROVIDER'}
+
+compose_text = '\n'.join(re.sub(r'(^|\s)#.*$', '', l) for l in read(I_COMPOSE).split('\n'))   # 주석은 뺀다 — 주석에 나온 이름은 넘기는 것이 아니다
+compose_vars: dict[str, tuple[str, str]] = {}
+for m in re.finditer(r'\$\{([A-Z][A-Z0-9_]*)(?:(:?[-?])([^}]*))?\}', compose_text):
+    compose_vars.setdefault(m.group(1), (m.group(2) or '', m.group(3) or ''))
+app_env: set[str] = set()
+app_defaults: dict[str, set[str]] = {}
+for path in sorted(glob.glob('idem-*/src/main/resources/application*.yml') + glob.glob('editions/*/src/main/resources/application*.yml')):
+    for l in read(path).split('\n'):
+        l = re.sub(r'\s#.*$', '', l)
+        app_env.update(re.findall(r'\$\{([A-Z][A-Z0-9_]*)', l))
+        for m in re.finditer(r'\$\{([A-Z][A-Z0-9_]*):([^${}]*)\}', l):
+            app_defaults.setdefault(m.group(1), set()).add(m.group(2).strip())
+for path in glob.glob('idem-*/src/main/java/**/*.java', recursive=True):
+    app_env.update(re.findall(r'"((?:IDEM|DB|REDIS|VAULT)_[A-Z0-9_]+)"', read(path)))
+
+inputs_text = read(I_INPUTS)
+sec4 = inputs_text[inputs_text.index('## 4. 비민감 설정'):inputs_text.index('## 5.')]
+input_names: list[str] = []
+for row in sec4.split('\n'):
+    if not row.startswith('|') or row.startswith('|---') or row.startswith('| 항목'):
+        continue
+    cells = row.split('|')
+    first = None
+    for m in re.finditer(r'`([A-Z][A-Z0-9_]+|_[A-Z0-9_]+)`', cells[2] if len(cells) > 2 else ''):
+        n = m.group(1)
+        if not n.startswith('_'):
+            first = n
+            input_names.append(n)
+            continue
+        # `_TPS` 같은 줄임 — 앞 이름의 뒤 토막을 하나씩 떼며 실제 이름을 찾는다
+        toks = (first or '').split('_')
+        full = next(('_'.join(toks[:k]) + n for k in range(len(toks) - 1, 0, -1)
+                     if '_'.join(toks[:k]) + n in app_env or '_'.join(toks[:k]) + n in compose_vars), None)
+        if full:
+            input_names.append(full)
+        else:
+            err(I_INPUTS, find_line(I_INPUTS, row[:60]), f'[I] 줄임 이름 {n} 이 가리키는 환경변수를 찾지 못함 (앞 이름 {first})')
+for n in input_names:
+    line = find_line(I_INPUTS, n) or find_line(I_INPUTS, '## 4. 비민감 설정')
+    if n not in app_env and n not in compose_vars and n not in I_NOT_PASSED:
+        err(I_INPUTS, line, f'[I] {n} 을 앱의 설정도 compose 도 모른다')
+    elif n not in compose_vars and n not in I_NOT_PASSED:
+        err(I_INPUTS, line, f'[I] {n} 을 {I_COMPOSE} 가 넘기지 않는다 — install.env 에 적어도 컨테이너에 닿지 않는다')
+for n in I_NOT_PASSED:
+    if n in compose_vars:
+        err(I_COMPOSE, find_line(I_COMPOSE, '${' + n), f'[I] {n} 은 이제 compose 가 넘긴다 — docs-lint 의 I_NOT_PASSED 에서 지운다')
+    elif n not in input_names:
+        err(I_INPUTS, find_line(I_INPUTS, '## 4. 비민감 설정'), f'[I] {n} 이 문서에서 빠졌다 — docs-lint 의 I_NOT_PASSED 에서도 지운다')
+for n, (op, default) in sorted(compose_vars.items()):
+    if op == ':-' and app_defaults.get(n) and default not in app_defaults[n] and n not in I_INSTALL_OVERRIDES:
+        err(I_COMPOSE, find_line(I_COMPOSE, '${' + n), f'[I] {n} 의 compose 기본값 "{default}" 가 앱의 기본값 {sorted(app_defaults[n])} 과 다르다')
+n_inputs = len(input_names)
+
+# ── 운영 문서 집합 (E·N·L)─────────────────────────────────────────────
 OPS_DOCS = sorted(set(
     glob.glob('docs/manuals/*.md') + glob.glob('docs/certification/*.md') + [
         'docs/install.md', 'docs/install-inputs.md', 'docs/onboarding-guide.md', 'docs/admin-auth.md',
@@ -302,4 +379,4 @@ if errors:
     for e in errors:
         print('  ' + e)
     sys.exit(1)
-print(f'docs-lint: OK — 버전 {V} 일치({len(VERSION_SITES)}곳), Keycloak 이미지 태그 {KC_TAG} 일치({kc_sites}곳), 설치 realm 사람 계정 {realm_people}, 시험 항목 {n_rows}행·집계 일치, 오류 코드·구 이름·링크 이상 없음 ({len(OPS_DOCS)}개 문서)')
+print(f'docs-lint: OK — 버전 {V} 일치({len(VERSION_SITES)}곳), Keycloak 이미지 태그 {KC_TAG} 일치({kc_sites}곳), 설치 realm 사람 계정 {realm_people}, 시험 항목 {n_rows}행·집계 일치, 설치 입력값 {n_inputs}개·compose 전달 일치, 오류 코드·구 이름·링크 이상 없음 ({len(OPS_DOCS)}개 문서)')
