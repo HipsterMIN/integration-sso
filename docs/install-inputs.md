@@ -8,7 +8,7 @@
 | 표기 | 만드는 법 | 쓰임 |
 |---|---|---|
 | **b64-32** | `openssl rand -base64 32` | AES-256 키 · HMAC 키 · 내부 서명 |
-| **hex-32** | `openssl rand -hex 32` | API 키 · Keycloak client secret |
+| **hex-32** | `openssl rand -hex 32` | API 키 · 웹훅 서명 비밀 |
 | **pw** | 사람이 정하거나 `openssl rand -base64 18` | 비밀번호 (관리자는 정책: 10자 이상, 대/소문자·숫자·특수문자 중 3종, 사용자명 포함 금지) |
 | **ed25519** | `openssl genpkey -algorithm ed25519 -out cast.pem` → DER Base64 (§3) | CAST(SSO 토큰) 서명키 쌍 |
 
@@ -16,17 +16,12 @@
 
 | 키 | 규칙 | 누가 읽나 | 회전 영향 |
 |---|---|---|---|
-| `IDEM_DB_PASSWORD` (Helm: `idem-db-secret`/password) | pw | PostgreSQL 사용자 `idem` · Keycloak · 모든 앱 | DB 쪽과 같이 바꾸고 전부 재기동 |
-| `KEYCLOAK_ADMIN_PASSWORD` | pw | Keycloak 관리 콘솔(설치자만) — 1.2 부터 컨테이너 안에서는 Keycloak 26 의 `KC_BOOTSTRAP_ADMIN_PASSWORD`(첫 기동·빈 DB 에만 쓰인다; 키 이름은 그대로) | 없음(기존 설치본의 관리자는 DB 에 있다) |
+| `IDEM_DB_PASSWORD` (Helm: `idem-db-secret`/password) | pw | PostgreSQL 사용자 `idem` · 모든 앱 | DB 쪽과 같이 바꾸고 전부 재기동 |
 | `IDEM_HUB_INTERNAL_SIG_SECRET` | 32자 이상 문자열(base64 디코딩 없이 그대로 HMAC 키) | gate ↔ hub 내부 서명 | 둘 다 재기동. 진행 중 요청 실패 |
 | `IDEM_HUB_INTERNAL_API_KEY_GATE` | hex-32 | hub(내부 호출자 키 목록 — gate 는 1.0 에서 서명(`IDEM_HUB_INTERNAL_SIG_SECRET`)만 쓰고 이 키는 부르지 않는다; 필수 검사 때문에 값은 있어야 한다) | hub 재기동 |
 | `IDEM_HUB_INTERNAL_API_KEY_RELAY` | hex-32 | hub(내부 호출자 키 목록 — relay 는 1.0 에서 이 키를 쓰지 않는다; 필수 검사 때문에 값은 있어야 한다) | hub 재기동 |
 | `IDEM_REGISTRY_INTERNAL_API_KEY` | hex-32 | registry(검증) · hub(`IDEM_HUB_REGISTRY_INTERNAL_API_KEY`) · 회원 이관 도구 | 둘 다 재기동 |
 | `IDEM_AUTHZ_INTERNAL_API_KEY` | hex-32 | authz(검증) · hub(`IDEM_HUB_AUTHZ_INTERNAL_API_KEY`) | 둘 다 재기동. 비면 hub 가 기동 거부(D2) |
-| `IDEM_GATE_KEYCLOAK_CLIENT_SECRET` | hex-32 | Keycloak client `idem-gate` · gate | realm 재import 또는 Keycloak 콘솔에서 같이 변경 |
-| `KEYCLOAK_CLIENT_SECRET` | hex-32 | Keycloak client `idem-hub` · hub | 같음 |
-| `KEYCLOAK_PROVISIONER_CLIENT_SECRET` | hex-32 | Keycloak client `idem-provisioner`(realm import). 2.0 에서 앱은 이 값을 쓰지 않는다(hub 가 Keycloak 에 client 를 만들지 않는다) — 설치본의 Keycloak 과 함께 없어진다 | 같음 |
-| `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` | hex-32 | Keycloak client `idem-session-manager` · gate(단일 로그아웃) | 같음 |
 | `IDEM_HUB_HANDOFF_AES_KEY` | b64-32 | hub Handoff 티켓 암호화 | 발급된 티켓(수 분) 무효 |
 | `IDEM_HUB_HANDOFF_HMAC_KEY` | b64-32 | hub Handoff 티켓 서명 | 같음 |
 | `IDEM_HUB_WEBHOOK_SIGNING_SECRET` | hex-32 | hub 기동 검증용(F4.3 가드) — **1.1.1 부터 실제 서명은 기관별 비밀**(KMS 봉인, `POST /api/v1/admin/agencies/{code}/webhook/rotate-secret`)로 하고 이 값은 쓰이지 않는다(테스트 폴백만). 2.0 에서 제거 예정 | 기관 비밀 회전은 관리 API 로 |
@@ -56,7 +51,7 @@ compose 는 아래 이름을 `install.env` 에서 읽어 컨테이너에 넘긴�
 |---|---|---|---|---|
 | 에디션 | `IDEM_EDITION` | `global.edition` (+ `values-kr.yaml`) | core | core / kr. hub·registry 이미지 `<tag>-<edition>` |
 | 벤더 SDK(kr) | `IDEM_VENDOR_LIBS_DIR` | 이미지 빌드 시 `--build-context vendor-libs=` | 없음 | OACX·Any-ID SDK jar 디렉터리 |
-| 공개 URL | `IDEM_PUBLIC_URL_GATE` / `_HUB` / `_CONSOLE` | `global.publicUrl.gate/hub/console/krPortal` | localhost | gate URL = 표준 OIDC 의 issuer(경로 없이, 2.0). 설치본의 Keycloak 도 이 값을 `KC_HOSTNAME` 으로 받는다(Keycloak 을 걷어낼 때까지). hub URL = 1.1 코어 로그인 프런트(`/api/v1/handoff/login`)·FE 세션 바인드가 브라우저를 되돌릴 주소 — 리버스 프록시 뒤에서는 바깥 주소 |
+| 공개 URL | `IDEM_PUBLIC_URL_GATE` / `_HUB` / `_CONSOLE` | `global.publicUrl.gate/hub/console/krPortal` | localhost | gate URL = 표준 OIDC 의 issuer(경로 없이, 2.0). hub URL = 1.1 코어 로그인 프런트(`/api/v1/handoff/login`)·FE 세션 바인드가 브라우저를 되돌릴 주소 — 리버스 프록시 뒤에서는 바깥 주소 |
 | 포트 | `IDEM_PORT_*` | Service 고정 | 8081~ | compose 만 |
 | 시간대 | `IDEM_TZ` | `global.timezone` | Asia/Seoul | 일 단위 제한·점검 시간·파기 스케줄 기준 |
 | 플랫폼 코드 | `IDEM_PLATFORM_CODE` | `global.platformCode` | IDEM | 기관 간 SSO(CAST) sourceAgency |
@@ -81,11 +76,10 @@ compose 는 아래 이름을 `install.env` 에서 읽어 컨테이너에 넘긴�
 | SCIM 아웃바운드 | `IDEM_HUB_SCIM_RELAY_ENABLED` / `_RELAY_INTERVAL_MS` / `_MAX_RETRY` / `_ALLOW_PRIVATE_HOSTS` | `hub.config` | true / 2000 / 5 / false | 1.1: 프로파일 `protocol.scim` 을 켠 서비스로 사용자·그룹 반영. 기관별 토큰은 **비밀** `SECRETS_AGENCY_{CODE}_SCIM_TOKEN`(hub 환경변수·K8s Secret; 프로파일의 `credentialRef=secrets/agency/{code}/scim-token` 이 가리킨다). 사설망 기관은 `_ALLOW_PRIVATE_HOSTS=true` |
 | AI 운영 보조 (1.1, 선택) | `IDEM_HUB_AI_ENABLED` / `_BASE_URL` / `_MODEL` / `_ALLOW_PUBLIC_ENDPOINT` · 비밀 `IDEM_HUB_AI_API_KEY` | `ai.enabled` / `baseUrl` / `model` / `allowPublicEndpoint` / `apiKeySecret`, `ai.ollama.*` | false / http://idem-ai:11434/v1 / qwen2.5:7b / false | 관리 콘솔의 프로파일 초안·감사 요약·장애 요약. 기본 설치에 없다 — compose `--profile ai`(Ollama 컨테이너 `idem-ai`) 또는 기관의 온프레미스 LLM(OpenAI 호환 `/v1`). 사설망 밖 호스트는 `_ALLOW_PUBLIC_ENDPOINT=true` 를 명시해야 켜진다. 인증 경로에는 없다 |
 | 감사 이상 탐지 (1.1, 관찰 모드) | `IDEM_HUB_AUDIT_ANOMALY_ENABLED` / `_INTERVAL_MS` / `_OFF_HOURS_START` / `_OFF_HOURS_END` / `_LOGIN_FAILURE_BURST` / `_AGENCY_FAILURE_BURST` | `hub.config` | true / 30000 / 22 / 7 / 5 / 20 | 감사 행이 실린 뒤 비동기로 규칙 5개를 평가해 플래그만 남긴다(경보·차단 없음). 시간대는 `IDEM_ZONE`. 규칙·승격 기준은 `docs/audit-anomaly.md` |
-| 로그인 프런트 브로커 | `IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS` | `hub.config` | (비어 있음) | 1.1: 코어 로그인 프런트의 선택 화면에 보일 브로커 인증 수단(쉼표 구분, `/api/v1/broker/{name}/authorize`). 플러그인의 직접 브로커 인증 수단(KR 에디션의 Any-ID 등)이 이 길로 들어온다 — Keycloak 중계(2h 에서 없어진다)도 지금은 같은 길이다. Handoff 로그인에만 보인다(표준 OIDC 로그인에는 쓰지 못한다). 비면 본인확인 SPI 플러그인만 |
+| 로그인 프런트 브로커 | `IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS` | `hub.config` | (비어 있음) | 1.1: 코어 로그인 프런트의 선택 화면에 보일 브로커 인증 수단(쉼표 구분, `/api/v1/broker/{name}/authorize`). 플러그인의 직접 브로커 인증 수단(KR 에디션의 Any-ID 등)이 이 길로 들어온다 — 1.2 의 Keycloak 중계는 없어졌다(2.0). Handoff 로그인에만 보인다(표준 OIDC 로그인에는 쓰지 못한다). 비면 본인확인 SPI 플러그인만 |
 | 감사 WAL 폴백 | `IDEM_HUB_AUDIT_WAL_ENABLED` / `_DIR` / `_REPLAY_INTERVAL_MS` (compose 는 `_DIR=/app/data/audit-wal` 고정, named volume `hub-audit-wal`) | `hub.auditWal.dir` / `hub.auditWal.existingClaim` (+ `hub.config.IDEM_HUB_AUDIT_WAL_*`) | true / `./data/audit-wal` / 60000 | 1.1: 감사 DB 저장 실패 항목을 파일에 남겼다가 재삽입. prod/stage 에서 false 는 기동 거부. Helm 기본 emptyDir 은 파드 삭제와 함께 사라진다 — 그 창까지 없애려면 RWO PVC 를 `existingClaim` 에(복제본 1) |
 | DB 주소 | compose 내부 postgres | `infra.postgres.host/port/database/sslMode` | idem | Helm 은 바깥 PostgreSQL |
 | Redis 주소 | compose 내부 redis | `infra.redis.host/port(+existingSecret)` | | Helm 은 바깥 Redis |
-| Keycloak | compose 내부 | `keycloak.enabled` / `externalUrl` / `adminUrl` | 차트가 올림 | 밖의 Keycloak 은 realm `idem` + client 4개가 있어야 한다 |
 | Ingress | 없음(리버스 프록시 직접) | `ingress.*` | 끔 | TLS 종료는 Ingress. 관리 콘솔 host 는 IP 제한 권장 |
 
 ## 5. 기관에 전달하는 값 (설치 뒤)

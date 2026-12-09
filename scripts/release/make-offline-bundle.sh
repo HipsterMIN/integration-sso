@@ -7,7 +7,7 @@
 #
 # 산출물 (OUT_DIR, 기본 dist/idem-<VERSION>-<EDITION>/):
 #   idem-<VERSION>-<EDITION>-images.tar   Idem 이미지 — compose.install.yml 의 이름·태그 그대로(idem-gate:<V> · idem-hub:<V>-<ED> · idem-registry:<V>-<ED>
-#                                         · idem-authz:<V> · idem-console-admin:<V> [· idem-kr-portal:<V>]) + 서드파티(postgres·redis·keycloak — compose 와 같은 태그)
+#                                         · idem-authz:<V> · idem-console-admin:<V> [· idem-kr-portal:<V>]) + 서드파티(postgres·redis — compose 와 같은 태그)
 #   idem-<VERSION>-src.tar.gz             소스(git archive — infra/·scripts/·docs/ 포함, 비밀 없음)            SOURCE=0 이면 생략
 #   idem-<차트 버전>.tgz                   Helm 차트(helm 이 있을 때)                                            HELM=0 이면 생략
 #   MANIFEST.txt · SHA256SUMS             버전·git sha·생성 시각·이미지 ID/크기·파일 크기 / 체크섬
@@ -18,11 +18,12 @@
 #   IMAGES           build(기본): compose.install.yml 로 빌드 | local: 이미 있는 로컬 이미지(이름·태그 일치) | pull: IMAGE_REGISTRY 에서 받아 로컬 이름으로 retag
 #   IMAGE_REGISTRY   pull 일 때 (예: ghcr.io/hipstermin)
 #   ENV_FILE         build 일 때 compose 가 읽을 env 파일(기본 infra/docker/install.env; 없으면 scripts/lib/gen-install-env.sh 로 1회용 값을 만든다 — 빌드에만 쓰인다)
-#   INCLUDE_THIRD_PARTY=1   postgres·redis·keycloak 포함(없으면 pull)      INCLUDE_AI=0   ollama(--profile ai) 포함
+#   INCLUDE_THIRD_PARTY=1   postgres·redis 포함(없으면 pull)      INCLUDE_AI=0   ollama(--profile ai) 포함
 #   SOURCE=1  HELM=1  OUT_DIR=dist/idem-<V>-<ED>  DRY_RUN=0 (1 이면 docker 없이 계획만 출력한다)
 #
 # 반입 뒤: scripts/release/load-offline-bundle.sh <OUT_DIR>   (체크섬 검증 → docker load → install.env 의 IDEM_VERSION 안내)
-# 필요: docker(compose 플러그인) · git · tar · sha256sum. 디스크: 이미지 tar 약 1.4 GB(코어 — CI 측정: Idem 5종 1.2 GB + postgres·redis·keycloak 0.75 GB, 저장 시 압축 없음).
+# 필요: docker(compose 플러그인) · git · tar · sha256sum. 디스크: 이미지 tar 약 1.4 GB(코어 — 1.2 의 CI 측정이다: Idem 5종 1.2 GB + postgres·redis·keycloak 0.75 GB, 저장 시 압축 없음.
+#       2.0 은 Keycloak 이미지가 빠져 그보다 작다 — 다시 재지 않았다. 번들 잡의 MANIFEST.txt 가 실제 크기를 적는다).
 # ═══════════════════════════════════════════════════════════════════════════
 set -euo pipefail
 
@@ -65,7 +66,7 @@ IDEM_IMAGES=( "idem-gate:$VERSION" "idem-hub:$VERSION-$EDITION" "idem-registry:$
 compose_image() { grep -m1 -E "^\s+image:\s*$1" "$COMPOSE" | awk '{print $2}'; }
 THIRD_PARTY=()
 if [ "$INCLUDE_THIRD_PARTY" = "1" ]; then
-  for pat in 'postgres:' 'redis:' 'quay.io/keycloak/keycloak:'; do
+  for pat in 'postgres:' 'redis:'; do
     img=$(compose_image "$pat"); [ -n "$img" ] || fail "compose.install.yml 에서 $pat 이미지를 찾지 못했습니다"
     THIRD_PARTY+=( "$img" )
   done

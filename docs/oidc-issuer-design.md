@@ -470,6 +470,8 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **KR 포털의 로그인 화면**(2h 의 범위 조사에서 봤다): `editions/idem-kr-portal` 의 로그인 화면은 Keycloak 의 로그인 테마가 넘겨주는 값(`action_url` 등)에 기대고 있다. Keycloak 을 걷어내면 그 화면은 갈 곳이 없다 — 2h 는 그 화면을 건드리지 않는다. 포털의 로그인을 hub 의 로그인 프런트로 옮길지는 따로 정한다.
 - **Keycloak 과 함께 없어진 것의 자리**(2h-2): FE 세션의 `idpSub` · `idpSid`(Keycloak 의 사용자 · 세션 id)와 그 역인덱스, 단일 로그아웃의 IdP 단계와 재시도 큐, 바인드 코드(`/api/v1/fe-session/bind`), gate 의 PKCE 저장소 · Keycloak JWKS 캐시 · 내부 세션 종료 API 가 없어졌다. 남은 것이 둘 있다 — DB 의 `idem_hub.slo_idp_logout_retry` 표(쓰는 코드가 없다)와 registry 의 소셜 계정 조회 · 등록 내부 API(`…/find-by-social-sub` · `…/register-social` — 부르는 곳이 없다). 둘 다 호환 제거 단계에서 지운다.
 
+- **설치본에서 Keycloak 이 없어진 뒤**(2h-3): 컨테이너가 하나 줄고(7개) 설치 입력값이 여섯 준다. 1.x 설치본을 올리는 길은 만들지 않았다(D14) — 운영 매뉴얼 §2.4 의 보수 창 절차와 `keycloak-realm-1.2.sh` 도 없어졌다. 남은 Keycloak 흔적은 셋이다: DB 마이그레이션의 파일 이름과 열(hub V3 · gate V6 — 그대로 둔다), 동결 문서(매뉴얼 · 시험 항목표 · GS 증적)와 옛 본문(`docs/internal` · `wiki` · README 의 기록 절 — 2.0 동결의 재작성 때), KR 포털의 로그인 화면(위 항목 — 결정 대기). docs-lint 의 K 규칙이 설치본에 Keycloak 이 돌아오는 것을 막는다.
+
 **확인하지 못한 것**
 - hub 쪽 설계는 코드를 읽고 쓴 것이다. 시제품에서는 대역이었다.
 - 다중 인스턴스(Helm 의 복제)에서의 동작 — `tx` 와 키 레지스트리를 공유 저장소에 두는 것으로 설계했다. 2d-3 에서 gate 둘을 요청마다 번갈아 받게 하고 끝-끝을 돌렸다(샌드박스의 분배기 뒤 두 대 — 인가 요청 · 콜백 · 돌아온 인가 요청 · 토큰 · userinfo 가 서로 다른 인스턴스로 갔다). Helm 의 복제로는 아직 돌리지 않았다.

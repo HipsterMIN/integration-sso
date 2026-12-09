@@ -1,7 +1,7 @@
 {{- /*
 NetworkPolicy — 기본 차단 + 필요한 경로만:
-  · 같은 릴리스의 컴포넌트끼리(app.kubernetes.io/instance) 는 서로 통한다 (gate→hub, hub→registry/authz/keycloak, console→hub …)
-  · Ingress 컨트롤러 네임스페이스에서 gate·hub·console·portal(·keycloak admin) 로 들어오는 트래픽 허용
+  · 같은 릴리스의 컴포넌트끼리(app.kubernetes.io/instance) 는 서로 통한다 (gate→hub, hub→registry/authz, console→hub …)
+  · Ingress 컨트롤러 네임스페이스에서 gate·hub·console·portal 로 들어오는 트래픽 허용
   · egress 는 DNS + 클러스터 밖(PostgreSQL·Redis·기관 콜백·벤더 API) 을 막지 않는다 — 기관 웹훅·본인확인 벤더 호출이 나가야 한다
 */ -}}
 {{- if .Values.networkPolicy.enabled }}
@@ -35,7 +35,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: [idem-gate, idem-hub, idem-console-admin, idem-kr-portal{{ if .Values.ingress.exposeKeycloakAdmin }}, idem-keycloak{{ end }}]
+        values: [idem-gate, idem-hub, idem-console-admin, idem-kr-portal]
   policyTypes: [Ingress]
   ingress:
     - from:

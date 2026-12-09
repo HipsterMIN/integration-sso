@@ -20,10 +20,5 @@ Idem {{ .Chart.AppVersion }} — 에디션 {{ .Values.global.edition }} — 릴�
   사용자명 {{ .Values.hub.adminBootstrapUsername }} · 비밀번호 = Secret {{ .Values.secrets.existingSecret }} 의 IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD
   첫 로그인에서 2단계(TOTP) 등록과 비밀번호 변경을 요구한다. 설치 검증 순서는 docs/install.md §4~§5 와 같다.
 
-{{- if .Values.keycloak.enabled }}
-
-Keycloak 관리 콘솔 (설치자 전용, 기본 비공개)
-  kubectl -n {{ .Release.Namespace }} port-forward svc/idem-keycloak 8088:8080   → http://localhost:8088  (admin / Secret 의 KEYCLOAK_ADMIN_PASSWORD)
-{{- end }}
 
 업그레이드 · 비밀 회전 · 운영 전환 체크리스트: docs/install.md §7, docs/install-inputs.md, docs/sso-im-operations-manual.md

@@ -42,7 +42,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 │  Idem SSO                  │──────────────────────▶│  기관 애플리케이션            │
 │  idem-gate  (:8081, 공개)   │  · 옵션 C: id_token · userinfo(idem_*)             │
 │    표준 OIDC 발급 엔진      │  · 옵션 A: POST /api/v1/handoff/verify 응답        │
-│    (Keycloak 은 뒤에 숨김)  │                       │  · agencySubjectId 로 계정 매칭│
+│    (issuer = gate 공개 URL) │                       │  · agencySubjectId 로 계정 매칭│
 │  idem-hub   (:8083, 공개)   │◀──────────────────────│  · 자체 세션 생성            │
 │    ② 본인확인·정책 판정      │  ③ 토큰 교환 / 티켓 검증│  · (선택) 웹훅·이벤트 수신    │
 │    ③ 할당·인증수준·한도      │                       └─────────────────────────────┘
@@ -61,7 +61,6 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 |---|---|---|
 | idem-gate | `{IDEM_PUBLIC_URL_GATE}` (443) | 표준 OIDC 발급자(issuer `{gate}` — 경로 없이), Back-Channel Logout 송신. 로그인 화면은 hub 가 낸다 |
 | idem-hub | `{IDEM_PUBLIC_URL_HUB}` (443) | Handoff verify, CAST, 이벤트 피드, 게이트웨이 API, 웹훅 송신 |
-| Keycloak | 없음 | gate 뒤에 숨김. 기관은 접근하지 않는다 |
 | 관리 콘솔 | 운영기관 전용 | 기관 프로파일·client secret·API 키 관리 |
 
 ---
@@ -543,7 +542,7 @@ Mock 본인확인 제공자로 코어 흐름을 돌리는 절차는 `docs/instal
 | 엔드포인트 | 언제 | 호출자 | 검증 |
 |---|---|---|---|
 | OIDC 콜백 (`redirect_uri`) | 옵션 C | 브라우저 | state·nonce·PKCE·id_token |
-| Back-Channel Logout URI | 옵션 C, 선택 | idem-gate/Keycloak | `logout_token` 서명·`sid` |
+| Back-Channel Logout URI | 옵션 C, 선택 | idem-gate | `logout_token` 서명·`sid` |
 | Handoff 콜백 (`callbackWhitelist`) | DIRECT | 브라우저 | `state` 비교 → `ticketId` → verify; `error` 파라미터면 거부 화면 (1.1) |
 | SCIM 2.0 서버 `{baseUrl}/Users`·`/Groups` | 선택 (1.1, `protocol.scim`) | idem-hub | Bearer 토큰, §8.4 부분집합 |
 | `{bridge}/api/handoff/push` | BRIDGE | idem-hub | `X-Handoff-Signature`(HMAC) |

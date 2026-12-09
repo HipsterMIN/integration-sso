@@ -3,7 +3,7 @@
 # PostgreSQL 복구 (플랜 §2.2 PR-G1-2, 시험 항목 G-5) — backup.sh 가 뜬 덤프를 DB 로 되살린다.
 #
 #   scripts/ops/restore.sh backups/idem-idem-20261008T050000Z.dump          # TARGET=compose, 운영 DB idem 을 새로 만들어 복구. 앱은 먼저 내린다:
-#                                                                            #   docker compose -f infra/docker/compose.install.yml --env-file install.env stop idem-hub idem-gate idem-registry idem-authz idem-console-admin keycloak
+#                                                                            #   docker compose -f infra/docker/compose.install.yml --env-file install.env stop idem-hub idem-gate idem-registry idem-authz idem-console-admin
 #   TARGET_DB=idem_restore_check VERIFY_SOURCE_DB=idem scripts/ops/restore.sh <dump>
 #                                                                            # 운영 DB 는 그대로 두고 새 DB 에 복구해 표·행 수를 대조(백업 유효성 검증 — CI 가 매 PR 이렇게 돈다)
 #
@@ -65,7 +65,7 @@ if [ "$exists" = "1" ]; then
       sql "$MAINT_DB" "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname='$TARGET_DB' AND pid <> pg_backend_pid()" >/dev/null
       ok "접속 $conns 개를 끊었다 (FORCE=1)"
     else
-      fail "DB $TARGET_DB 에 접속 $conns 개가 살아 있다 — 앱·Keycloak 을 먼저 내리거나(docker compose stop …) FORCE=1"
+      fail "DB $TARGET_DB 에 접속 $conns 개가 살아 있다 — 앱을 먼저 내리거나(docker compose stop …) FORCE=1"
     fi
   else
     ok "살아 있는 접속 없음"
@@ -96,7 +96,7 @@ ok "완료"
 
 echo "⑥ 요약"
 sql "$TARGET_DB" "SELECT schemaname || ': ' || count(*) || ' 표' FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') GROUP BY schemaname ORDER BY 1" | sed 's/^/  /'
-KEY_TABLES="idem_hub.agency_meta idem_hub.admin_user idem_hub.audit_log idem_registry.qim_user idem_authz.authz_assignment keycloak.realm keycloak.client"
+KEY_TABLES="idem_hub.agency_meta idem_hub.admin_user idem_hub.audit_log idem_registry.qim_user idem_authz.authz_assignment idem_gate.signing_key idem_hub.local_account"
 count_of() {   # count_of <db> <schema.table> — 없는 표는 '-' (CASE 안의 서브쿼리는 없는 표라도 파싱에서 실패하므로 두 단계로)
   if [ "$(sql "$1" "SELECT to_regclass('$2') IS NOT NULL")" = "t" ]; then sql "$1" "SELECT count(*) FROM $2"; else echo '-'; fi
 }

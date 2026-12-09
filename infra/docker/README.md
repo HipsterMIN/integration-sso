@@ -7,10 +7,10 @@
 
 | 파일 | 목적 |
 | --- | --- |
-| `compose.install.yml` | **단일 설치본 (D1-b)** — 이 파일 하나로 PostgreSQL·Redis·Keycloak·gate·registry·hub·authz·console. Kafka 없음. 절차는 `docs/install.md`. 다른 파일과 겹쳐 쓰지 않는다. |
+| `compose.install.yml` | **단일 설치본 (D1-b)** — 이 파일 하나로 PostgreSQL·Redis·gate·registry·hub·authz·console. Kafka 없음. 절차는 `docs/install.md`. 다른 파일과 겹쳐 쓰지 않는다. |
 | `install.env.example` | 단일 설치본 환경 파일 견본 (`install.env` 로 복사, 커밋 금지) |
 | `compose.base.yml` | 공통 네트워크만 정의한다. 모든 조합의 첫 번째 파일로 사용한다. |
-| `compose.sso-im.yml` | SSO/IM 인프라와 Keycloak/Schema Registry를 정의한다. 앱 secret이 없어도 config 검증 가능하다. |
+| `compose.sso-im.yml` | SSO/IM 인프라와 Schema Registry를 정의한다. 앱 secret이 없어도 config 검증 가능하다. |
 | `compose.sso-im-apps.yml` | q-sign, q-im, ido, agency-stub, onepass-fe 컨테이너를 정의한다. 앱 secret이 필요하다. |
 | `compose.tools.yml` | pgAdmin, Adminer, Kafka UI, Redis Insight 등 도구를 필요할 때만 붙인다. |
 | `compose.monitoring.yml` | Prometheus, Grafana, Loki, exporter를 필요할 때만 붙인다. |
@@ -61,7 +61,7 @@ docker compose `
   up -d
 ```
 
-앱과 Keycloak까지 포함할 때:
+앱까지 포함할 때:
 
 ```powershell
 docker compose `
@@ -69,7 +69,6 @@ docker compose `
   -f infra/docker/compose.sso-im.yml `
   -f infra/docker/compose.sso-im-apps.yml `
   --profile app `
-  --profile keycloak `
   up -d
 ```
 
@@ -81,7 +80,6 @@ docker compose `
   -f infra/docker/compose.sso-im.yml `
   -f infra/docker/compose.sso-im-apps.yml `
   --profile app `
-  --profile keycloak `
   --profile optionB `
   up -d
 ```
@@ -96,7 +94,6 @@ docker compose `
   -f infra/docker/compose.sso-im.yml `
   -f infra/docker/compose.sso-im-apps.yml `
   --profile app `
-  --profile keycloak `
   --profile support-app `
   up -d
 ```
@@ -153,7 +150,6 @@ docker compose `
 | q-im | `localhost:8082` |
 | ido | `localhost:8083` |
 | agency-stub | `localhost:8084` |
-| Keycloak | `localhost:8088` |
 | pgAdmin | `localhost:5050` |
 | Support pgAdmin | `localhost:5051` |
 | Grafana | `localhost:3002` |

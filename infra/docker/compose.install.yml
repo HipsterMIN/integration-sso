@@ -1,7 +1,7 @@
 # ═══════════════════════════════════════════════════════════════════════════
 # Idem 단일 설치본 (D1-b) — docs/install.md
 #
-#   PostgreSQL · Redis · Keycloak(숨김) · idem-gate · idem-registry · idem-hub · idem-authz · idem-console-admin (+ KR 에디션: --profile kr → idem-kr-portal)
+#   PostgreSQL · Redis · idem-gate · idem-registry · idem-hub · idem-authz · idem-console-admin (+ KR 에디션: --profile kr → idem-kr-portal)
 #   Kafka 없음: idem.messaging.kafka.enabled=false 로 아웃박스·감사가 DB 만으로 완결된다 (docs/generalization-plan.md D1).
 #
 #   cp infra/docker/install.env.example infra/docker/install.env      # 값 채우기 (openssl rand — install.md 2단계)
@@ -47,7 +47,6 @@ networks:
 volumes:
   pg-data:
   redis-data:
-  keycloak-data:
   hub-audit-wal:    # 1.1: 감사 WAL 폴백 — DB 장애 동안의 감사 항목. 컨테이너 재생성에도 남는다
   ai-models:        # 1.1: AI 운영 보조(--profile ai) 의 LLM 모델 캐시 — 수 GB, 최초 pull 뒤 재사용
 
@@ -66,7 +65,7 @@ services:
       PGTZ: UTC
     volumes:
       - pg-data:/var/lib/postgresql/data
-      - ./init-db.sql:/docker-entrypoint-initdb.d/00-init-db.sql:ro   # 스키마 idem_gate·idem_hub·idem_registry·idem_authz·keycloak (1.0.1: 구 스키마가 있으면 새 이름을 만들지 않는 가드)
+      - ./init-db.sql:/docker-entrypoint-initdb.d/00-init-db.sql:ro   # 스키마 idem_gate·idem_hub·idem_registry·idem_authz (1.0.1: 구 스키마가 있으면 새 이름을 만들지 않는 가드)
     ports:
       - "127.0.0.1:${IDEM_PORT_POSTGRES:-5432}:5432"
     networks: [idem-net]
@@ -93,62 +92,6 @@ services:
       retries: 10
     logging: *log
 
-  # ── 숨긴 Keycloak (표준 OIDC 발급·세션, S6 에서 프로비저닝 정식화) ─────────────
-  keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2   # 1.2: 24.0 → 26.8.2 — 패치까지 고정한다(롤링 태그 26.8 이 26.8.1 → 26.8.2 로 넘어가며 관리 API 가 바뀌어 프로비저닝·세션 종료가 401 이 됐다. 패치 올림은 CI 를 거친 PR 로) — docs/analysis/keycloak-26-assessment.md §8
-    container_name: idem-keycloak
-    restart: unless-stopped
-    command: start-dev --http-port=8080 --import-realm
-    environment:
-      # 1.2 (Keycloak 26): 임시 부트스트랩 관리자 — 첫 기동(빈 DB)에만 만들어진다. install.env 키 이름(KEYCLOAK_ADMIN_PASSWORD)은 그대로, 컨테이너 변수만 26 이름
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD 를 install.env 에 설정하세요}
-      KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/idem?currentSchema=keycloak
-      KC_DB_USERNAME: idem
-      KC_DB_PASSWORD: ${IDEM_DB_PASSWORD}
-      KC_DB_SCHEMA: keycloak
-      KC_HOSTNAME_STRICT: "false"
-      KC_HTTP_ENABLED: "true"
-      # 1.2 (Keycloak 26.6+): start-dev 는 기본으로 localhost 에만 바인드한다 — 다른 컨테이너(gate·hub)가 붙도록 0.0.0.0
-      KC_HTTP_HOST: 0.0.0.0
-      KC_HEALTH_ENABLED: "true"
-      # 1.2: KC_PROXY=edge 는 26 에서 제거 — proxy-headers 로(Helm 과 같다). gate 가 붙이는 X-Forwarded-* 를 믿는다
-      KC_PROXY_HEADERS: xforwarded
-      KC_LOG_LEVEL: INFO
-      # S6: Keycloak 은 gate 뒤에 숨는다 — 토큰 iss·로그인 화면 링크가 gate 공개 URL 로 나오도록 hostname 을 gate 로 고정.
-      # 관리 콘솔(설치자 전용)만 loopback 포트로. 1.2: hostname v1(KC_HOSTNAME_URL·KC_HOSTNAME_ADMIN_URL·KC_HOSTNAME_STRICT_HTTPS)은 26 에서 제거 — v2 이름
-      KC_HOSTNAME: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}
-      KC_HOSTNAME_ADMIN: http://localhost:${IDEM_PORT_KEYCLOAK:-8088}
-      # 1.0.1 (3차 점검 M10): realm-export.json 의 내부 client(idem-gate·idem-hub) redirect URI·webOrigins 가 공개 URL 을 읽는다 (첫 import 때만 적용)
-      IDEM_PUBLIC_URL_GATE: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}
-      IDEM_PUBLIC_URL_HUB: ${IDEM_PUBLIC_URL_HUB:-http://localhost:8083}
-      IDEM_PUBLIC_URL_CONSOLE: ${IDEM_PUBLIC_URL_CONSOLE:-http://localhost:3001}
-      # realm-export.json 의 client secret 은 ${env.…} 로 아래 값을 읽는다 — 앱 쪽 값과 같아야 한다
-      IDEM_GATE_KEYCLOAK_CLIENT_SECRET: ${IDEM_GATE_KEYCLOAK_CLIENT_SECRET:?IDEM_GATE_KEYCLOAK_CLIENT_SECRET 를 install.env 에 설정하세요}
-      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?KEYCLOAK_CLIENT_SECRET 를 install.env 에 설정하세요}
-      # S6: hub 가 OIDC_RP client 를 프로비저닝할 때 쓰는 서비스 계정(realm-management manage-clients) 비밀
-      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?KEYCLOAK_PROVISIONER_CLIENT_SECRET 를 install.env 에 설정하세요}
-      # S6 PR-2: gate 가 SLO 로 Keycloak 세션을 끊는 서비스 계정(realm-management view-users·manage-users) 비밀
-      KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET: ${KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET:?KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET 를 install.env 에 설정하세요}
-    volumes:
-      - keycloak-data:/opt/keycloak/data
-      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
-    ports:
-      - "127.0.0.1:${IDEM_PORT_KEYCLOAK:-8088}:8080"
-    networks: [idem-net]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      # 이미지에 curl 이 없다 — bash 로 realm 엔드포인트 200 확인 (import 완료 = 준비됨)
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/idem HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
-      interval: 15s
-      timeout: 10s
-      retries: 12
-      start_period: 90s
-    logging: *log
-
   # ── 제품 1: Idem SSO ───────────────────────────────────────────────────────
   idem-gate:
     build:
@@ -161,16 +104,9 @@ services:
       <<: *app-common
       IDEM_HUB_BASE_URL: http://idem-hub:8083
       IDEM_HUB_INTERNAL_SIG_SECRET: ${IDEM_HUB_INTERNAL_SIG_SECRET:?IDEM_HUB_INTERNAL_SIG_SECRET 를 install.env 에 설정하세요}
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_REALM: idem
-      IDEM_GATE_KEYCLOAK_CLIENT_ID: idem-gate
-      IDEM_GATE_KEYCLOAK_CLIENT_SECRET: ${IDEM_GATE_KEYCLOAK_CLIENT_SECRET}
-      IDEM_GATE_KEYCLOAK_REDIRECT_URI: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}/api/v1/oidc/keycloak/callback
       IDEM_GATE_INTERNAL_SIG_STRICT: "true"
-      # gate 의 공개 URL — 표준 OIDC 의 issuer 다(경로 없이, 2.0). 설치본의 Keycloak 도 KC_HOSTNAME 으로 같은 값을 받는다(걷어낼 때까지)
+      # gate 의 공개 URL — 표준 OIDC 의 issuer 다(경로 없이, 2.0). 기관 RP 가 Discovery 로 읽는 값이다
       IDEM_PUBLIC_URL_GATE: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}
-      # S6 PR-2: SLO 의 Keycloak 세션 종료 — Keycloak 을 걷어낼 때 함께 없어진다. Keycloak 이 보내던 Back-Channel Logout 의 수신기는 2h-1 에서 없어졌다
-      KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET: ${KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET}
       # 2.0 (2g): 자체 발급 엔진 — gate 가 표준 OIDC 토큰을 발급한다. issuer 는 위 IDEM_PUBLIC_URL_GATE(경로 없이)다.
       # 서명 키는 gate 가 만들어 KMS 로 봉인해 DB 에 둔다. Vault 없이 뜨도록 로컬 마스터 키 KMS 가 기본이다(hub 의 IDEM_HUB_KMS_* 와 같은 구조)
       IDEM_GATE_ISSUER_ENABLED: ${IDEM_GATE_ISSUER_ENABLED:-true}
@@ -194,8 +130,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      keycloak:
-        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8081/actuator/health || exit 1"]
       interval: 15s
@@ -241,13 +175,7 @@ services:
       IDEM_HUB_KMS_ENABLED: "true"
       IDEM_HUB_KMS_PROVIDER: ${IDEM_HUB_KMS_PROVIDER:-local}
       IDEM_HUB_KMS_MASTER_KEY: ${IDEM_HUB_KMS_MASTER_KEY:?IDEM_HUB_KMS_MASTER_KEY(32바이트 Base64, 키 재료 봉인) 를 install.env 에 설정하세요}
-      KEYCLOAK_BASE_URL: http://keycloak:8080
-      KEYCLOAK_REALM: idem
-      KEYCLOAK_CLIENT_ID: idem-hub
-      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
-      KEYCLOAK_REDIRECT_URI: ${IDEM_PUBLIC_URL_HUB:-http://localhost:8083}/api/v1/broker/callback
-      # S6: OIDC_RP client 프로비저닝(서비스 계정) + 기관에 알려 줄 issuer
-      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET}
+      # 기관에 알려 줄 표준 OIDC issuer(= gate 의 공개 URL) — 관리 콘솔의 "표준 OIDC client" 카드가 이 값을 보인다
       IDEM_PUBLIC_URL_GATE: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}
       # 1.1: 코어 로그인 프런트가 브라우저를 되돌릴 자기 주소 (리버스 프록시 뒤에서는 바깥 주소)
       IDEM_PUBLIC_URL_HUB: ${IDEM_PUBLIC_URL_HUB:-http://localhost:8083}

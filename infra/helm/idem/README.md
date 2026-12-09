@@ -4,8 +4,7 @@
 
 | 컴포넌트 | 기본 | 비고 |
 |---|---|---|
-| `idem-keycloak` | 켬 | 숨긴 Keycloak(S6). realm `idem` 을 `files/realm-export.json` 으로 import. 밖의 Keycloak 을 쓰면 `keycloak.enabled=false` + `externalUrl` |
-| `idem-gate` · `idem-hub` · `idem-registry` · `idem-authz` | 켬 | hub·registry 이미지는 `<tag>-<edition>` |
+| `idem-gate` · `idem-hub` · `idem-registry` · `idem-authz` | 켬 | hub·registry 이미지는 `<tag>-<edition>`. 표준 OIDC 는 gate 가 발급한다(2.0 — `gate.issuer`, 서명 키 봉인은 Secret 의 `IDEM_GATE_KMS_MASTER_KEY`). Keycloak 은 없다 |
 | `idem-console-admin` | 켬 | 관리 콘솔 (Nginx, `/api/v1/admin/` → hub) |
 | `idem-kr-portal` | KR 만 | `values-kr.yaml` |
 | `idem-relay` | 끔 | Kafka 를 쓰는 배포에서만(`infra.kafka.enabled`) |
@@ -45,12 +44,9 @@ helm upgrade --install idem infra/helm/idem -n idem --create-namespace -f my-val
 
 ## 보안·운영 (1.0.1)
 
-- Pod 는 `runAsNonRoot` + 숫자 UID(`appDefaults.runAsUser: 1001`, Keycloak `keycloak.runAsUser: 1000`) — 이미지의 `USER` 도 1001 이라 kubelet 이 통과시킨다(3차 점검 H4).
-- `global.imageRegistry` 는 Idem 이미지(짧은 이름)에만 붙는다. Keycloak·postgres 같은 서드파티 이미지는 `image.registry: ""` — 미러를 쓰면 그 값을 준다(H5).
+- Pod 는 `runAsNonRoot` + 숫자 UID(`appDefaults.runAsUser: 1001`) — 이미지의 `USER` 도 1001 이라 kubelet 이 통과시킨다(3차 점검 H4).
+- `global.imageRegistry` 는 Idem 이미지(짧은 이름)에만 붙는다. postgres(스키마 Job) 같은 서드파티 이미지는 `image.registry: ""` — 미러를 쓰면 그 값을 준다(H5).
 - 앱은 `SPRING_PROFILES_ACTIVE=prod`(`appDefaults.springProfile`)로 뜨고 actuator 는 관리 포트 9090(`appDefaults.managementPort`)에 있다 — Service·Ingress 는 앱 포트만 내보내므로 `/actuator` 는 클러스터 밖에서 닿지 않는다. 프로브와 Prometheus 수집은 관리 포트로(M6·M7).
-- Keycloak 관리 콘솔 주소 기본값은 `http://localhost:8088`(NOTES 의 port-forward). `keycloak.replicaCount > 1` 은 `extraEnv` 에 `KC_CACHE_STACK` 이 없으면 렌더링을 거부한다(M9).
-- Keycloak 은 production 모드(`start`)다. 기본 이미지에 없는 빌드 옵션(`db=postgres`, `health-enabled`) 때문에 **첫 기동마다 auto-build** 를 하므로 메모리 한도 2Gi 가 필요하다(1.1 리허설에서 1.5Gi 는 OOMKilled). 빌드해 둔 이미지(`FROM quay.io/keycloak/keycloak:26.8` + `RUN /opt/keycloak/bin/kc.sh build --db=postgres --health-enabled=true`)를 쓰면 `keycloak.image` + `keycloak.optimized: true` 로 `start --optimized` — 기동이 빠르고 메모리도 덜 든다. 프록시는 `KC_PROXY_HEADERS=xforwarded`(TLS 종료는 Ingress). **1.2(Keycloak 26.8)**: health 는 관리 포트 9000(startup·liveness 프로브, Service 로 내보내지 않는다), hostname v2(`KC_HOSTNAME`·`KC_HOSTNAME_ADMIN`), 임시 부트스트랩 관리자 `KC_BOOTSTRAP_ADMIN_*`(Secret 키는 그대로 `KEYCLOAK_ADMIN_PASSWORD`, 첫 기동·빈 DB 에만 쓰인다).
-- 내부 client(`idem-gate`·`idem-hub`)의 redirect URI·webOrigins 는 `global.publicUrl` 을 realm import 때 읽는다(첫 import 에만, M10).
 - 업그레이드(0.x → 1.0): db-init 훅은 구 스키마(`ido` 등)가 있으면 새 스키마를 만들지 않는다 — 앱이 첫 기동에서 옮긴다. 구·신 스키마가 둘 다 있고 새 쪽에 Flyway 이력이 없으면 앱이 기동을 거부한다(H7). 업그레이드가 끝나면 `hub.config` 등에 `IDEM_NAMING_LEGACY_REPAIR: "false"`.
 
 ## 비밀
@@ -59,5 +55,5 @@ helm upgrade --install idem infra/helm/idem -n idem --create-namespace -f my-val
 
 ## 검증
 
-- 렌더링: CI `helm-lint` 잡 — `helm lint` + `helm template`(core·kr·Kafka) + kubeconform, `files/*` 사본이 `infra/docker` 원본과 같은지 대조, 1.0.1 보안·운영 항목(레지스트리 접두·UID·관리 포트·admin URL·replica 가드) 회귀.
-- **실배포 (1.1 PR-6)**: CI `k8s-rehearsal` 잡이 kind 클러스터에 이 차트를 실제로 올린다 — `scripts/k8s/rehearsal.sh`: ingress-nginx(TLS, 자체 CA) · 리허설용 PostgreSQL·Redis · 비밀 한 벌 Secret · `helm install --wait`(pre-install 스키마 Job, Keycloak production 모드 `--import-realm`) → 설치본 스모크(`scripts/ci/install-smoke.sh`, Ingress 경유 + 관리 포트 port-forward) → 운영 전환 `helm upgrade`(prod 프로파일·Mock off, pre-upgrade 훅) → `helm rollback 1` → `helm uninstall`. 차트·스크립트가 바뀐 PR 과 main push 마다 돈다. 코어 에디션만 — KR 이미지는 벤더 SDK 가 있는 곳에서 `IMAGES=registry` 로 같은 스크립트를 돌린다. 기관 클러스터(운영 Ingress·바깥 DB)는 `CLUSTER=existing` 으로 첫 배포 때 돌리고 결과를 `docs/manuals/installation-manual.md` §8 에 적는다.
+- 렌더링: CI `helm-lint` 잡 — `helm lint` + `helm template`(core·kr·Kafka) + kubeconform, `files/*` 사본이 `infra/docker` 원본과 같은지 대조, 1.0.1 보안·운영 항목(레지스트리 접두·UID·관리 포트) 회귀, 렌더링한 어느 변형에도 Keycloak 이 없는지(2.0).
+- **실배포 (1.1 PR-6)**: CI `k8s-rehearsal` 잡이 kind 클러스터에 이 차트를 실제로 올린다 — `scripts/k8s/rehearsal.sh`: ingress-nginx(TLS, 자체 CA) · 리허설용 PostgreSQL·Redis · 비밀 한 벌 Secret · `helm install --wait`(pre-install 스키마 Job) → 설치본 스모크(`scripts/ci/install-smoke.sh`, Ingress 경유 + 관리 포트 port-forward) → 운영 전환 `helm upgrade`(prod 프로파일·Mock off, pre-upgrade 훅) → `helm rollback 1` → `helm uninstall`. 차트·스크립트가 바뀐 PR 과 main push 마다 돈다. 코어 에디션만 — KR 이미지는 벤더 SDK 가 있는 곳에서 `IMAGES=registry` 로 같은 스크립트를 돌린다. 기관 클러스터(운영 Ingress·바깥 DB)는 `CLUSTER=existing` 으로 첫 배포 때 돌리고 결과를 `docs/manuals/installation-manual.md` §8 에 적는다.

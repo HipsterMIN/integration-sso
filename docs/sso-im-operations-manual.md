@@ -23,7 +23,7 @@ OnePass는 다음 5개 서비스로 구성된다(`infra/docker/docker-compose.ym
 
 | 서비스 | 모듈 | 포트 | DB | 비고 |
 |---|---|---|---|---|
-| Q-Sign | `idem-gate/` | 8081 | PostgreSQL `idem` (schema: `idem_gate`) | 인증 결과 SoR, Keycloak OIDC 클라이언트 |
+| Q-Sign | `idem-gate/` | 8081 | PostgreSQL `idem` (schema: `idem_gate`) | 인증 결과 SoR, 표준 OIDC 발급 엔진(2.0) |
 | Q-IM | `idem-registry/` | 8082 | PostgreSQL 16 스키마 `qim` (D1: MariaDB 제거) | 식별·매핑 SoR (회원·동의·후견·CI) |
 | IdO | `idem-hub/` | 8083 | PostgreSQL `idem` (schema: `idem_hub`) | 정책 오케스트레이터 + FE BFF + Webhook Dispatcher |
 | Agency-Stub | `idem-tenant-sample/` | 8084 | PostgreSQL `idem` (schema: `agency_stub`) | 유관기관 OIDC 클라이언트 시뮬레이터 |
@@ -37,7 +37,6 @@ OnePass는 다음 5개 서비스로 구성된다(`infra/docker/docker-compose.ym
 | Redis 7.2 | 6379 | 172.20.0.11 |
 | Zookeeper | 2181 | 172.20.0.12 |
 | Kafka (Confluent 7.6.1) | 9092 (외부) / 29092 (내부) | 172.20.0.13 |
-| Keycloak 24.0 | 8088 | 172.20.0.18 |
 | HashiCorp Vault 1.17 | 8200 | 172.20.0.20 |
 | Kafka-UI | 8090 (`admin/admin`) | 172.20.0.15 |
 | Redis Insight | 5540 | 172.20.0.16 |
@@ -59,7 +58,6 @@ OnePass는 다음 5개 서비스로 구성된다(`infra/docker/docker-compose.ym
 
 - 기본(없음) : 인프라만 (DB / Redis / Kafka / Vault / Kafka-UI / Redis Insight)
 - `app` : + Q-Sign / Q-IM / IdO / Agency-Stub
-- `keycloak` : + Keycloak OIDC 브로커
 - `optionB` : + React SPA (Nginx, port 3001)
 - `tools` : + pgAdmin / Adminer
 - `monitoring` : + Prometheus / Grafana / Loki / Promtail
@@ -76,7 +74,7 @@ docker compose -f infra/docker/docker-compose.yml --profile app up -d
 
 # 전체 (KC + 모니터링 + FE)
 docker compose -f infra/docker/docker-compose.yml \
-  --profile app --profile keycloak --profile monitoring --profile optionB up -d
+  --profile app --profile monitoring --profile optionB up -d
 ```
 
 `depends_on` + `condition: service_healthy` 가 모든 앱 서비스에 설정되어 있어
@@ -99,21 +97,9 @@ spring:
 → 컨테이너 SIGTERM 후 최대 20초 동안 인플라이트 트랜잭션을 마무리한다.
 K8s 환경에서는 `terminationGracePeriodSeconds ≥ 30s` 권장.
 
-### 2.4 버전 업그레이드와 보수 창 (1.2 — 설치본 `compose.install.yml`)
+### 2.4 버전 업그레이드 (2.0 — 새 설치만)
 
-절차 본문은 설치 매뉴얼(`docs/manuals/installation-manual.md`) §5 다. 여기에는 운영기관이 창 앞뒤로 할 일을 순서로 적는다. 1.0 → 1.1.x 는 이미지 태그 교체뿐이라 창이 필요 없고, **1.1.x → 1.2 는 Keycloak 을 24 에서 26 으로 올리므로 창을 잡는다** — Keycloak 로그인 세션이 전부 사라진다(hub 의 FE 세션·관리자 세션은 남는다).
-
-| 때 | 할 일 |
-|---|---|
-| 3영업일 전 | 연동기관 담당자에게 공지한다 — 문안과 기관 확인 항목 셋(`refresh_token` 실패 처리 · `sid` 형식 · client secret 길이)은 `docs/sso-agency-operations-guide.md` §6.2 |
-| 창 전날까지 | ① 1.2 이미지를 준비한다(다른 디렉터리에서 빌드하거나 오프라인 번들 적재 — 설치 매뉴얼 §5 의 0) ② 백업을 떠서 새 DB 에 복구해 대조한다(§4.4 의 "백업 유효성 검증") ③ Keycloak 관리자 계정으로 관리 포트(`http://localhost:8088`)에 로그인되는지 본다 — `scripts/upgrade/keycloak-realm-1.2.sh` 가 그 계정을 쓴다 ④ `install.env` 사본이 비밀 저장소에 있는지 |
-| 창 시작 | 재공지 → 백업 → 정지 → 1.2 설치본 → 기동 → `keycloak-realm-1.2.sh` → 스모크 (설치 매뉴얼 §5 의 1~6) |
-| 판정 | 스모크 통과 + 기존 관리자 로그인 + 기존 기관 RP 로그인 1건. 하나라도 안 되면 되돌린다(정지 → `scripts/ops/restore.sh` → 1.1.x 설치본으로 기동) |
-| 창 뒤 | 연동기관에 완료를 알린다. 재로그인 문의는 정상이다. 되돌렸다면 복구한 realm 에 `keycloak-realm-1.2.sh` 를 다시 돌린다 — 1.1.x 의 기본 시험 계정이 덤프와 함께 돌아온다 |
-
-- **창은 30분을 권한다.** 컨테이너 리허설(2026-11-14, 컨테이너 8개 · DB 17 MB · 이미지 준비 완료)에서 정지 10~11초, 기동 55~60초, 스크립트 1~3초였다 — 서비스가 응답하지 않은 시간은 gate 30초, Keycloak 42초, hub 57초. 되돌리기는 정지 13초 + 복구 3초 + 기동 55초. 나머지는 백업(DB 크기에 비례)·확인·되돌리기 여유다. 이미지를 창 안에서 빌드하면 모듈당 2~5분이 더해진다(`docs/analysis/keycloak-26-assessment.md` §10).
-- **스크립트를 빼먹으면** 새 기관의 OIDC_RP 온보딩이 503 `E-IDO-122` 가 되고(문구에 스크립트가 적혀 나온다), 1.1.x 의 기본 시험 계정이 그대로 남는다 — 스모크 ④ 가 실패로 알린다.
-- 1.2 부터는 Keycloak 만 재기동해도 로그인 세션이 남는다(세션을 DB 에 둔다 — 컨테이너 재기동 8초 뒤 같은 세션으로 SSO 확인). 세션 초기화 공지는 이번 업그레이드 한 번이다.
+2.0 은 새 설치만 지원한다 — 1.x 설치본을 올리는 경로를 만들지 않았다(설치한 곳이 없다, `docs/post-1.0-plan.md` §0.2 D14). 1.2 의 이 절은 Keycloak 을 24 에서 26 으로 올리는 보수 창 절차였고(`scripts/upgrade/keycloak-realm-1.2.sh`), Keycloak 과 함께 없어졌다 — 그 기록은 1.2.0 의 이 문서와 `docs/analysis/keycloak-26-assessment.md` 에 있다. 2.0 안에서의 패치 올림은 이미지 태그 교체다(DB 는 앱이 첫 기동에 Flyway 로 올린다).
 
 ---
 
@@ -152,7 +138,6 @@ openssl rand -hex 32      # IDEM_REGISTRY_DI_SECRET / IDEM_REGISTRY_INTERNAL_API
 | `KAFKA_SERVERS` | Kafka bootstrap | — |
 | `IDEM_HUB_HANDOFF_AES_KEY` / `IDEM_HUB_HANDOFF_HMAC_KEY` | Handoff Ticket 폴백 키 (Base64 32바이트) | **예** — `KeyVersionRegistry.validateFallbackKeys()` |
 | `IDEM_HUB_WEBHOOK_SIGNING_SECRET` | Webhook HMAC-SHA256 서명 키 | **예** — `WebhookDispatcherService.validateSigningSecret()` |
-| `KEYCLOAK_CLIENT_SECRET` | Keycloak client `idem-hub` 시크릿 | **예** — `KeycloakProperties.validateClientSecret()` |
 | `IDEM_HUB_INTERNAL_SIG_SECRET` | Q-Sign HMAC 공유키 (≥32자) | — |
 | `IDEM_HUB_REGISTRY_INTERNAL_API_KEY` | Q-IM 내부 호출 키 (Q-IM과 동일값) | — |
 | `IDEM_HUB_REGISTRY_EXT_API_KEY` | Q-IM 외부 API Key (FE 대리 호출) | — |
@@ -175,8 +160,6 @@ openssl rand -hex 32      # IDEM_REGISTRY_DI_SECRET / IDEM_REGISTRY_INTERNAL_API
 다음 변수는 `docker-compose.yml` 에서 `${VAR:?오류 메시지}` 로 정의되어 있어
 주입하지 않으면 컨테이너 생성 자체가 거부된다.
 
-- `IDEM_GATE_KEYCLOAK_CLIENT_SECRET`
-- `KEYCLOAK_CLIENT_SECRET`
 - `IDEM_HUB_WEBHOOK_SIGNING_SECRET`
 - `IDEM_HUB_HANDOFF_AES_KEY`
 - `IDEM_HUB_HANDOFF_HMAC_KEY`
@@ -204,7 +187,7 @@ openssl rand -hex 32      # IDEM_REGISTRY_DI_SECRET / IDEM_REGISTRY_INTERNAL_API
 | 플래그 | 켜면 |
 |---|---|
 | `IDEM_HUB_INTERNAL_ALLOW_EMPTY_SIG_SECRET` | 내부 서명키 없이 기동 |
-| `IDEM_HUB_INTERNAL_ALLOW_EMPTY_CALLERS`, `IDEM_HUB_WEBHOOK_ALLOW_EMPTY_SECRET`, `idem.hub.keycloak.allow-empty-client-secret`, `idem.hub.ticket.allow-empty-fallback-keys` | 종전 탈출구 (그대로) |
+| `IDEM_HUB_INTERNAL_ALLOW_EMPTY_CALLERS`, `IDEM_HUB_WEBHOOK_ALLOW_EMPTY_SECRET`, `idem.hub.ticket.allow-empty-fallback-keys` | 종전 탈출구 (그대로) |
 | `IDEM_HUB_BROKER_ALLOW_CILESS_IDENTITY` | CI 없는 인증 결과를 identifierHash 로 세션 발급 (종전 PoC 폴백) |
 | `IDEM_HUB_CAST_ALLOW_GENERATED_KEYS` | CAST 서명키 임시 생성 |
 | `IDEM_HUB_REGISTRY_ALLOW_EMPTY_AES_KEY` | registry 공유키 없이 기동 (복호화는 실패) |
@@ -216,7 +199,7 @@ prod/stage 에서 **반드시 true** 여야 하는 것: `IDEM_HUB_AUDIT_DB_ENABL
 
 **런타임 거부 코드** (`E-IDO-116` 의존 장애 · `E-IDO-117` authz 장애 · `E-IDO-118` 주체 미확인 · `E-IDO-119` 세션 저장소 장애 · `E-IDO-120` 서비스 미할당 — 403, 프로파일 `policy.assignment.required` 인 서비스에 할당되지 않은 사용자. 관리자 할당(authz `POST /api/v1/internal/authz/assignments`) 또는 프로파일 `selfSignup` 으로 대응 · `E-IDO-121` 연동 유형 불일치 — 400, OIDC_RP 기관에 Handoff 발급 요청 · `E-IDO-122` 는 2.0 에서 없어졌다(Keycloak client 프로비저닝 실패 — 표준 OIDC 의 client 는 프로파일 그 자체라 만들다 실패할 것이 없다) · `E-IDO-123` 표준 OIDC 서비스의 client 가 아님 — 403, 판정을 청한 `client_id` 의 프로파일이 OIDC_RP 가 아님 · **관리자 인증(S7, `docs/admin-auth.md`)**: `E-IDO-130` 401 관리자 세션 없음/만료 · `E-IDO-131` 403 권한 없음·`X-Requested-With` 없는 쓰기·테넌트 범위 밖 · `E-IDO-132` 401 로그인 실패 · `E-IDO-133` 423 계정 잠김(5회→15분, `POST /api/v1/admin/admins/{id}/unlock`)·비활성 · `E-IDO-134` 401 2단계 실패·대기 토큰 만료 · `E-IDO-135` 400 비밀번호 정책 위반 · `E-IDO-136` 409 마지막 SYSTEM_ADMIN 강등 불가 · `E-IDO-137` 403 첫 로그인 비밀번호 변경 필요 · `E-IDO-138` 404 관리자 없음 · `E-IDO-139` 409 사용자명 중복): 감사 로그(`idem_hub.audit_log`) 의 `RATE_LIMIT_BACKEND_UNAVAILABLE` 등 액션과 함께 §16 플레이북으로 대응한다. 인증 API 가 503 을 내면 먼저 Redis 를 본다.
 
-**단일 로그아웃 (S6 PR-2)**: `POST /api/v1/slo/initiate` 는 FE 세션이 기억한 Keycloak `sid` 로 정확히 그 세션을 끊는다(gate `[KeycloakLogout] 세션 종료(sid)`). gate 로그에 `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET 이 설정되지 않아` 가 보이면 FE 세션만 끝나고 Keycloak 세션이 남는 상태다. 기관 RP 의 로그아웃이 Idem FE 세션까지 끝내는지는 gate `[BC-LOGOUT] 수신 처리` 와 hub `[IdpLogout] FE 세션 만료` 로 확인한다 — realm 의 내부 client(`idem-gate`·`idem-hub`)에 `backchannel.logout.url` 이 없으면(S6 PR-2 이전 import) 콘솔에서 한 번 넣거나 `keycloak-data` 를 재import 한다.
+**단일 로그아웃 (2.0)**: `POST /api/v1/slo/initiate` 는 FE 세션을 끝내고, hub 가 그 세션 종료를 gate 에 알린다(hub `[OidcSessionEnd] gate 에 알렸다`). gate 는 그 세션으로 내준 인가 상태를 폐기하고 등록된 RP 에 Back-Channel Logout 을 보낸다(gate `[issuer-session] 세션 종료 — 인가 상태 N건 폐기, RP 에 알릴 것 N건`). hub 로그에 `[OidcSessionEnd] gate 에 알리지 못했다` 가 이어지면 gate 가 내려가 있거나 내부 서명 비밀(`IDEM_HUB_INTERNAL_SIG_SECRET`)이 두 앱에서 다른 것이다 — 그동안 FE 세션은 끝났지만 gate 가 내준 토큰은 살아 있다(hub 가 정해 둔 횟수까지 간격을 늘려 가며 다시 알린다). Keycloak 은 부르지 않는다 — 1.2 의 `[KeycloakLogout]` · `[IdpLogout]` 로그와 `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` 은 없어졌다.
 
 **표준 OIDC(OIDC_RP) 경로 (2.0 — gate 가 발급한다)**: 기관 RP 의 콜백에 `error=access_denied` 가 오면 `error_description` 첫 토큰이 위 코드다(정책 거부 — 로그인에서 판정한다). `temporarily_unavailable`(콜백의 오류 또는 토큰 엔드포인트의 503)은 gate 가 hub 의 내부 API(`/api/internal/v1/oidc/**`)에 닿지 못했거나 Redis 가 내려간 것이다 — gate 의 로그(`idem.gate.issuer` 패키지)와 hub 로그 `[OidcLogin]` · `[OidcAccess]` 를 본다. 토큰 요청이 전부 `401 invalid_client` 면 그 서비스의 client secret 을 발급하지 않았거나 회전 뒤 옛 값을 쓰는 것이다(콘솔 서비스 상세 → 표준 OIDC client). 발급 엔진의 사건(발급 · 거절 · refresh 재사용 · 폐기 · Back-Channel 결과)은 감사의 `OIDC` 범주에 남는다.
 
@@ -298,7 +281,7 @@ curl -s http://localhost:8083/actuator/flyway | jq .
 |---|---|---|
 | 백업 | `scripts/ops/backup.sh` (compose 기본: 컨테이너 `idem-postgres` 안의 `pg_dump -Fc`; `TARGET=k8s NS=idem` / `TARGET=direct PGHOST=…`) | `backups/idem-idem-<UTC>.dump` + `.sha256` + `.meta`(Flyway 최신 버전·주요 표 행 수). cron: `KEEP=14`. `install.env`·Secret 은 덤프에 없다 |
 | 백업 유효성 검증 | `TARGET_DB=idem_restore_check VERIFY_SOURCE_DB=idem scripts/ops/restore.sh backups/<dump>` | 운영 DB 는 그대로, 새 DB 에 복구해 표·행 수 대조. CI 가 매 PR 이렇게 돈다 |
-| 운영 DB 복구 | 앱·Keycloak 정지 → `scripts/ops/restore.sh backups/<dump>` → `up -d` → 설치 매뉴얼 §4 ①·②·②′ + 기존 관리자·기관 로그인 | 살아 있는 접속이 있으면 중단(`FORCE=1` 이면 끊는다), DB 재생성 뒤 `pg_restore --no-owner`, Flyway 재적용 없음 |
+| 운영 DB 복구 | 앱 정지 → `scripts/ops/restore.sh backups/<dump>` → `up -d` → 설치 매뉴얼 §4 ①·②·②′ + 기존 관리자·기관 로그인 | 살아 있는 접속이 있으면 중단(`FORCE=1` 이면 끊는다), DB 재생성 뒤 `pg_restore --no-owner`, Flyway 재적용 없음 |
 
 ## 5. Kafka 토픽 운영
 
@@ -516,7 +499,6 @@ Vault 다운 시 readiness probe FAIL → K8s 가 트래픽을 차단한다.
 | 인스턴스 | Sliding window | Failure rate | Open wait | Retry | TimeLimiter |
 |---|---|---|---|---|---|
 | `qim-client` | 10 | 60% | 15s | 3회 / 300ms | 5s |
-| `keycloak-client` | 10 | 50% | 30s | 3회 / 500ms | 5s |
 | `nice-api-client` | 10 | 50% | 30s | 2회 / 500ms (Exp backoff x2) | 12s |
 | `integration-auth-client` | 10 | 50% | 60s | 2회 / 500ms (Exp backoff x2) | 12s |
 
@@ -720,8 +702,7 @@ docker logs idem-registry --tail=200 | grep -E "validate|empty|required|fail"
 # 검증 메서드 위치
 # - q-im: CiCryptoServiceImpl.validateKeyV1(), DiGenerationService.validateDiSecret()
 # - ido : KeyVersionRegistry.validateFallbackKeys(),
-#         WebhookDispatcherService.validateSigningSecret(),
-#         KeycloakProperties.validateClientSecret()
+#         WebhookDispatcherService.validateSigningSecret()
 ```
 
 각 검증 클래스의 메시지를 보고 누락된 환경변수를 식별한다.
@@ -774,8 +755,8 @@ readiness probe FAIL 로 K8s가 자동으로 endpoint에서 제외한다. 단,
 ### 월간
 - [ ] AES/HMAC 키 회전 일정 점검 (90일)
 - [ ] 기관 API Key 회전 권고 (PBKDF2 해시 갱신: `/admin/agencies/{code}/rotate-key`)
-- [ ] Keycloak / Any-ID 인증서 만료일 확인
-- [ ] Docker 이미지 보안 패치 (postgres, kafka, keycloak, vault)
+- [ ] Any-ID 인증서 만료일 확인
+- [ ] Docker 이미지 보안 패치 (postgres, redis, kafka, vault)
 
 ---
 
@@ -788,7 +769,6 @@ readiness probe FAIL 로 K8s가 자동으로 endpoint에서 제외한다. 단,
 | IdO | 8083 | |
 | Agency-Stub | 8084 | |
 | Schema Registry | 8085 | profile=schema |
-| Keycloak | 8088 | profile=keycloak |
 | Kafka-UI | 8090 | `admin/admin` |
 | Adminer | 8091 | profile=tools |
 | Kafka | 9092 (외부) | |
@@ -813,7 +793,6 @@ readiness probe FAIL 로 K8s가 자동으로 endpoint에서 제외한다. 단,
 | `IDO_*` | IdO |
 | `QSIGN_*` | Q-Sign |
 | `ANYID_*` | Any-ID 연동 (IdO) |
-| `KEYCLOAK_*` | Keycloak (IdO + Q-Sign) |
 | `NICE_*` / `OACX_*` / `INTEGRATION_AUTH_*` | 본인인증 (IdO) |
 | `VAULT_*` | Vault KMS (IdO) |
 | `KAFKA_SERVERS` | 공통 |

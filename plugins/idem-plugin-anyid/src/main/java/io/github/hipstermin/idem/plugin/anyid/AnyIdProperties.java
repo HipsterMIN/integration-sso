@@ -24,16 +24,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * ANYID_PID_CLIENT_API_KEY→idem.hub.anyid.pid.client-api-key
  * </pre>
  *
- * <p><b>브로커 모드 (IDEM_HUB_BROKER_MODE) 관계</b>:
+ * <p><b>브로커 진입과의 관계</b>:
  * <pre>
- * IDEM_HUB_BROKER_MODE는 표준 OIDC(카카오·네이버)의 처리 백엔드만 결정한다.
- *   IDEM_HUB_BROKER_MODE=qsign    → [표준 OIDC] q-sign에 위임 (기본값)
- *   IDEM_HUB_BROKER_MODE=keycloak → [표준 OIDC] Keycloak 직접 연동
- *
- * ⚠️  AnyIdBrokerAdapter는 IDEM_HUB_BROKER_MODE 값과 무관하게 항상 동작한다.
- *     MOBILE_ID / EASY_SIGN / JOINT_CERT / FINANCIAL_CERT / PRIVATE_ID 등
- *     비표준 OIDC 인증수단은 ProviderRouter.resolve()가 자동으로 DIRECT_BROKER로
- *     라우팅하여 AnyIdBrokerAdapter로 연결한다.
+ * MOBILE_ID / EASY_SIGN / JOINT_CERT / FINANCIAL_CERT / PRIVATE_ID 등
+ * 비표준 OIDC 인증수단은 ProviderRouter.resolve()가 DIRECT_BROKER로
+ * 라우팅하여 AnyIdBrokerAdapter로 연결한다.
+ * 1.x 의 브로커 모드(IDEM_HUB_BROKER_MODE — 표준 OIDC 사업자를 중계하던 설정)는 2.0 에서 없어졌다.
  * </pre>
  *
  * @see AnyIdBrokerAdapter

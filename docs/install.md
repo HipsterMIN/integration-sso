@@ -8,13 +8,12 @@
 | 컨테이너 | 제품 | 역할 | 포트(호스트, 127.0.0.1 만) |
 |---|---|---|---|
 | `idem-hub` | Idem SSO | 정책 오케스트레이터·FE BFF·본인확인 SPI·Handoff | 8083 |
-| `idem-gate` | Idem SSO | 인증 결과 SoR, Keycloak OIDC 어댑터 | 8081 |
-| `keycloak` | Idem SSO (숨김) | 표준 OIDC 발급·세션. realm `idem` 자동 import | 8088 (설치자 전용) |
+| `idem-gate` | Idem SSO | 표준 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 로그아웃), 인증 결과 SoR | 8081 |
 | `idem-registry` | Idem IM | 사용자·식별자·동의·생명주기 SoR (PostgreSQL `idem_registry` 스키마) | 8082 |
 | `idem-authz` | Idem IM | 역할·할당 SoR (PostgreSQL `idem_authz` 스키마) | 8086 |
 | `idem-console-admin` | 관리 콘솔 (S7) | React + Nginx, `/api/v1/admin` → hub 같은 출처. 관리자 로그인(2단계)·기관 온보딩·OIDC client·감사·관리자 관리 | 3001 |
 | `idem-kr-portal` | KR 에디션 회원 포털 (구 `idem-console`, `--profile kr`) | 회원전환·본인확인 위젯·마이페이지 | 3002 |
-| `postgres` | 데이터 | PostgreSQL 16 — DB 1개(`idem`), 스키마 `idem_hub`·`idem_gate`·`idem_registry`·`idem_authz`·`keycloak` | 5432 |
+| `postgres` | 데이터 | PostgreSQL 16 — DB 1개(`idem`), 스키마 `idem_hub`·`idem_gate`·`idem_registry`·`idem_authz` | 5432 |
 | `redis` | 데이터 | 세션·레이트리밋·캐시 | — |
 
 **에디션 (S8-a).** `install.env` 의 `IDEM_EDITION` 이 `core`(기본)면 Idem SSO + IM 코어만 올라간다 — SMES 회원 개념(NICE CI 조회·기업인증 콜백·회원전환·기관 회원조회·기업회원)이 없고 해당 경로는 404 다. `kr` 이면 `editions/idem-kr-hub`·`idem-kr-registry` 의 KR 에디션 bootJar 로 이미지를 빌드하고(태그 `-kr`) registry 에 KR 마이그레이션(`biz_member`, V1000.1)이 추가로 적용된다. 값을 바꾸면 `--build` 로 다시 빌드한다. 벤더 플러그인(NICE·AnyID)은 에디션과 별개로 `IDEM_PLUGINS_*_ENABLED` 로 켠다.
@@ -25,8 +24,8 @@
 
 ## 2. 준비
 
-- Docker Engine 24+ 와 **Docker Compose ≥ 2.17** (`docker compose version` — `build.additional_contexts` 를 쓴다). 메모리 8 GB, CPU 4 vCPU 권장(앱 5개 + Keycloak).
-- 호스트에서 비어 있어야 하는 포트: 8081·8082·8083·8086·8088·3001·5432 (모두 `install.env` 로 바꿀 수 있다).
+- Docker Engine 24+ 와 **Docker Compose ≥ 2.17** (`docker compose version` — `build.additional_contexts` 를 쓴다). 메모리 8 GB, CPU 4 vCPU 권장(앱 5개 — 1.2 의 값이다. 2.0 은 Keycloak 이 빠져 덜 쓰지만 다시 재지 않았다).
+- 호스트에서 비어 있어야 하는 포트: 8081·8082·8083·8086·3001·5432 (모두 `install.env` 로 바꿀 수 있다).
 - 소스 체크아웃 (이미지는 설치 시 빌드한다. 첫 빌드 10~20분, Gradle 의존성 다운로드 포함).
 
 ```bash
@@ -45,14 +44,11 @@ openssl rand -hex 32
 
 | 변수 | 용도 |
 |---|---|
-| `IDEM_DB_PASSWORD` | PostgreSQL `idem` 사용자 — Keycloak·모든 앱 공용 |
-| `KEYCLOAK_ADMIN_PASSWORD` | Keycloak 관리 콘솔(설치자 전용) |
+| `IDEM_DB_PASSWORD` | PostgreSQL `idem` 사용자 — 모든 앱 공용 |
 | `IDEM_HUB_INTERNAL_SIG_SECRET`, `IDEM_HUB_INTERNAL_API_KEY_GATE`, `IDEM_HUB_INTERNAL_API_KEY_RELAY`, `IDEM_REGISTRY_INTERNAL_API_KEY`, `IDEM_AUTHZ_INTERNAL_API_KEY` | 서비스 간 인증 |
-| `IDEM_GATE_KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_CLIENT_SECRET` | Keycloak client secret — realm import 와 앱이 같은 값을 읽는다 |
 | `IDEM_HUB_HANDOFF_AES_KEY`, `IDEM_HUB_HANDOFF_HMAC_KEY`, `IDEM_HUB_WEBHOOK_SIGNING_SECRET` | Handoff 티켓·웹훅 서명 |
 | `IDEM_REGISTRY_AES_SHARED_KEY` | registry ↔ hub CI 전달 공유키 (base64 32바이트) |
 | `IDEM_REGISTRY_DI_SECRET`, `IDEM_REGISTRY_CI_AES_KEY_V1` | registry 기관별 식별자(DI) HMAC 비밀(hex 32)·저장 CI 암호화 키(base64 32바이트). (D3) 종전 예시에 빠져 registry 가 기동을 거부했다 — 바꾸면 기존 식별자·CI 를 잃는다 |
-| `KEYCLOAK_PROVISIONER_CLIENT_SECRET`, `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` | Keycloak realm import 의 서비스 계정 둘. 앞의 것은 2.0 에서 앱이 쓰지 않는다(hub 가 Keycloak 에 client 를 만들지 않는다) — 설치본의 Keycloak 과 함께 없어진다. 뒤의 것은 gate 의 단일 로그아웃 서비스 계정 |
 | `IDEM_HUB_KMS_MASTER_KEY`, `IDEM_GATE_KMS_MASTER_KEY` | 로컬 KMS 의 마스터 키(base64 32바이트) — hub 의 회전된 Handoff 키 재료(1.0.1) · gate 자체 발급 엔진의 서명 키(2.0)를 봉인한다. 없으면 올라오지 않고, 바꾸면 봉인해 둔 것을 열지 못한다 |
 | `IDEM_HUB_CAST_PRIVATE_KEY`, `IDEM_HUB_CAST_PUBLIC_KEY` | SSO 토큰(CAST) Ed25519 서명키 — 아래 명령으로 생성. (D2) 없으면 hub 가 기동을 거부한다 |
 | `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD`, `IDEM_HUB_ADMIN_SECRET_KEY` | (S7) 첫 관리자(`admin`, SYSTEM_ADMIN)의 초기 비밀번호(10자 이상·3종 문자·`admin` 포함 금지, 첫 로그인에서 변경 요구) · 관리자 2단계(TOTP) 비밀 봉인 키(base64 32바이트). 관리 API 는 관리자 로그인 뒤에만 열린다 — `docs/admin-auth.md` |
@@ -67,7 +63,7 @@ echo "IDEM_HUB_CAST_PUBLIC_KEY=$(openssl pkey -in cast.pem -pubout -outform DER 
 
 `install.env` 는 `.gitignore` 에 있다. 값을 채팅·티켓·문서에 붙여넣지 않는다.
 
-**이름 규칙 (S9, 2026-09-25)**: 환경변수는 `IDEM_<모듈>_<이름>` — `IDEM_HUB_*`(hub)·`IDEM_GATE_*`(gate)·`IDEM_REGISTRY_*`(registry)·`IDEM_AUTHZ_*`(authz)·`IDEM_RELAY_*`(relay), 설치본 공통은 `IDEM_*`(`IDEM_PUBLIC_URL_*`·`IDEM_PORT_*`·`IDEM_EDITION`·`IDEM_PLUGINS_*`), 데이터·Keycloak·벤더는 제 이름(`DB_*`·`REDIS_*`·`KEYCLOAK_*`·`NICE_*`). **S9 이전 설치본의 `install.env`(`IDO_*`·`QIM_*`·`QSIGN_*`·`AUTHZ_*`·`IDEM_ADMIN_*`)는 한 릴리스 동안 그대로 동작한다** — 앱이 구 이름을 새 이름으로 비춰 읽고 기동 로그에 `[Idem 개명] 구 이름 N개…` WARN 을 남긴다. 대응표는 `docs/naming.md` §3.1. 업그레이드 때 Redis 를 비운다(키 접두 `ido:*` → `idem:*`, 사용자·관리자 세션은 재로그인).
+**이름 규칙 (S9, 2026-09-25)**: 환경변수는 `IDEM_<모듈>_<이름>` — `IDEM_HUB_*`(hub)·`IDEM_GATE_*`(gate)·`IDEM_REGISTRY_*`(registry)·`IDEM_AUTHZ_*`(authz)·`IDEM_RELAY_*`(relay), 설치본 공통은 `IDEM_*`(`IDEM_PUBLIC_URL_*`·`IDEM_PORT_*`·`IDEM_EDITION`·`IDEM_PLUGINS_*`), 데이터·벤더는 제 이름(`DB_*`·`REDIS_*`·`NICE_*`). **S9 이전 설치본의 `install.env`(`IDO_*`·`QIM_*`·`QSIGN_*`·`AUTHZ_*`·`IDEM_ADMIN_*`)는 한 릴리스 동안 그대로 동작한다** — 앱이 구 이름을 새 이름으로 비춰 읽고 기동 로그에 `[Idem 개명] 구 이름 N개…` WARN 을 남긴다. 대응표는 `docs/naming.md` §3.1. 업그레이드 때 Redis 를 비운다(키 접두 `ido:*` → `idem:*`, 사용자·관리자 세션은 재로그인).
 
 ## 3. 기동
 
@@ -76,7 +72,7 @@ docker compose --env-file infra/docker/install.env -f infra/docker/compose.insta
 docker compose --env-file infra/docker/install.env -f infra/docker/compose.install.yml ps
 ```
 
-기동 순서는 compose 가 `depends_on` 으로 보장한다: postgres·redis → keycloak(realm import) → registry·authz·gate → hub → console. KR 에디션의 회원 포털은 `docker compose --profile kr … up -d` 로 함께 올린다.
+기동 순서는 compose 가 `depends_on` 으로 보장한다: postgres·redis → registry·authz·gate → hub → console. KR 에디션의 회원 포털은 `docker compose --profile kr … up -d` 로 함께 올린다.
 모든 컨테이너가 `healthy` 가 되면(첫 기동 2~3분) 다음으로 간다. 오래 걸리면 `logs -f idem-hub` 로 본다.
 
 ## 4. 확인
@@ -146,7 +142,7 @@ curl -s http://localhost:8083/api/v1/admin/auth/me "${ADM[@]}"                 #
 5. 감사 조회(S7): 방금 한 관리 행위와 로그인이 남아 있다 — `curl -s 'http://localhost:8083/api/v1/admin/audit?agencyCode=AGENCY_B' "${ADM[@]}"`, `…/audit?category=ADMIN`, 발급 엔진의 사건은 `…/audit?category=OIDC`.
 6. 기관에는 **issuer·client_id·client_secret** 셋만 준다. 기관 RP 는 `{issuer}/.well-known/openid-configuration` 으로 나머지를 찾는다. Authorization Code + PKCE(S256) 만 허용되며 scope 는 `openid`(와 `profile`)다. Idem 정책(점검·인증수준·허용 제공자·사용자 상태·할당)은 **로그인에서** 판정한다 — 거부면 코드가 나가지 않고 RP 의 콜백으로 `error=access_denied`(사유 `E-IDO-1xx`)가 돌아온다. 코드 교환 · 토큰 갱신 · userinfo 때 다시 판정해, 그 사이 막힌 사용자는 `invalid_grant` 다. userinfo 에는 `idem_service·idem_state·idem_subject·idem_roles·idem_assigned` 가 실린다.
 
-issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 gate 와 hub(로그인 화면)를 공개한다. 1.2 의 issuer(`{gate}/realms/idem`)와 client_id(`idem-svc-{code}`)는 쓰지 않는다 — gate 가 Keycloak 을 앞에서 가리던 프런트는 2.0 에서 없어졌다(옛 주소는 404). 설치본의 Keycloak 컨테이너는 Keycloak 을 걷어내는 작업이 끝날 때까지 남아 있지만 표준 OIDC 는 그것을 쓰지 않는다.
+issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 gate 와 hub(로그인 화면)를 공개한다. 1.2 의 issuer(`{gate}/realms/idem`)와 client_id(`idem-svc-{code}`)는 쓰지 않는다 — gate 가 Keycloak 을 앞에서 가리던 프런트는 2.0 에서 없어졌다(옛 주소는 404). 설치본에 Keycloak 은 없다(2.0 PR-2.0-2h-3 — 컨테이너 · realm · `KEYCLOAK_*` 입력값이 없어졌다).
 
 1.2 의 `IDEM_HUB_BROKER_MODE`(표준 OIDC 사업자를 Keycloak 으로 중계하던 설정)는 없어졌다(2.0). 브로커 진입(`/api/v1/broker/{이름}/authorize`)은 플러그인의 직접 브로커 인증 수단만 처리하고, 외부 OIDC 사업자(카카오 등)를 청하면 `502 E-IDP-401` 로 거절한다.
 
@@ -169,18 +165,14 @@ issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 g
 
 - [ ] `IDEM_PLUGINS_MOCK_AUTH_ENABLED=false` — 그리고 `IDEM_SPRING_PROFILE` 을 지워 `prod` 로(Mock 이 켜진 채 `prod` 면 hub 가 기동을 거부한다)
 - [ ] `IDEM_PUBLIC_URL_HUB/GATE/CONSOLE` 를 실제 공개 주소(리버스 프록시·TLS)로. 앱 포트는 127.0.0.1 바인딩이므로 프록시가 필요하다. 관리 콘솔(3001)은 관리자 망에만 공개하고, TLS 뒤에 둔다(관리 세션 쿠키가 Secure). **리버스 프록시는 `/actuator` 를 밖으로 내보내지 않는다** — compose 는 actuator 가 앱 포트에 같이 있다(Helm 은 관리 포트 9090 으로 분리). 앱은 기본 `prod` 프로파일(`IDEM_SPRING_PROFILE`)로 떠서 health 상세·flyway 가 비노출이지만 `metrics`·`prometheus` 는 열려 있다
-- [ ] `IDEM_PUBLIC_URL_GATE` 를 바꿨으면 keycloak(`KC_HOSTNAME`)·gate·hub 를 함께 재기동 — 표준 OIDC issuer 가 이 값이다. 기관 OIDC client 의 redirect URI 는 프로파일(`protocol.oidc.redirectUris`) 로 관리한다(콘솔 수정 금지). 내부 client(`idem-gate`·`idem-hub`) 의 `redirectUris` 만 `realm-export.json` 첫 import 값이다
-- [ ] **S6 이전 설치본 주의**: 종전 `realm-export.json` 의 secret 자리표시자(`${env.X:change-me}`)는 Keycloak 24 가 치환하지 않아 `idem-gate`·`idem-hub` 의 실제 secret 이 문자 그대로 `change-me` 였다(앱 쪽 값과 불일치). S6 에서 `${X}` 로 고쳤지만 realm import 는 첫 기동에만 적용되므로, 기존 설치본은 `keycloak-data` 볼륨을 지우고 다시 import 하거나(권장) 콘솔에서 세 client(`idem-gate`·`idem-hub`·`idem-provisioner`)의 secret 을 `install.env` 값으로 한 번 맞춘다
+- [ ] `IDEM_PUBLIC_URL_GATE` 를 바꿨으면 gate·hub 를 함께 재기동한다 — 표준 OIDC 의 issuer 가 이 값이다. 이미 나간 토큰의 `iss` 와 달라지므로 기관 RP 의 issuer 설정도 함께 바꾼다. 기관 OIDC client 의 redirect URI 는 프로파일(`protocol.oidc.redirectUris`)로 관리한다
 - [ ] (S7) 부트스트랩 관리자의 첫 로그인(비밀번호 변경·2단계 등록)을 마쳤고, `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` 는 더 쓰이지 않는다(관리자가 있으면 무시된다). 운영 관리자는 인증 앱을 쓴다 — `admin-login.sh` 의 비밀 파일은 설치 확인용
 - [ ] (S7) 관리자 계정을 역할별로 나눈다(`SYSTEM_ADMIN` 최소 2명 — 한 명이 2단계를 잃으면 다른 한 명이 `reset-mfa`, `POLICY_ADMIN`, `AUDITOR`). `IDEM_HUB_ADMIN_COOKIE_SECURE=true`, `IDEM_HUB_ADMIN_MFA_REQUIRED=true` 가 기본이며 `prod`/`stage` 에서 false 면 기동 거부
 - [ ] (S9) `install.env` 의 변수명을 새 이름(`IDEM_HUB_*` …)으로 옮겼다 — 구 이름 호환은 한 릴리스뿐이다. 기동 로그에 `[Idem 개명]` WARN 이 없으면 끝난 것
-- [ ] (S9 5단계) **S9 이전 설치본을 올리는 경우**: 앱·Keycloak 을 내리고 `scripts/upgrade/rename-db-1.0.sh`(DB `onepass`→`idem`, 역할, 스키마 `ido/qsign/qim/authz`→`idem_hub/idem_gate/idem_registry/idem_authz`)를 postgres 에 실행한다 — `docker compose … exec -e PGUSER=onepass -e PGPASSWORD=$IDEM_DB_PASSWORD -e IDEM_DB_PASSWORD=$IDEM_DB_PASSWORD postgres bash -s < scripts/upgrade/rename-db-1.0.sh`. 1.0.1 부터 실행 사용자가 `onepass` 여도 된다(임시 슈퍼유저를 만들어 역할을 옮기고 지운다) 하고, `IDEM_DB_PASSWORD` 를 주면 역할 rename 으로 지워질 수 있는 MD5 비밀번호를 다시 설정한다. 스키마는 앱이 첫 기동에서 자동으로도 옮기지만(`[Idem 개명] 스키마 …` WARN 뒤 체크섬 불일치만 1회 repair), DB 이름은 앱 밖에서만 바꿀 수 있다. 구 스키마와 새 스키마가 **둘 다** 있고 새 쪽에 Flyway 이력이 없으면(새 스키마가 먼저 만들어진 상태) 스크립트와 앱이 멈춘다 — 빈 새 스키마를 DROP 한 뒤 다시. 업그레이드가 끝나면 `IDEM_NAMING_LEGACY_REPAIR=false` 로 두어 이후의 체크섬 불일치는 기동 거부가 되게 한다. Keycloak realm `onepass`→`idem` 은 import 로만 되므로 `keycloak-data` 볼륨을 지우고 다시 올린다 — 기관 OIDC client 는 프로파일을 다시 저장하면 hub 가 다시 만든다(secret 은 새로 회전·전달). issuer 가 `…/realms/idem` 으로 바뀌므로 기관 RP 설정도 함께 바꾼다. 관리자 계정은 DB 와 함께 옮겨지므로 기존 비밀번호·인증 앱 그대로다
-- [ ] (1.2) **1.1.x 설치본을 1.2 로 올리는 경우**: 태그만 올리지 않는다 — 설치 매뉴얼 §5 의 순서(백업 → 정지 → 1.2 설치본 → 기동(Keycloak 26.8.2 자동 마이그레이션) → `scripts/upgrade/keycloak-realm-1.2.sh` 한 번 → 스모크). Keycloak 세션은 사라진다(재로그인). 되돌리기는 백업 복구
-- [ ] (1.2) **Keycloak realm 에 기본 계정이 없다** — 1.1.x 까지의 realm import 는 시험 계정 `poc-testuser` 를 넣었고 그 비밀번호가 저장소에 공개돼 있다. 1.0.0 ~ 1.1.7 로 설치한 곳은 `scripts/upgrade/keycloak-realm-1.2.sh` 를 돌리거나(Keycloak 24 에 머문 설치본에서도 된다 — 비활성화, `TEST_USER_ACTION=delete` 로 삭제) Keycloak 콘솔 Users 에서 지운다. 1.2 새 설치에는 처음부터 없다. `scripts/ci/install-smoke.sh` ④ 가 그 계정으로 로그인되지 않는지 본다
-- [ ] (1.2) 공개 주소(`IDEM_PUBLIC_URL_GATE`)가 https 다 — 새 설치의 realm 은 `sslRequired=external` 이라, http 공개 주소에서 gate 가 사설 대역 밖의 연결을 직접 받으면(리버스 프록시 없이 포트를 바깥에 연 경우) 로그인 화면 대신 "HTTPS 필요" 가 뜬다. 1.1.x 에서 올린 realm 은 `none` 그대로다 — `SSL_REQUIRED=external scripts/upgrade/keycloak-realm-1.2.sh` 로 맞춘다(설치 매뉴얼 §4)
+- [ ] (S9 5단계) **S9 이전 설치본을 올리는 경우**: 앱을 내리고 `scripts/upgrade/rename-db-1.0.sh`(DB `onepass`→`idem`, 역할, 스키마 `ido/qsign/qim/authz`→`idem_hub/idem_gate/idem_registry/idem_authz`)를 postgres 에 실행한다 — `docker compose … exec -e PGUSER=onepass -e PGPASSWORD=$IDEM_DB_PASSWORD -e IDEM_DB_PASSWORD=$IDEM_DB_PASSWORD postgres bash -s < scripts/upgrade/rename-db-1.0.sh`. 1.0.1 부터 실행 사용자가 `onepass` 여도 된다(임시 슈퍼유저를 만들어 역할을 옮기고 지운다) 하고, `IDEM_DB_PASSWORD` 를 주면 역할 rename 으로 지워질 수 있는 MD5 비밀번호를 다시 설정한다. 스키마는 앱이 첫 기동에서 자동으로도 옮기지만(`[Idem 개명] 스키마 …` WARN 뒤 체크섬 불일치만 1회 repair), DB 이름은 앱 밖에서만 바꿀 수 있다. 구 스키마와 새 스키마가 **둘 다** 있고 새 쪽에 Flyway 이력이 없으면(새 스키마가 먼저 만들어진 상태) 스크립트와 앱이 멈춘다 — 빈 새 스키마를 DROP 한 뒤 다시. 업그레이드가 끝나면 `IDEM_NAMING_LEGACY_REPAIR=false` 로 두어 이후의 체크섬 불일치는 기동 거부가 되게 한다. 1.x 의 Keycloak realm 이관 절차는 없어졌다 — 2.0 은 새 설치만 지원한다(이 항목은 호환 제거 단계에서 함께 없어진다). 관리자 계정은 DB 와 함께 옮겨지므로 기존 비밀번호·인증 앱 그대로다
 - [ ] `install.env` 백업을 비밀 저장소에. 키 교체 절차는 `docs/sso-im-operations-manual.md`
 - [ ] KR 에디션이 필요하면 `IDEM_EDITION=kr` 로 재빌드. 벤더 플러그인은 `~/.idem/vendor-libs` 공급 후 이미지 재빌드 (`plugins/*/README.md`)
-- [ ] 백업: `scripts/ops/backup.sh`(컨테이너 안 `pg_dump -Fc`, DB `idem` 전체 — `keycloak` 스키마 포함)를 cron 으로(`KEEP=14`), 복구는 `scripts/ops/restore.sh`(설치 매뉴얼 §6). `install.env` 는 덤프에 없다 — 비밀 저장소에 따로
+- [ ] 백업: `scripts/ops/backup.sh`(컨테이너 안 `pg_dump -Fc`, DB `idem` 전체)를 cron 으로(`KEEP=14`), 복구는 `scripts/ops/restore.sh`(설치 매뉴얼 §6). `install.env` 는 덤프에 없다 — 비밀 저장소에 따로
 
 ## 8. 제거
 
@@ -192,7 +184,7 @@ docker compose --env-file infra/docker/install.env -f infra/docker/compose.insta
 ## 9. 이 문서에서 검증한 것 / 못 한 것
 
 - **CI 가 매 PR 마다 설치본과 같은 환경변수로 앱을 실기동한다** (`.github/workflows/ci.yml` smoke-test, D3 — compose 자체는 `config` 검증, 앱은 boot jar 로 기동, 1.0.1 부터 prod 프로파일·로컬 KMS·관리 포트도 확인): `install.env.example` 의 필수 키를 1회용 값으로 채워
-  `compose.install.yml` 을 `config` 로 렌더링하고, compose 와 같은 이미지·realm import·hostname 의 Keycloak 컨테이너와 registry·authz·gate·hub
+  `compose.install.yml` 을 `config` 로 렌더링하고, registry·authz·gate·hub
   부트 jar 를 compose 의 환경변수 이름 그대로 띄운 뒤 `scripts/ci/install-smoke.sh` 가 §4·§5.1 을 자동으로 수행한다 — 4개 헬스 · 발급 엔진의
   Discovery(issuer = `{IDEM_PUBLIC_URL_GATE}`)와 1.2 의 Keycloak 프런트 경로 404 · OIDC_RP 프로파일 PUT → client 상태·secret 발급 · 인가 요청의
   사전 검사(PKCE 없는 요청, 모르는 client 거부) · Mock 본인확인 → registry 등록 · registry 이벤트 피드(Kafka 없는 상태 전파) · 코어 에디션의 KR

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════════════════
-# PostgreSQL 백업 (플랜 §2.2 PR-G1-2, 시험 항목 G-5) — DB idem 전체(스키마 idem_hub·idem_gate·idem_registry·idem_authz·keycloak·agency_stub)를
+# PostgreSQL 백업 (플랜 §2.2 PR-G1-2, 시험 항목 G-5) — DB idem 전체(스키마 idem_hub·idem_gate·idem_registry·idem_authz·agency_stub)를
 # pg_dump 사용자 정의 형식(-Fc)으로 뜬다. Flyway 이력이 덤프 안에 있어 복구 뒤 재적용은 없다.
 #
 #   scripts/ops/backup.sh                                  # TARGET=compose: 컨테이너 idem-postgres 안의 pg_dump (클라이언트 버전 불일치 없음)
@@ -69,7 +69,7 @@ echo "③ 체크섬·메타"
   for s in $(sql "SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relname='flyway_schema_history' ORDER BY 1"); do
     echo "flyway.$s=$(sql "SELECT version FROM \"$s\".flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1")"
   done
-  for t in idem_hub.agency_meta idem_hub.admin_user idem_hub.audit_log idem_registry.qim_user idem_authz.authz_assignment keycloak.realm keycloak.client; do
+  for t in idem_hub.agency_meta idem_hub.admin_user idem_hub.audit_log idem_registry.qim_user idem_authz.authz_assignment idem_gate.signing_key idem_hub.local_account; do
     if [ "$(sql "SELECT to_regclass('$t') IS NOT NULL")" = "t" ]; then n=$(sql "SELECT count(*) FROM $t"); else n='-'; fi
     echo "rows.$t=$n"
   done

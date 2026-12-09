@@ -5,9 +5,9 @@ include(
     // ── 공통 ──────────────────────────────────────────────────────────────────
     "idem-common",            // SPI(본인확인·브로커·정책)·이벤트·Kafka 선택 의존 자동 설정
 
-    // ── 제품 1: Idem SSO — OIDC 발급·세션·SLO·인증수준·본인확인 SPI·기관 연계(Handoff/OIDC_RP), 숨긴 Keycloak ──
+    // ── 제품 1: Idem SSO — OIDC 발급·세션·SLO·인증수준·본인확인 SPI·기관 연계(Handoff/OIDC_RP) ──
     "idem-hub",               // 정책 오케스트레이터 + FE BFF (:8083)
-    "idem-gate",              // 인증 결과 SoR, Keycloak OIDC 어댑터 (:8081)
+    "idem-gate",              // 표준 OIDC 발급 엔진, 인증 결과 SoR (:8081)
 
     // ── 제품 2: Idem IM — 사용자·식별자·자격증명·동의·생명주기·할당·역할 ──
     "idem-registry",          // 식별·매핑 SoR, PostgreSQL qim 스키마 (:8082)

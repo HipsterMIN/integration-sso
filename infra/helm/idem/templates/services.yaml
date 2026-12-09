@@ -1,6 +1,5 @@
 {{- /* 컴포넌트 Service — 이름은 compose 서비스 이름과 같다(앱 간 URL http://idem-hub:8083 등이 그대로 통한다) */ -}}
 {{- $svcs := list }}
-{{- if .Values.keycloak.enabled }}{{ $svcs = append $svcs (dict "name" "idem-keycloak" "port" 8080) }}{{ end }}
 {{- if .Values.gate.enabled }}{{ $svcs = append $svcs (dict "name" "idem-gate" "port" 8081) }}{{ end }}
 {{- if .Values.registry.enabled }}{{ $svcs = append $svcs (dict "name" "idem-registry" "port" 8082) }}{{ end }}
 {{- if .Values.hub.enabled }}{{ $svcs = append $svcs (dict "name" "idem-hub" "port" 8083) }}{{ end }}
