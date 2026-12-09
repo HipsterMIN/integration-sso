@@ -262,7 +262,8 @@ class TokenEndpointAuditTest {
     // ── client 인증 실패 ────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("client 인증 실패: 적고, 프레임워크의 기본과 같게 답한다 — invalid_client 는 401, 그 밖은 400, 본문은 오류 코드뿐(설명을 내보내지 않는다)")
+    @DisplayName("client 인증 실패: 적고, 프레임워크의 기본과 같게 답한다 — invalid_client 는 401, 그 밖은 400, 본문은 오류 코드뿐(설명을 내보내지 않는다). "
+            + "Basic 으로 시도한 실패의 401 에는 WWW-Authenticate 를 단다(RFC 6749 §5.2)")
     void clientRejected_answersLikeTheFramework() throws Exception {
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("someone", "x"));
         MockHttpServletRequest request = tokenRequest("refresh_token");
@@ -272,6 +273,7 @@ class TokenEndpointAuditTest {
                 new OAuth2AuthenticationException(new OAuth2Error("invalid_client", "Client authentication failed: client_secret", "https://example/err")));
 
         assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getHeader("WWW-Authenticate")).isEqualTo("Basic realm=\"idem\"");
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(response.getContentAsString()).isEqualTo("{\"error\":\"invalid_client\"}");
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
@@ -293,6 +295,7 @@ class TokenEndpointAuditTest {
         introspect.setParameter("client_id", "svc-b");
         sut.clientRejected().onAuthenticationFailure(introspect, second, new OAuth2AuthenticationException(new OAuth2Error("invalid_client")));
         assertThat(second.getStatus()).isEqualTo(401);
+        assertThat(second.getHeader("WWW-Authenticate")).as("폼으로 보낸 인증의 실패에는 달지 않는다").isNull();
         assertThat(audit.events.get(1).action()).isEqualTo("OIDC_CLIENT_AUTH_FAILED");
         assertThat(audit.events.get(1).actorId()).isEqualTo("svc-b");
         assertThat(audit.events.get(1).metadata()).isEqualTo(Map.of("error", "invalid_client", "endpoint", "/oauth2/introspect"));

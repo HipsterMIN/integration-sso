@@ -6,6 +6,15 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2i — OpenID 적합성 시험 리허설과 수리 (2026-12-09)
+
+- **공식 conformance suite 는 돌리지 못했다.** 이 환경의 네트워크 정책이 suite 의 이미지 저장소를 막고, 호스팅된 suite 는 공개 주소의 OP 가 있어야 한다. 공식 시험은 2.0 동결에 남는다.
+- **적합성 대조 프로브** `scripts/dev/oidc-conformance-probe.py` 를 더했다. suite 가 Basic OP · Config OP · RP-Initiated Logout 프로필에서 돌리는 시험 모듈(`oidcc-*`)의 요청을 하나씩 보내 답을 견준다 — 검사 41개, 표준 라이브러리만. 판정은 `[OK]` · `[FAIL]` · `[참고]`(일부러 다르게 한 것 · 내놓지 않는 선택 기능). 모듈의 목록과 판정은 suite 의 소스에서 읽었다. CI 의 스모크 잡이 PR 마다 돈다.
+- **고친 것**: 토큰 엔드포인트(와 introspect · revoke)에서 client 인증이 실패하면 401 에 `WWW-Authenticate: Basic realm="idem"` 을 단다 — client 가 `Authorization` 헤더(Basic)로 시도했을 때만(RFC 6749 §5.2 의 MUST. 프레임워크의 기본 처리는 달지 않는다). 폼으로 보낸 인증의 실패에는 달지 않는다.
+- **어긋나는 것 여섯**(고치지 않았다 — 설계 문서 §11): PKCE 가 모든 client 에 필수다 · 내놓지 않는 scope 를 `invalid_scope` 로 거절한다 · `request_uri` 를 오류 화면으로 거절한다 · userinfo 가 본문의 access token 을 받지 않는다 · `profile` scope 에 표준 프로필 클레임이 없다 · 공개 주소가 https 여야 한다. **PKCE 필수는 공식 Basic OP 시험을 막는다** — suite 의 모듈은 PKCE 를 보내지 않는다. 서비스별로 풀 수 있게 할지는 결정이 필요하다.
+- **검증**: 샌드박스 실제 스택(2h-3 의 Keycloak 없는 새 설치)에서 프로브 41/41 — Mock 본인확인과 이용자 계정(아이디 · 비밀번호) 둘 다, 참고 6건. 고치기 전에는 40/41 이었다(`WWW-Authenticate` 없음). CI 단계의 셸을 샌드박스에서 그대로 돌려 통과했다. gate 의 관련 테스트(`TokenEndpointAuditTest` · 흐름 테스트) 통과 — 전체는 push 훅과 CI 가 돌린다.
+- **확인하지 못한 것**: 공식 suite 의 판정 그 자체. 프로브는 그 소스를 읽고 옮긴 것이다 — 화면 캡처, 30초 뒤의 code 재사용, 동적 등록은 보지 않는다.
+
 ### 2.0 · PR-2.0-2h-3 — Keycloak 제거 ③: 설치본 · 스크립트 · CI · 문서 (2026-12-09)
 
 - **설치본에 Keycloak 이 없다.** compose(`compose.install.yml`)의 `keycloak` 서비스 · 볼륨 · gate 의 `depends_on`, Helm 차트의 `deployment-keycloak` · realm ConfigMap · Service · Ingress(`exposeKeycloakAdmin`) · PDB · `values.keycloak.*` 를 지웠다. 컨테이너는 7개다(postgres · redis · gate · hub · registry · authz · console).

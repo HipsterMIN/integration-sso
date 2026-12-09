@@ -816,6 +816,7 @@ abstract class IssuerFlowContract {
         Resp wrong = post(base(), "/oauth2/token", "svc-a", "not-the-secret", form);
         assertThat(wrong.status()).isEqualTo(401);
         assertThat(wrong.json()).containsEntry("error", "invalid_client");
+        assertThat(wrong.headers().get("www-authenticate")).as("RFC 6749 §5.2").containsExactly("Basic realm=\"idem\"");
         // svc-a 는 basic 이다 — 폼에 실어 보내면 받지 않는다
         Map<String, String> posted = new LinkedHashMap<>(form);
         posted.put("client_id", "svc-a");

@@ -469,6 +469,21 @@ jobs:
           # 복구 리허설 단계가 복구 뒤의 서명 키와 견준다 (2.0 2g — 공개 값이다)
           curl -sf http://localhost:8081/oauth2/jwks | jq -r '.keys[0].kid' > /tmp/idem/issuer-kid
 
+      - name: "OIDC 적합성 프로브 (scripts/dev/oidc-conformance-probe.py — Basic OP · Config OP 프로필이 요구하는 요청을 실제 스택에 보낸다, 2.0 2i)"
+        run: |
+          # 공식 conformance suite 를 대신하지 않는다 — suite 의 시험 모듈(oidcc-*)이 보내는 요청과 기대하는 답을 대조하는 회귀 검사다(설계 문서 §10)
+          export HUB_URL=http://localhost:8083 IDEM_ADMIN_PASSWORD="$(cat /tmp/idem/admin-new-pw)" IDEM_ADMIN_TOTP_SECRET_FILE=/tmp/idem/admin-totp
+          SID=$(scripts/lib/admin-login.sh)
+          adm=(-H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: ci-conformance' -H 'Content-Type: application/json')
+          st=$(curl -s -o /tmp/idem/conf-put.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/services/CONF_RP/profile" "${adm[@]}" \
+            -d '{"schemaVersion":1,"service":{"code":"CONF_RP","name":"적합성 프로브 RP","status":"ACTIVE"},"protocol":{"type":"OIDC_RP","oidc":{"redirectUris":["https://rp.example.org/callback"]}},"policy":{"minAuthLevel":"L1"}}')
+          [ "$st" = 200 ] || [ "$st" = 201 ] || { echo "❌ 프로브용 서비스 프로파일 저장 $st"; head -c 400 /tmp/idem/conf-put.json; exit 1; }
+          OIDC_CLIENT_SECRET=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/CONF_RP/oidc-client/secret" "${adm[@]}" | jq -r '.clientSecret')
+          [ "${#OIDC_CLIENT_SECRET}" -ge 43 ] || { echo "❌ 프로브용 client secret 발급 실패"; exit 1; }
+          echo "::add-mask::$OIDC_CLIENT_SECRET"
+          OIDC_CLIENT_ID=CONF_RP OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" OIDC_REDIRECT_URI=https://rp.example.org/callback LOGIN_PROVIDER=MOCK \
+            python3 -I scripts/dev/oidc-conformance-probe.py
+
       - name: "백업·복구 (scripts/ops — pg_dump → 새 DB 에 복구 → 표·행 수 대조; 시험 항목 G-5 의 자동 부분)"
         run: |
           # 서비스 컨테이너 안의 pg_dump/pg_restore 를 쓴다 — 러너의 클라이언트 버전과 무관(TARGET=docker)
