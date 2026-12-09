@@ -345,6 +345,11 @@ phase_upgrade() {
   ok "MOCK 제공자 없음 (prod 프로파일 + IDEM_PLUGINS_MOCK_AUTH_ENABLED=false)"
   local iss; iss=$(curl -sf --cacert "$OUT_DIR/ca.crt" "$GATE_PUBLIC/realms/idem/.well-known/openid-configuration" | jq -r .issuer)
   [ "$iss" = "$GATE_PUBLIC/realms/idem" ] && ok "Discovery issuer = $iss" || fail "issuer: $iss"
+  # 2.0 (2g): 자체 발급 엔진 — 운영 전환(prod 프로파일)으로 gate 가 다시 떠도 같은 서명 키를 연다(Secret 의 마스터 키 · DB 의 봉인된 키)
+  iss=$(curl -sf --cacert "$OUT_DIR/ca.crt" "$GATE_PUBLIC/.well-known/openid-configuration" | jq -r .issuer)
+  [ "$iss" = "$GATE_PUBLIC" ] && ok "자체 발급 엔진 Discovery issuer = $iss" || fail "자체 발급 엔진 issuer: $iss"
+  local nkeys; nkeys=$(curl -sf --cacert "$OUT_DIR/ca.crt" "$GATE_PUBLIC/oauth2/jwks" | jq '.keys | length')
+  [ "${nkeys:-0}" -ge 1 ] && ok "JWKS 서명 키 $nkeys개" || fail "JWKS 가 비어 있다"
   kc get job idem-db-init >/dev/null 2>&1 && echo "  ℹ pre-upgrade Job idem-db-init 이 아직 남아 있다" || ok "pre-upgrade 훅 Job 실행·정리 (hook-succeeded 삭제)"
   phase_end upgrade
 }

@@ -10,7 +10,7 @@
 | Handoff p95 | `scripts/10-handoff-login.js` 브라우저 로그인 끝-끝 (진입 → MOCK 본인확인 → 발급 → 콜백 → 기관 verify) | `handoff_login_continue_duration`(로그인+발급 서버 처리) · `handoff_login_e2e_duration` · `handoff_verify_duration` | p95 < 2,000 ms (e2e < 3,000) |
 | Handoff p95 (발급 서비스만) | `scripts/11-handoff-issue-api.js` 발급·검증 API, 100 rps 2분 | `handoff_issue_duration{phase:sustain}` · `handoff_verify_duration{phase:sustain}` | p95 < 2,000 ms, 429 없음 |
 | 200 tps 한도 | 〃 `limit` 구간 300 rps 20초 → `recovery` 50 rps | `handoff_issue_rate_limited{phase:limit}`(429 E-AGENCY-306 비율) | limit 구간 429 ≥ 17 %(기대 ≈ 33 %), sustain·recovery 0 |
-| 토큰 교환 p95 | `scripts/12-oidc-token.js` 표준 OIDC code+PKCE: gate 프런트 → Keycloak 로그인 → **토큰 교환(hub 정책 판정 포함)** → userinfo | `oidc_token_duration` ★ · `oidc_login_duration` · `oidc_e2e_duration` | 토큰 교환 p95 < 2,000 ms |
+| 토큰 교환 p95 | `scripts/12-oidc-token.js` 표준 OIDC code+PKCE(2.0 — 자체 발급 엔진): gate 인가 요청 → hub 로그인 프런트(MOCK 본인확인) → **토큰 교환(hub 재판정 포함)** → userinfo | `oidc_token_duration` ★ · `oidc_login_duration` · `oidc_e2e_duration` | 토큰 교환 p95 < 2,000 ms |
 | (CI 게이트) | `scenarios/smoke.js` — 헬스·제공자 목록·MOCK 라운드트립·에디션 404·발급 응답 | checks 100 % | `k6 Smoke Test` 잡 |
 
 모든 시나리오는 `http_req_failed < 1 %`, `checks > 99 %` 를 함께 건다. 429 는 11 번에서 기대 응답으로 다루고(`expectedStatuses`), 실패율에 넣지 않는다.
@@ -29,23 +29,23 @@ PERF_SCENARIOS="10 11" scripts/perf/run-k6.sh                   # gate·Keycloak
 PERF_DRY_RUN=1 scripts/perf/run-k6.sh                           # 1 VU × 1 반복 — 자격·계약 확인(측정값 아님)
 ```
 
-실행기가 하는 일: ① 헬스 → ② 관리자 로그인(`scripts/lib/admin-login.sh`) → ③ Handoff 시험 서비스 `PERF_HO` 프로파일 PUT(DIRECT, `callbackWhitelist`) + 기관 키 회전 → ④ (12 번) OIDC_RP 시험 서비스 `PERF_RP` PUT → Keycloak client `idem-svc-PERF_RP` 프로비저닝 + secret 회전 + 임시 시험 사용자 생성(끝나면 삭제 — `KC_ADMIN_*` 를 줬을 때) → ⑤ 환경 기록 → ⑥ k6 (`--summary-export`) → ⑦ `scripts/perf/summarize-k6.py` 로 `summary.md`. 비밀(기관 키·client secret·비밀번호)은 환경변수로만 k6 에 넘기고 어디에도 쓰지 않는다. 결과 디렉터리의 `*.summary.json` 은 작아서(수 KB) 커밋해 근거로 남긴다(`--out json` 원시 출력은 `.gitignore`).
+실행기가 하는 일: ① 헬스 → ② 관리자 로그인(`scripts/lib/admin-login.sh`) → ③ Handoff 시험 서비스 `PERF_HO` 프로파일 PUT(DIRECT, `callbackWhitelist`) + 기관 키 회전 → ④ (12 번) OIDC_RP 시험 서비스 `PERF_RP` PUT + secret 회전 + 자체 발급 엔진의 Discovery 확인(client_id 는 서비스 코드) → ⑤ 환경 기록 → ⑥ k6 → ⑦ 요약(`summary.md`).
 
 시나리오를 직접 돌릴 때는 환경변수를 손으로 준다:
 
 ```bash
 PERF_AGENCY_KEY=… k6 run k6/scripts/10-handoff-login.js --env HUB_URL=http://localhost:8083
-OIDC_CLIENT_SECRET=… OIDC_USER=… OIDC_PASSWORD=… k6 run k6/scripts/12-oidc-token.js --env GATE_URL=http://localhost:8081 --env OIDC_CLIENT_ID=idem-svc-PERF_RP   # 자격이 없으면 setup() 에서 멈춘다
+OIDC_CLIENT_SECRET=… k6 run k6/scripts/12-oidc-token.js --env GATE_URL=http://localhost:8081 --env OIDC_CLIENT_ID=PERF_RP   # secret 이 없거나 발급 엔진이 꺼져 있으면 setup() 에서 멈춘다
 ```
 
 ### 시험 대상(설치본) 쪽 준비
 
 | 항목 | 값 | 이유 |
 |---|---|---|
-| hub `IDEM_PLUGINS_MOCK_AUTH_ENABLED=true` + 기본 프로파일(`IDEM_SPRING_PROFILE=default`) | 10·11 번이 MOCK 제공자로 로그인한다 | `docs/install.md` §5 의 설치 검증 절차와 같다(측정 뒤 되돌린다). 실 제공자(NICE 등)는 외부 응답시간이 섞이므로 부하 측정에 쓰지 않는다 |
-| hub `IDEM_HUB_AUTH_RL_ENABLED=false` (또는 `IDEM_HUB_AUTH_RL_TPS`·`_PER_MIN`·`_DAILY` 상향) | 부하 발생기가 **한 IP** 라 `/api/v1/handoff/login*`·`/api/v1/auth/**` 의 IP 레이트리밋(기본 20 tps·100/분·1,000/일)이 먼저 걸린다 | 기관 한도(`AgencyRateLimiter`, 200 tps)는 그대로 둔다 — 11 번이 그것을 잰다 |
-| gate `IDEM_GATE_FRONT_RL_ENABLED=false` (또는 `IDEM_GATE_FRONT_RL_PER_SECOND`·`_PER_MINUTE` 상향) | 12 번: gate OIDC 프런트(`/realms/**`)의 IP 레이트리밋(기본 20/초·300/분)이 한 IP 의 발생기를 1분 안에 막는다(429 `rate_limited`) | 기관 한도는 OIDC 토큰 교환에도 걸리므로(`E-AGENCY-306` → 429 `temporarily_unavailable`) 그대로 둔다 |
-| Keycloak realm 에 시험 사용자 | 12 번 — 실행기가 `KC_ADMIN_*` 로 임시 사용자 `idem-perf-<시각>` 을 만들어 쓰고 끝나면 지운다(`scripts/dev/kc-test-user.py`). 또는 이미 있는 사용자의 `OIDC_USER`/`OIDC_PASSWORD` | 설치 realm 에는 기본 사용자가 없다(1.2 — 1.1.x 의 `poc-testuser` 는 비밀번호가 저장소에 공개된 기본 계정이어서 뺐다). 시험 사용자를 운영 realm 에 남겨 두지 않는다. Keycloak 관리 포트(8088)는 설치 호스트의 로컬 포트다 — 발생기가 다른 호스트면 설치 호스트에서 `kc-test-user.py create` 로 만들어 `OIDC_USER`/`OIDC_PASSWORD` 로 넘기고, 끝나면 `delete` |
+| hub `IDEM_PLUGINS_MOCK_AUTH_ENABLED=true` + 기본 프로파일(`IDEM_SPRING_PROFILE=default`) | 10·11·12 번이 MOCK 제공자로 로그인한다 | `docs/install.md` §5 의 설치 검증 절차와 같다(측정 뒤 되돌린다). 실 제공자(NICE 등)는 외부 응답시간이 섞이므로 부하 측정에 쓰지 않는다 |
+| hub `IDEM_HUB_AUTH_RL_TPS`·`_PER_MIN` (더 세게 걸 때만) | 부하 발생기가 **한 주소**라 `/api/v1/handoff/login*`·`/api/v1/auth/**` 의 주소당 한도(2.0 기본 100/초·3,000/분, 하루 한도 없음)에 닿을 수 있다 — 이 시나리오들의 부하는 기본값 안이다 | 기관 한도(`AgencyRateLimiter`, 200 tps)는 그대로 둔다 |
+| gate `IDEM_GATE_ISSUER_ENABLED=true`(설치본 기본) · `IDEM_GATE_ISSUER_RL_PER_SECOND`·`_PER_MINUTE` (더 세게 걸 때만) | 12 번: 자체 발급 엔진이 켜져 있어야 한다. 발급 엔드포인트의 주소당 한도(기본 100/초·3,000/분)는 12 번의 부하(10 VU)에서 닿지 않는다 | 기관 한도는 표준 OIDC 로그인에도 걸린다 |
+| (없음 — 2.0) 시험 사용자 | 12 번은 MOCK 본인확인으로 로그인한다(VU 마다 다른 사람) | 1.x 의 12 번은 Keycloak 의 시험 사용자가 필요했다. 아이디 · 비밀번호 수단의 값(로그인마다 PBKDF2 한 번)은 이 시나리오에 없다 |
 | 프로파일 `limits.tps` | 비우면 설치본 기본 200 | 다른 값이면 `PERF_TPS_LIMIT=<값>` 으로 실행기에 알린다(11 번의 기대 429 비율) |
 
 ### 부하 발생기
@@ -61,7 +61,7 @@ k6/
 ├── scenarios/smoke.js          # CI 게이트 (k6 Smoke Test 잡)
 ├── scripts/10-handoff-login.js # Handoff 브라우저 로그인 끝-끝
 ├── scripts/11-handoff-issue-api.js  # 발급·검증 API p95 + 200 tps 한도
-├── scripts/12-oidc-token.js    # 표준 OIDC 토큰 교환 p95 (gate+Keycloak+hub 판정)
+├── scripts/12-oidc-token.js    # 표준 OIDC 토큰 교환 p95 (gate 발급 엔진 + hub 판정)
 ├── reports/<일시>/             # 실행기 결과: summary.md · *.summary.json · *.log · environment.txt
 └── legacy/                     # 2026-05 OnePass·Mock 서버 스위트와 그 보고서 (참고용)
 ```

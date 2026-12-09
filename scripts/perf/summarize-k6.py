@@ -16,7 +16,7 @@ import sys
 SCENARIO_TITLE = {
     "10-handoff-login":     "10 Handoff 브라우저 로그인 끝-끝 (MOCK)",
     "11-handoff-issue-api": "11 Handoff 발급·검증 API + 200 tps 한도",
-    "12-oidc-token":        "12 표준 OIDC 토큰 교환 (gate+Keycloak+hub 판정)",
+    "12-oidc-token":        "12 표준 OIDC 토큰 교환 (gate 발급 엔진 + hub 판정)",
 }
 
 # 시나리오별로 표에 올릴 지표(순서대로) — 없는 것은 건너뛴다

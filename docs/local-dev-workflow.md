@@ -100,24 +100,24 @@ tenant-sample 은 `AGENCY_STUB_IDO_API_KEY=<출력값>` 으로 띄운다.
 - **Docker 이미지 빌드는 사무실 망에서 실패한다**(컨테이너 안에는 회사 CA 가 없어 `apk add`·Maven 이 TLS 거부). 이미지는 집 망에서 main 런 재실행(`gh run rerun <id> --failed`)으로 만든다.
 - 러너 관련 세부: `docs/ci-runner-guide.md`.
 
-## 7. SLO(단일 로그아웃) 끝-끝 프로브 — 시험 항목 D-8 (G2-16)
+## 7. SLO(단일 로그아웃) 끝-끝 프로브 — 시험 항목 D-8 (G2-16, 2.0 에서 자체 발급 엔진용으로 다시 썼다)
 
-`scripts/dev/slo-probe.py` 가 기관 RP 를 브라우저 없이 흉내 내 RP-Initiated Logout 을 끝까지 밟고 13 단계를 판정한다 — RP1 로그인(gate 프런트 → Keycloak 화면 → 토큰 교환) → RP2 는 같은 쿠키로 SSO(같은 sid) → RP1 이 `end_session_endpoint` 로 로그아웃 → RP2 의 `backchannelLogoutUri` 에 `logout_token` 수신(events·aud·sid 검사) → Keycloak 세션 0 → 옛 토큰 401. 표준 라이브러리만 쓰고 비밀·토큰은 출력하지 않는다.
+`scripts/dev/slo-probe.py` 가 기관 RP 를 브라우저 없이 흉내 내 단일 로그아웃을 끝까지 밟고 판정한다 — RP1 로그인(gate 인가 요청 → hub 로그인 프런트 → 토큰 교환, ID 토큰의 서명까지) → RP2 는 같은 쿠키로 SSO(같은 sid) → RP1 이 `end_session_endpoint` 로 로그아웃 → RP2 의 `backchannelLogoutUri` 수신기에 `logout_token` 이 오는지(서명 · `typ` · `aud` · `sid` · `events`) → 옛 access token 이 401 인지, RP2 의 refresh token 이 `invalid_grant` 인지. 표준 라이브러리만 쓴다(RS256 서명 확인도).
 
 ```bash
-# 스택: gate(8081)·hub(8083)·registry·authz + 실제 Keycloak. 기관 RP 프로파일 둘(OIDC_RP) — backchannelLogoutUri 는 이 스크립트의 수신기(BC_LISTEN) 주소
-#   (프로파일 검증은 루프백·사설 주소를 거부하므로 공개 이름을 쓴다 — 샌드박스는 /etc/hosts 로 127.0.0.1 에 맵핑). client secret 은 관리 API 의 secret 회전 응답에서.
-OIDC_CLIENT_ID=idem-svc-SLO_RP   OIDC_CLIENT_SECRET=…  OIDC_CLIENT_ID_2=idem-svc-SLO_RP2  OIDC_CLIENT_SECRET_2=… \
-OIDC_REDIRECT_URI=https://rp.example.org/callback \
-BC_LISTEN=0.0.0.0:9099 BC_PATH=/bc BC_PATH_2=/bc2 KC_ADMIN_URL=http://localhost:8088 KC_ADMIN_USER=admin KC_ADMIN_PASSWORD=… \
+# 스택: gate(8081, 자체 발급 엔진 켬)·hub(8083)·registry·authz. 기관 RP 프로파일 둘(OIDC_RP) — backchannelLogoutUri 는 이 스크립트의 수신기(BC_LISTEN) 주소
+#   (hub 는 루프백·사설 주소의 글자를 받지 않으므로 이름으로 적는다 — 샌드박스는 /etc/hosts 로 127.0.0.1 에 맵핑하고, gate 를
+#    IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS=true 로 띄운다). client_id 는 서비스 코드, secret 은 관리 API 의 secret 회전 응답에서.
+OIDC_CLIENT_ID=SLO_RP   OIDC_CLIENT_SECRET=…  OIDC_CLIENT_ID_2=SLO_RP2  OIDC_CLIENT_SECRET_2=… \
+OIDC_REDIRECT_URI=https://rp.example.org/callback OIDC_REDIRECT_URI_2=https://rp2.example.org/callback POST_LOGOUT_REDIRECT_URI=https://rp.example.org/ \
+BC_LISTEN=0.0.0.0:9099 BC_PATH=/bc BC_PATH_2=/bc2 \
 python3 -I scripts/dev/slo-probe.py
 ```
 
-- **시험 사용자(1.2)**: 설치 realm 에는 기본 사용자가 없다(1.1.x 의 `poc-testuser` 는 비밀번호가 저장소에 있는 기본 계정이어서 뺐다). 프로브는 `KC_ADMIN_*` 로 임시 사용자 `idem-probe-<난수>` 를 만들어(무작위 비밀번호) 쓰고 끝나면 지운다. 이미 있는 사용자로 돌리려면 `OIDC_USER` + `OIDC_PASSWORD` 를 준다 — 그때는 만들거나 지우지 않는다. 손으로 만들고 지우려면 `scripts/dev/kc-test-user.py create|delete|status`(비밀번호는 `OIDC_PASSWORD_FILE` 의 0600 파일로).
-
-- 판정은 RP2 로 한다(SLO 의 의미 — 다른 RP 의 세션이 끝나는가). Keycloak(24.0.5·26.8.2 에서 확인)은 로그아웃을 시작한 RP1 에도 보내는데 참고로만 찍는다. `OIDC_USER`·`OIDC_PASSWORD` 로 돌릴 때 `KC_ADMIN_*` 이 없으면 Keycloak 세션 확인은 건너뛴다.
-- **프록시가 있는 환경**(샌드박스·사무실 망): Keycloak 의 아웃바운드(Back-Channel Logout)가 `HTTPS_PROXY` 로 가서 수신기에 닿지 않는다 — Keycloak 을 `NO_PROXY` 에 RP 호스트를 넣어(또는 프록시 없이) 띄운다. 2026-10-16 샌드박스에서 이 때문에 두 번 실패한 뒤 13/13.
-- gate 로그 `[OIDC-FRONT] RP-Initiated Logout: … cacheEvicted=N feExpired=M`, hub 로그 `[IdpLogout] FE 세션 만료` 가 Idem 쪽 정리의 증거다(브로커 로그인 FE 세션이 없으면 `feExpired=0`).
+- **인증 수단**: 기본은 Mock 본인확인이다(`LOGIN_PROVIDER=MOCK` — 설치 검증용, `IDEM_PLUGINS_MOCK_AUTH_ENABLED=true`). 이용자 계정으로 돌리려면 `LOGIN_PROVIDER=LOCAL_PASSWORD` 와 `OIDC_USER`·`OIDC_PASSWORD`(첫 로그인 변경을 마친 계정. 2단계를 등록한 계정이면 `OIDC_TOTP_SECRET`). 1.x 의 프로브는 Keycloak 의 시험 사용자를 만들어 썼다.
+- 판정은 RP2 로 한다(SLO 의 뜻 — 다른 RP 의 세션이 끝나는가). 발급 엔진은 로그아웃을 시작한 RP1 에도 보낸다 — 참고로만 찍는다.
+- **프록시가 있는 환경**(샌드박스·사무실 망): gate 의 아웃바운드(Back-Channel Logout)가 프록시로 가면 수신기에 닿지 않는다 — gate 를 `NO_PROXY`(JVM 은 `http.nonProxyHosts`)에 RP 호스트를 넣어 띄운다. 수신기가 `http` 면 `https` 프록시 설정만 있는 환경에서는 그대로 닿는다.
+- 2026-12-09 샌드박스(2g 의 리허설): Mock 으로 12/12, 이용자 계정으로도 통과.
 
 ## 8. Keycloak 중계 로그인 끝-끝 프로브 — 시험 항목 D-19 (1.2 PR-1.2-2)
 
