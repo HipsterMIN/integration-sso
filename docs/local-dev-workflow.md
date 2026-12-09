@@ -124,3 +124,18 @@ python3 -I scripts/dev/slo-probe.py
 1.2 의 `scripts/dev/broker-login-probe.py`(시험 항목 D-19)는 2.0 PR-2.0-2h-2 에서 Keycloak 중계 로그인과 함께 없어졌다. 브로커 진입은 플러그인의 직접 브로커 인증 수단만 처리한다 — 그 길의 끝-끝 확인은 벤더 SDK 가 있는 환경에서 한다.
 
 - hub 관리자 로그인을 하는 도구(스모크·성능 실행기·프로파일 준비)를 잇달아 돌릴 때는 30초 넘게 띄운다 — 같은 TOTP 주기의 코드를 두 번 쓰면 hub 가 `E-IDO-134` 로 거부한다.
+
+## 9. OIDC 적합성 프로브 (2.0 2i)
+
+`scripts/dev/oidc-conformance-probe.py` 가 OpenID 적합성 프로필(Basic OP · Config OP · RP-Initiated Logout)이 발급 엔진에 요구하는 동작을 브라우저 없이 대조한다 — 공식 conformance suite 의 시험 모듈(`oidcc-*`)이 보내는 요청을 하나씩 보내고 답을 견준다. Discovery · JWKS, 기본 흐름과 ID 토큰 검증, userinfo(GET · POST), 요청의 변형(nonce 없음 · 모르는 파라미터 · POST · `id_token_hint` · `login_hint` · `acr_values` · `display` · `claims` · scope), `prompt`(none · login) · `max_age`(1 · 10000)와 `auth_time`, 거절해야 하는 요청(등록되지 않은 `redirect_uri` · `response_type` 없음 · `request` 객체), 토큰 엔드포인트(code 재사용과 폐기 · 틀린 secret · refresh), 로그아웃 요청의 검증이다.
+
+```bash
+# 스택과 준비는 §7 의 SLO 프로브와 같다 — OIDC_RP 서비스 하나와 그 client secret. 같은 디렉터리의 slo-probe.py 에서 HTTP · 로그인 도우미를 빌려 쓴다
+OIDC_CLIENT_ID=SLO_RP OIDC_CLIENT_SECRET=… OIDC_REDIRECT_URI=https://rp.example.org/callback \
+python3 -I scripts/dev/oidc-conformance-probe.py        # LOGIN_PROVIDER=MOCK(기본) | LOCAL_PASSWORD + OIDC_USER · OIDC_PASSWORD
+```
+
+- 판정은 셋이다. `[OK]`, `[FAIL]`(프로필의 요구와 다르다 — 종료 코드 1), `[참고]`(일부러 다르게 한 것과 내놓지 않는 선택 기능 — 판정에 넣지 않는다). 참고의 여섯과 그 까닭은 `docs/oidc-issuer-design.md` §11 에 있다.
+- **공식 시험을 대신하지 않는다.** suite 는 화면 확인(캡처)과 더 많은 조합을 본다. 공식 시험은 2.0 동결 때 한다 — 그 시험은 PKCE 없는 요청을 보내므로 지금의 설정(PKCE 필수)으로는 통과하지 못한다.
+- CI 의 스모크 잡이 PR 마다 이 프로브를 Mock 본인확인으로 돈다(프로브용 서비스 `CONF_RP` 를 만들어 쓴다).
+- 2026-12-09 샌드박스: Mock 과 이용자 계정 둘 다 41/41, 참고 6건.

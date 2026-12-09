@@ -414,7 +414,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **계약 테스트**(제품 테스트로 남긴다): Discovery 문서, 시제품의 흐름 9개, 미등록 `redirect_uri` 400, 기존 경로 무변화, 뺀 기능의 거부.
 - **통합 테스트**(Testcontainers): 저장소(해시 조회·회전·재사용 탐지·만료 정리), 키 레지스트리(봉인·회전 중 검증), hub 로그인 위임(로그인 → 동의 → 정책 → 결과).
 - **실스택**: 설치본 스모크·단일 로그아웃 프로브·tenant-sample RP 끝-끝을 새 issuer 로 다시 쓴다(2g). 2g 에서 했다 — 설치본 스모크의 ⑨(2g-1), 프로브 `scripts/dev/slo-probe.py` 와 기관 샘플 RP(2g-2). 샌드박스의 실제 스택에서 셋 다 통과했다.
-- **OpenID 적합성 시험**(conformance suite): Basic OP · Config OP · RP-Initiated Logout · Back-Channel Logout 프로필을 리허설한다(2i). 샌드박스에서 돌릴 수 있는지는 확인하지 못했다.
+- **OpenID 적합성 시험**(conformance suite): **공식 suite 는 돌리지 못했다**(2i, 2026-12-09). 이 환경의 네트워크 정책이 suite 의 이미지 저장소(`registry.gitlab.com` 의 CDN)를 막고, 호스팅된 suite(certification.openid.net)는 공개 주소의 OP 가 있어야 한다. 소스에서 빌드하는 길은 값에 견줘 무거워 가지 않았다(2026-12-08 의 검증 지시). 대신 suite 가 Basic OP · Config OP · RP-Initiated Logout 프로필에서 돌리는 시험 모듈(`oidcc-*`)의 요청을 하나씩 보내 답을 견주는 프로브를 만들었다 — `scripts/dev/oidc-conformance-probe.py`(검사 41개. CI 의 스모크 잡이 PR 마다 돈다). 모듈의 목록과 기대하는 답은 suite 의 소스(`OIDCCBasicTestPlan` 등, 2026-12-09 의 master)에서 읽었다. 결과: 고칠 것이 하나 나왔고(토큰 엔드포인트의 401 에 `WWW-Authenticate` 가 없었다 — RFC 6749 §5.2. 고쳤다), 일부러 다르게 한 것과 내놓지 않는 선택 기능이 여섯이다(§11). Back-Channel Logout 은 `scripts/dev/slo-probe.py` 가 본다. **공식 시험은 2.0 동결(플랜 §6 #6)에 남는다** — 그때는 PKCE 필수를 풀 수 있어야 한다(§11).
 - **4차 적대적 점검**: 2.0 동결 전(플랜 §6 #6).
 
 ## 11. 확인하지 못한 것 · 열린 질문
@@ -471,6 +471,15 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **Keycloak 과 함께 없어진 것의 자리**(2h-2): FE 세션의 `idpSub` · `idpSid`(Keycloak 의 사용자 · 세션 id)와 그 역인덱스, 단일 로그아웃의 IdP 단계와 재시도 큐, 바인드 코드(`/api/v1/fe-session/bind`), gate 의 PKCE 저장소 · Keycloak JWKS 캐시 · 내부 세션 종료 API 가 없어졌다. 남은 것이 둘 있다 — DB 의 `idem_hub.slo_idp_logout_retry` 표(쓰는 코드가 없다)와 registry 의 소셜 계정 조회 · 등록 내부 API(`…/find-by-social-sub` · `…/register-social` — 부르는 곳이 없다). 둘 다 호환 제거 단계에서 지운다.
 
 - **설치본에서 Keycloak 이 없어진 뒤**(2h-3): 컨테이너가 하나 줄고(7개) 설치 입력값이 여섯 준다. 1.x 설치본을 올리는 길은 만들지 않았다(D14) — 운영 매뉴얼 §2.4 의 보수 창 절차와 `keycloak-realm-1.2.sh` 도 없어졌다. 남은 Keycloak 흔적은 셋이다: DB 마이그레이션의 파일 이름과 열(hub V3 · gate V6 — 그대로 둔다), 동결 문서(매뉴얼 · 시험 항목표 · GS 증적)와 옛 본문(`docs/internal` · `wiki` · README 의 기록 절 — 2.0 동결의 재작성 때), KR 포털의 로그인 화면(위 항목 — 결정 대기). docs-lint 의 K 규칙이 설치본에 Keycloak 이 돌아오는 것을 막는다.
+
+- **공식 적합성 시험과 어긋나는 것**(2i 의 프로브가 "참고"로 적는 여섯 — 일부러 그렇게 했거나 선택 기능이다. suite 의 소스에서 각 모듈이 어떻게 판정하는지 읽었다):
+  1. **PKCE(S256)가 모든 client 에 필수다.** suite 의 Basic OP 모듈은 하나(`oidcc-ensure-request-with-valid-pkce-succeeds`)를 빼고 PKCE 를 보내지 않는다 — 그대로는 공식 시험을 통과하지 못한다. 인증을 받으려면 서비스별로 PKCE 를 풀 수 있게 하거나(프로파일의 선택 항목) Basic OP 인증을 포기해야 한다. **결정이 필요하다.** PKCE 를 보내지 못하는 옛 RP 라이브러리를 쓰는 기관에도 같은 문제다.
+  2. 내놓지 않는 scope(`email` 등)를 청하면 `invalid_scope` 로 거절한다. OIDC Core 3.1.2.1 은 모르는 scope 를 무시하라고 권한다(SHOULD). suite 의 scope 모듈은 `scopes_supported` 에 없는 것을 건너뛰므로 시험에는 걸리지 않는다. 흔한 RP 설정(`openid profile email`)이 그대로는 로그인되지 않는다 — 가이드에 적혀 있다.
+  3. `request_uri` 는 RP 로 `request_uri_not_supported` 를 돌려보내지 않고 오류 화면(400)으로 거절한다 — 프레임워크가 그 파라미터를 PAR 의 것으로 읽는다. suite 는 `none` 서명의 요청 객체를 내놓지 않는 서버에서 그 모듈을 건너뛴다. `request` 는 `request_not_supported` 로 돌려보낸다.
+  4. userinfo 는 본문에 실은 access token 을 받지 않는다(RFC 6750 §2.2 — 선택. suite 는 경고로 끝낸다).
+  5. `profile` scope 에 표준 프로필 클레임(`name` 등)이 없다 — 기관에는 가명 식별자와 `idem_*` 클레임만 준다(설계). suite 는 경고로 적는다.
+  6. 공개 주소가 https 가 아니면 suite 의 Discovery 검사가 실패한다(샌드박스와 CI 는 http 다 — 운영 주소는 https 다).
+  프로브가 보지 않은 것: 오류 화면의 모양(suite 는 캡처를 올리게 한다), `display` · `ui_locales` 가 화면에 실제로 반영되는지, 30초 뒤의 code 재사용, `client_secret_post` 로 등록한 client 의 흐름(단위 테스트가 본다), 동적 등록(내놓지 않는다).
 
 **확인하지 못한 것**
 - hub 쪽 설계는 코드를 읽고 쓴 것이다. 시제품에서는 대역이었다.

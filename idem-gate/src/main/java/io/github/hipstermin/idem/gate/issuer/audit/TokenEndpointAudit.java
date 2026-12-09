@@ -62,6 +62,9 @@ public class TokenEndpointAudit {
 
     private final IssuerAudit audit;
     private final OAuth2AuthorizationService authorizations;
+    /** client 인증 실패(Basic)의 401 에 다는 값 — RFC 6749 §5.2. */
+    static final String BASIC_CHALLENGE = "Basic realm=\"idem\"";
+
     private final OAuth2ErrorHttpMessageConverter errors = new OAuth2ErrorHttpMessageConverter();
 
     public TokenEndpointAudit(IssuerAudit audit, OAuth2AuthorizationService authorizations) {
@@ -131,7 +134,7 @@ public class TokenEndpointAudit {
                     : deniedEvent(request, claimed, code);
             audit.record(event.sourceIp(ClientAddress.of(request)).with("error", code)
                     .with("grant", known(request.getParameter(OAuth2ParameterNames.GRANT_TYPE))).with("endpoint", request.getRequestURI()).build());
-            answerClientError(response, code);
+            answerClientError(request, response, code);
         };
     }
 
@@ -144,14 +147,28 @@ public class TokenEndpointAudit {
             SecurityContextHolder.clearContext();
             OAuth2Error error = exception instanceof OAuth2AuthenticationException oauth ? oauth.getError()
                     : new OAuth2Error(OAuth2ErrorCodes.INVALID_CLIENT);
-            answerClientError(response, error.getErrorCode());
+            answerClientError(request, response, error.getErrorCode());
         };
     }
 
-    private void answerClientError(HttpServletResponse response, String code) throws IOException {
+    /**
+     * 답은 프레임워크의 기본과 같다 — 하나만 더한다. client 가 {@code Authorization} 헤더(Basic)로 인증을 시도했다가 실패했으면
+     * 401 에 같은 방식의 {@code WWW-Authenticate} 를 단다(RFC 6749 §5.2 의 MUST. 프레임워크의 기본 처리는 달지 않는다 — 2i 의 적합성 대조에서 봤다).
+     * 폼에 실어 보낸 인증(client_secret_post)의 실패에는 달지 않는다.
+     */
+    private void answerClientError(HttpServletRequest request, HttpServletResponse response, String code) throws IOException {
         ServletServerHttpResponse out = new ServletServerHttpResponse(response);
-        out.setStatusCode(OAuth2ErrorCodes.INVALID_CLIENT.equals(code) ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST);
+        boolean unauthorized = OAuth2ErrorCodes.INVALID_CLIENT.equals(code);
+        out.setStatusCode(unauthorized ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST);
+        if (unauthorized && triedBasic(request)) {
+            out.getHeaders().set(HttpHeaders.WWW_AUTHENTICATE, BASIC_CHALLENGE);
+        }
         errors.write(new OAuth2Error(code), null, out);
+    }
+
+    private static boolean triedBasic(HttpServletRequest request) {
+        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        return header != null && header.regionMatches(true, 0, "Basic ", 0, 6);
     }
 
     /**
