@@ -37,9 +37,13 @@ export interface OidcClientStatus {
   clientId: string;
   issuer: string;
   discoveryUrl: string;
+  /** 이 서비스가 표준 OIDC client 인가 — 프로파일의 유형이 OIDC_RP 인가 */
   provisioned: boolean;
   enabled: boolean;
   redirectUris: string[];
+  /** 지금 받는 secret 이 있는가 — 없으면 토큰 요청이 전부 거절된다 */
+  secretIssued: boolean;
+  secretRotatedAt?: string | null;
 }
 
 export interface OidcClientSecret {

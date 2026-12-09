@@ -257,10 +257,6 @@ I_NOT_PASSED = {
     'DB_SSLMODE': 'compose 안의 PostgreSQL 은 TLS 가 없다 — disable 로 고정',
     'IDEM_HUB_AUDIT_WAL_DIR': 'compose 는 볼륨 경로로 고정',
     'IDEM_NAMING_LEGACY_REPAIR': '0.x 에서 올라온 설치본만 쓴다 — 호환 제거 단계에서 없어진다',
-    'IDEM_GATE_FRONT_RL_ENABLED': 'Keycloak 프런트의 한도 — Keycloak 제거(2h)에서 없어진다',
-    'IDEM_GATE_FRONT_RL_PER_SECOND': 'Keycloak 프런트의 한도 — Keycloak 제거(2h)에서 없어진다',
-    'IDEM_GATE_FRONT_RL_PER_MINUTE': 'Keycloak 프런트의 한도 — Keycloak 제거(2h)에서 없어진다',
-    'IDEM_GATE_FRONT_RL_TRUST_XFF': 'Keycloak 프런트의 한도 — Keycloak 제거(2h)에서 없어진다',
     'IDEM_HUB_SLO_RETRY_ENABLED': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
     'IDEM_HUB_SLO_RETRY_INTERVAL_MS': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
     'IDEM_HUB_SLO_RETRY_MAX': 'Keycloak 세션 종료의 재시도 — Keycloak 제거(2h)에서 없어진다',
@@ -338,10 +334,22 @@ for src in ['idem-common/src/main/java', 'idem-authz/src/main/java', 'idem-regis
     for path in glob.glob(src + '/**/*.java', recursive=True):
         defined.update(re.findall(r'"(E-[A-Z]+-\d{3}(?:-[A-Z]+)?)"', read(path)))
 CODE_RE = re.compile(r'\bE-(?:IDO|AGENCY|IM|QS|AUTHZ)-\d{3}(?:-[A-Z]+)?\b')
+# 없어진 코드 — 이력(CHANGELOG)과 2.0 동결 때 다시 만드는 문서(매뉴얼 · 시험 항목표 · 인증 문서)만 인용할 수 있다. 다른 운영 문서가 인용하면 걸린다
+E_RETIRED = {
+    'E-IDO-122': '2.0 PR-2.0-2h-1 — Keycloak client 프로비저닝 실패. 표준 OIDC 의 client 가 프로파일 그 자체가 되어 없어졌다',
+}
+E_RETIRED_OK = ('CHANGELOG.md', 'docs/manuals/', 'docs/certification/')
+for c in E_RETIRED:
+    if c in defined:
+        err('scripts/ci/docs-lint.py', 1, f'[E] {c} 는 코드에 다시 생겼다 — E_RETIRED 에서 지운다')
 for path in OPS_DOCS:
     for i, l in lines(path):
         for c in CODE_RE.findall(l):
-            if c not in defined:
+            if c in defined or (c in E_RETIRED and path.startswith(E_RETIRED_OK)):
+                continue
+            if c in E_RETIRED:
+                err(path, i, f'[E] 오류 코드 {c} 는 없어졌다({E_RETIRED[c]}) — 이력 · 동결 문서 밖에서는 인용하지 않는다')
+            else:
                 err(path, i, f'[E] 오류 코드 {c} 가 코드에 정의돼 있지 않음')
 
 # ── N. 구 이름 ─────────────────────────────────────────────────────────

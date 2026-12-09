@@ -103,7 +103,7 @@ JSON
   { [ "$code" = "200" ] || [ "$code" = "201" ]; } && ok "프로파일 PUT $code" || fail "프로파일 PUT $code: $(cat "$OUT_DIR/.put-rp.json")"
   rm -f "$OUT_DIR/.put-rp.json"
   status=$(curl -sf "$HUB_URL/api/v1/admin/services/$PERF_RP/oidc-client" "${adm[@]}") || fail "oidc-client 조회 실패"
-  [ "$(echo "$status" | jq -r .provisioned)" = "true" ] && ok "client 프로비저닝 $(echo "$status" | jq -r .clientId)" || fail "client 미프로비저닝: $status"
+  [ "$(echo "$status" | jq -r .provisioned)" = "true" ] && ok "프로파일이 곧 client: $(echo "$status" | jq -r .clientId)" || fail "client 가 아니다: $status"
   OIDC_CLIENT_SECRET=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$PERF_RP/oidc-client/secret" "${adm[@]}" | jq -r '.clientSecret')
   [ -n "$OIDC_CLIENT_SECRET" ] && [ "$OIDC_CLIENT_SECRET" != "null" ] && ok "client secret 회전" || fail "secret 회전 실패"
   iss=$(curl -sf "$GATE_URL/.well-known/openid-configuration" | jq -r '.issuer' 2>/dev/null || true)

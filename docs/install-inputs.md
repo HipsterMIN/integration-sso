@@ -25,7 +25,7 @@
 | `IDEM_AUTHZ_INTERNAL_API_KEY` | hex-32 | authz(검증) · hub(`IDEM_HUB_AUTHZ_INTERNAL_API_KEY`) | 둘 다 재기동. 비면 hub 가 기동 거부(D2) |
 | `IDEM_GATE_KEYCLOAK_CLIENT_SECRET` | hex-32 | Keycloak client `idem-gate` · gate | realm 재import 또는 Keycloak 콘솔에서 같이 변경 |
 | `KEYCLOAK_CLIENT_SECRET` | hex-32 | Keycloak client `idem-hub` · hub | 같음 |
-| `KEYCLOAK_PROVISIONER_CLIENT_SECRET` | hex-32 | Keycloak client `idem-provisioner` · hub(기관 OIDC client 프로비저닝) | 같음 |
+| `KEYCLOAK_PROVISIONER_CLIENT_SECRET` | hex-32 | Keycloak client `idem-provisioner`(realm import). 2.0 에서 앱은 이 값을 쓰지 않는다(hub 가 Keycloak 에 client 를 만들지 않는다) — 설치본의 Keycloak 과 함께 없어진다 | 같음 |
 | `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` | hex-32 | Keycloak client `idem-session-manager` · gate(단일 로그아웃) | 같음 |
 | `IDEM_HUB_HANDOFF_AES_KEY` | b64-32 | hub Handoff 티켓 암호화 | 발급된 티켓(수 분) 무효 |
 | `IDEM_HUB_HANDOFF_HMAC_KEY` | b64-32 | hub Handoff 티켓 서명 | 같음 |
@@ -56,7 +56,7 @@ compose 는 아래 이름을 `install.env` 에서 읽어 컨테이너에 넘긴�
 |---|---|---|---|---|
 | 에디션 | `IDEM_EDITION` | `global.edition` (+ `values-kr.yaml`) | core | core / kr. hub·registry 이미지 `<tag>-<edition>` |
 | 벤더 SDK(kr) | `IDEM_VENDOR_LIBS_DIR` | 이미지 빌드 시 `--build-context vendor-libs=` | 없음 | OACX·Any-ID SDK jar 디렉터리 |
-| 공개 URL | `IDEM_PUBLIC_URL_GATE` / `_HUB` / `_CONSOLE` | `global.publicUrl.gate/hub/console/krPortal` | localhost | gate URL = 표준 OIDC issuer 베이스(`…/realms/idem`). Keycloak `KC_HOSTNAME`(26 hostname v2; 24 는 `KC_HOSTNAME_URL`)과 같아야 한다. hub URL = 1.1 코어 로그인 프런트(`/api/v1/handoff/login`)·FE 세션 바인드가 브라우저를 되돌릴 주소 — 리버스 프록시 뒤에서는 바깥 주소 |
+| 공개 URL | `IDEM_PUBLIC_URL_GATE` / `_HUB` / `_CONSOLE` | `global.publicUrl.gate/hub/console/krPortal` | localhost | gate URL = 표준 OIDC 의 issuer(경로 없이, 2.0). 설치본의 Keycloak 도 이 값을 `KC_HOSTNAME` 으로 받는다(Keycloak 을 걷어낼 때까지). hub URL = 1.1 코어 로그인 프런트(`/api/v1/handoff/login`)·FE 세션 바인드가 브라우저를 되돌릴 주소 — 리버스 프록시 뒤에서는 바깥 주소 |
 | 포트 | `IDEM_PORT_*` | Service 고정 | 8081~ | compose 만 |
 | 시간대 | `IDEM_TZ` | `global.timezone` | Asia/Seoul | 일 단위 제한·점검 시간·파기 스케줄 기준 |
 | 플랫폼 코드 | `IDEM_PLATFORM_CODE` | `global.platformCode` | IDEM | 기관 간 SSO(CAST) sourceAgency |
@@ -78,7 +78,6 @@ compose 는 아래 이름을 `install.env` 에서 읽어 컨테이너에 넘긴�
 | 내부망 RP 로 가는 로그아웃 통지 | `IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS` | `gate.config` (env 그대로) | false | Back-Channel Logout 을 받을 RP 의 주소가 내부 주소(루프백 · 사설망)로 풀리면 기본은 보내지 않는다. 기관의 RP 가 내부망에 있는 설치본만 true. 프로파일의 `backchannelLogoutUri` 는 IP 글자가 아니라 이름으로 적는다(hub 가 사설 IP 글자를 받지 않는다). 링크로컬(클라우드 메타데이터)은 켜도 막는다 |
 | 이용자 계정 로그인 (2.0) | `IDEM_HUB_LOCAL_LOGIN_ENABLED` / `IDEM_HUB_LOCAL_MFA_REQUIRED` / `IDEM_HUB_LOCAL_MFA_ISSUER` | `hub.config` (env 그대로) | true / false / Idem | 이용자용 아이디 · 비밀번호 로그인(인증 수단 `LOCAL_PASSWORD`). 계정은 관리 콘솔의 "이용자 계정"에서 만든다(전역 SYSTEM_ADMIN). false 면 계정 관리만 되고 로그인 화면에는 나오지 않는다. `_MFA_REQUIRED=true` 면 모든 계정이 2단계(TOTP)를 등록한다 — false 면 서비스가 L2 이상을 청할 때와 이미 등록한 계정만. `_MFA_ISSUER` 는 인증 앱에 보이는 이름 |
 | gate 발급 엔드포인트 한도 | `IDEM_GATE_ISSUER_RL_ENABLED` / `_PER_SECOND` / `_PER_MINUTE` / `_AUDITED_AUTH_FAILURES` | `gate.config` (env 그대로) | true / 100 / 3000 / 30 | 2.0(발급 엔진을 켰을 때): 인가 · 토큰 · introspect · revoke · userinfo · 로그아웃의 주소당 한도. 같은 주소로 나오는 기관이 여럿이거나 introspect 를 자주 부르는 기관이 있으면 올린다. Redis 장애 시 503. `_AUDITED_AUTH_FAILURES` 는 한 주소의 client 인증 실패를 분당 몇 건까지 감사에 적는가 — 넘긴 실패에는 답만 한다(요청을 막지는 않는다) |
-| gate 프런트 레이트리밋 | `IDEM_GATE_FRONT_RL_ENABLED` / `_PER_SECOND` / `_PER_MINUTE` / `_TRUST_XFF` — **compose 는 넘기지 않는다**(Keycloak 프런트의 한도다. Keycloak 을 걷어내는 2h 에서 없어진다) | `gate.config.IDEM_GATE_FRONT_RL_*` (env 그대로) | true / 20 / 300 / false | 1.0.1: 공개 OIDC 엔드포인트(`/realms/**`) IP 당 한도. Ingress·리버스 프록시 뒤에서는 `_TRUST_XFF=true`(X-Forwarded-For 마지막 홉이 클라이언트). Redis 장애 시 503 |
 | 할당 변경 전파 | `IDEM_HUB_AUTHZ_EVENTS_POLL_ENABLED` / `_INTERVAL_MS` | `hub.config` | true / 5000 | 1.1: authz 아웃박스 피드를 폴링해 기관 웹훅 `ASSIGNMENT_CHANGED` 적재. Kafka 유무 무관 |
 | SLO IdP 재시도 | `IDEM_HUB_SLO_RETRY_ENABLED` / `_INTERVAL_MS` / `_MAX` — **compose 는 넘기지 않는다**(Keycloak 세션 종료의 재시도다. 2h 에서 없어진다) | `hub.config` | true / 5000 / 5 | 1.1: Keycloak 세션 종료 실패 재시도 큐 |
 | SCIM 아웃바운드 | `IDEM_HUB_SCIM_RELAY_ENABLED` / `_RELAY_INTERVAL_MS` / `_MAX_RETRY` / `_ALLOW_PRIVATE_HOSTS` | `hub.config` | true / 2000 / 5 / false | 1.1: 프로파일 `protocol.scim` 을 켠 서비스로 사용자·그룹 반영. 기관별 토큰은 **비밀** `SECRETS_AGENCY_{CODE}_SCIM_TOKEN`(hub 환경변수·K8s Secret; 프로파일의 `credentialRef=secrets/agency/{code}/scim-token` 이 가리킨다). 사설망 기관은 `_ALLOW_PRIVATE_HOSTS=true` |
@@ -95,9 +94,8 @@ compose 는 아래 이름을 `install.env` 에서 읽어 컨테이너에 넘긴�
 
 | 값 | 어디서 | 비고 |
 |---|---|---|
-| OIDC issuer | `{IDEM_PUBLIC_URL_GATE}/realms/idem` | Discovery `…/.well-known/openid-configuration` |
-| (2.0 개발분) 자체 발급 엔진의 issuer | `{IDEM_PUBLIC_URL_GATE}` (경로 없이). client_id 는 서비스 코드, secret 은 아래와 같은 값 | 전환기에는 두 issuer 가 함께 뜨고 둘 다 통한다. 관리 콘솔이 보이는 값은 아직 위(Keycloak)의 것이다 — Keycloak 을 걷어내는 PR(2h)에서 이쪽으로 바뀐다 |
-| client_id / client_secret | 관리 콘솔 서비스 상세 → OIDC client (secret 은 회전 때 한 번만 보인다) | `docs/onboarding-guide.md` |
+| OIDC issuer | `{IDEM_PUBLIC_URL_GATE}` (경로 없이) | Discovery `{issuer}/.well-known/openid-configuration`. 1.2 의 `…/realms/idem` 은 쓰지 않는다(2.0 — 옛 주소는 404) |
+| client_id / client_secret | client_id 는 서비스 코드다. secret 은 관리 콘솔 서비스 상세 → 표준 OIDC client 에서 발급한다(hub 가 만들고, 발급 때 한 번만 보인다) | `docs/onboarding-guide.md` |
 | Handoff 공개키·웹훅 서명 비밀 | 운영 매뉴얼 | Handoff/AGENT 연동 기관만 |
 | CAST 공개키 | `IDEM_HUB_CAST_PUBLIC_KEY` | 기관 간 SSO 상대 플랫폼만 |
 

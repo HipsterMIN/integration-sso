@@ -41,7 +41,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 ┌────────────────────────────┐   ④ 어설션            ┌─────────────────────────────┐
 │  Idem SSO                  │──────────────────────▶│  기관 애플리케이션            │
 │  idem-gate  (:8081, 공개)   │  · 옵션 C: id_token · userinfo(idem_*)             │
-│    /realms/idem OIDC 프런트 │  · 옵션 A: POST /api/v1/handoff/verify 응답        │
+│    표준 OIDC 발급 엔진      │  · 옵션 A: POST /api/v1/handoff/verify 응답        │
 │    (Keycloak 은 뒤에 숨김)  │                       │  · agencySubjectId 로 계정 매칭│
 │  idem-hub   (:8083, 공개)   │◀──────────────────────│  · 자체 세션 생성            │
 │    ② 본인확인·정책 판정      │  ③ 토큰 교환 / 티켓 검증│  · (선택) 웹훅·이벤트 수신    │
@@ -59,7 +59,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 
 | 컴포넌트 | 기관이 보는 주소 | 용도 |
 |---|---|---|
-| idem-gate | `{IDEM_PUBLIC_URL_GATE}` (443) | 표준 OIDC 발급자(issuer `{gate}/realms/idem`), 로그인 화면, Back-Channel Logout 송신 |
+| idem-gate | `{IDEM_PUBLIC_URL_GATE}` (443) | 표준 OIDC 발급자(issuer `{gate}` — 경로 없이), Back-Channel Logout 송신. 로그인 화면은 hub 가 낸다 |
 | idem-hub | `{IDEM_PUBLIC_URL_HUB}` (443) | Handoff verify, CAST, 이벤트 피드, 게이트웨이 API, 웹훅 송신 |
 | Keycloak | 없음 | gate 뒤에 숨김. 기관은 접근하지 않는다 |
 | 관리 콘솔 | 운영기관 전용 | 기관 프로파일·client secret·API 키 관리 |
@@ -103,7 +103,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 | 값 | 옵션 | 발급처 | 비고 |
 |---|---|---|---|
 | 기관 코드 (`X-Agency-Code`) | 전부 | 프로파일 `service.code` | 대문자·숫자·밑줄 |
-| OIDC issuer · client_id · client_secret | C | 프로파일 저장 시 client `idem-svc-{code}` 자동 생성, secret 은 `POST …/{code}/oidc-client/secret` 회전 응답에 **한 번만** 노출 | Discovery `{issuer}/.well-known/openid-configuration` |
+| OIDC issuer · client_id · client_secret | C | 프로파일이 곧 client 다 — `client_id` 는 서비스 코드. secret 은 운영기관이 `POST …/{code}/oidc-client/secret` 으로 발급하고 응답에 **한 번만** 나온다 | Discovery `{issuer}/.well-known/openid-configuration` |
 | 기관 API 키 (`X-Agency-Key`) | A·B, 이벤트 피드, SDK | `POST /api/v1/admin/agencies/{code}/rotate-key` 응답에 **한 번만** 노출(서버는 해시만 저장) | Handoff verify·issue, `/api/v1/agency/**` 전부에 필요 |
 | 웹훅 서명 비밀 | 웹훅 수신 시 | 운영기관 | `X-Webhook-Signature` 검증용 |
 | HMAC 서명 비밀 (`X-Internal-Sig`) | 게이트웨이 API 사용 시 | 운영기관 | `IDEM_HUB_HMAC_SIG_REQUIRED=true` 인 설치본에서만 필수 |
@@ -145,15 +145,17 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 
 | 항목 | 값 |
 |---|---|
-| issuer | `{IDEM_PUBLIC_URL_GATE}/realms/idem` |
+| issuer | `{IDEM_PUBLIC_URL_GATE}` (경로 없이). `client_id` 는 서비스 코드 |
+| scope | `openid`, `profile` 뿐이다 — 다른 값(`email` 등)은 `invalid_scope` |
 | 흐름 | Authorization Code + **PKCE S256 필수**. implicit·password·device 없음 |
 | client 인증 | `client_secret_basic`(기본) 또는 `client_secret_post` (프로파일 `protocol.oidc.clientAuthMethod`) |
 | 서명 | RS256, JWKS 는 Discovery 의 `jwks_uri` |
-| id_token·access_token 클레임 | `identity_provider`(본인확인 경로), `acr`(인증수준 L1~L3), `idem_service` |
+| id_token 클레임 | `sub`, `amr`(인증 수단 — 예: `["MOCK"]`, `["LOCAL_PASSWORD"]`), `acr`(인증수준 L1~L3), `sid`, `azp`, `idem_service`, `nonce` |
 | userinfo 클레임 | `idem_state`(APPROVED·GUEST), `idem_subject`(= agencySubjectId), `idem_subject_scheme`, `idem_roles`, `idem_assigned`, `idem_user_id`, 프로파일이 허용한 속성 |
-| 정책 판정 시점 | **토큰 교환**. 거부면 `403 access_denied` 로 끝나고 토큰은 남지 않는다. `error_description` 첫 토큰이 사유 코드(`E-IDO-120` 미할당, `E-AGENCY-305` 점검 등) |
-| 한도 | 프로파일 `limits.tps/daily` 초과 시 토큰 교환 `429 temporarily_unavailable` + `Retry-After` |
-| 로그아웃 | RP-Initiated(`end_session_endpoint`, `id_token_hint` 필수) + Back-Channel Logout(`logout_token` POST, `sid`) |
+| 정책 판정 시점 | **로그인**. 거부면 코드가 나가지 않고 콜백으로 `error=access_denied` 가 온다. `error_description` 첫 토큰이 사유 코드(`E-IDO-120` 미할당, `E-AGENCY-305` 점검 등). 코드 교환 · 토큰 갱신 · userinfo 때 다시 판정한다 — 그 사이 막힌 사용자는 `invalid_grant` |
+| 한도 | 프로파일 `limits.tps/daily` 는 로그인에서 센다. 넘기면 콜백으로 `error=temporarily_unavailable`. 토큰 갱신은 세지 않는다 |
+| 로그아웃 | RP-Initiated(`end_session_endpoint`, `id_token_hint` 를 붙인다) + Back-Channel Logout(`logout_token` POST, `sid`). 세션이 끝나면 그 세션의 토큰도 끝난다 |
+| refresh 토큰 | `scope=openid` 면 나간다. 쓸 때마다 새 값으로 바뀌고, 옛 값이 다시 오면 그 로그인의 토큰을 전부 폐기한다(`invalid_grant`) — 한 세션에서 갱신을 동시에 둘 보내지 않는다 |
 
 ### 5.2 Spring Security 설정 예
 
@@ -164,7 +166,7 @@ spring:
       client:
         registration:
           idem:
-            client-id: idem-svc-AGENCY_001
+            client-id: AGENCY_001                     # 서비스 코드
             client-secret: ${IDEM_OIDC_CLIENT_SECRET}
             authorization-grant-type: authorization_code
             redirect-uri: "{baseUrl}/login/oauth2/code/idem"
@@ -172,7 +174,7 @@ spring:
             client-authentication-method: client_secret_basic
         provider:
           idem:
-            issuer-uri: https://idem-gate.example.go.kr/realms/idem   # Discovery 로 나머지 자동
+            issuer-uri: https://idem-gate.example.go.kr   # 경로 없이. Discovery 로 나머지 자동
 ```
 
 ```java
@@ -186,7 +188,7 @@ public class IdemOidcSecurityConfig {
                 .authorizationEndpoint(a -> a.authorizationRequestResolver(pkceResolver(http)))
                 .userInfoEndpoint(u -> u.oidcUserService(linker))      // userinfo 의 idem_* 로 계정 매칭
                 .failureHandler((req, res, ex) -> {
-                    // 토큰 교환 403 access_denied → ex.getMessage() 에 "E-IDO-120 …" 같은 사유가 온다
+                    // 콜백의 error=access_denied → ex.getMessage() 에 "E-IDO-120 …" 같은 사유가 온다
                     res.sendRedirect("/login?idem_error=" + URLEncoder.encode(ex.getMessage(), UTF_8));
                 }))
             .logout(l -> l.logoutSuccessHandler(oidcLogoutHandler()));   // RP-Initiated Logout
@@ -195,7 +197,7 @@ public class IdemOidcSecurityConfig {
 }
 ```
 
-`AgencyAccountLinker` 는 `OidcUserService` 를 감싸 `idem_state` 가 `GUEST` 면 가입·연결 화면으로, `APPROVED` 면 `idem_subject` 로 기관 계정을 찾아 principal 을 만든다(§7). 사용자 상태·할당이 나중에 바뀌면 다음 userinfo 호출이 403 이 되므로, 장기 세션은 주기적으로 userinfo 를 다시 부르거나 Back-Channel Logout(§8.3)을 받는다.
+`AgencyAccountLinker` 는 `OidcUserService` 를 감싸 `idem_state` 가 `GUEST` 면 가입·연결 화면으로, `APPROVED` 면 `idem_subject` 로 기관 계정을 찾아 principal 을 만든다(§7). 사용자 상태·할당이 나중에 바뀌면 다음 userinfo 호출과 토큰 갱신이 거부되므로, 장기 세션은 주기적으로 userinfo 를 다시 부르거나 Back-Channel Logout(§8.3)을 받는다.
 
 ### 5.3 참조 구현
 
@@ -505,8 +507,8 @@ HMAC 서명(`signRequests(true)`)은 `X-Internal-Sig = HMAC-SHA256("{agencyCode}
 ```bash
 # 운영기관 설치본(compose) + 참조 기관 앱
 docker compose -f infra/docker/compose.install.yml up -d          # docs/install.md
-AGENCY_PROTOCOL=OIDC_RP AGENCY_OIDC_CLIENT_ID=idem-svc-AGENCY_B AGENCY_OIDC_CLIENT_SECRET=… \
-  IDEM_OIDC_ISSUER=http://localhost:8081/realms/idem ./gradlew :idem-tenant-sample:bootRun     # :8084
+AGENCY_PROTOCOL=OIDC_RP AGENCY_OIDC_CLIENT_ID=AGENCY_B AGENCY_OIDC_CLIENT_SECRET=… \
+  IDEM_OIDC_ISSUER=http://localhost:8081 ./gradlew :idem-tenant-sample:bootRun     # :8084
 
 # 옵션 C 확인: http://localhost:8084/agency/oidc/login → 로그인 → /agency/oidc/logout
 # 옵션 A 확인(시뮬레이터, 기관 API 키 필요):
@@ -526,7 +528,7 @@ Mock 본인확인 제공자로 코어 흐름을 돌리는 절차는 `docs/instal
 
 | API | 메서드·경로 | 인증 | 비고 |
 |---|---|---|---|
-| OIDC Discovery | `GET {gate}/realms/idem/.well-known/openid-configuration` | 없음 | 옵션 C |
+| OIDC Discovery | `GET {gate}/.well-known/openid-configuration` | 없음 | 옵션 C |
 | OIDC authorize/token/userinfo/end_session | Discovery 참조 | client 인증 + PKCE | 옵션 C |
 | Handoff 브라우저 진입 (1.1) | `GET {hub}/api/v1/handoff/login?service=&callback=&state=` | 없음(브라우저) | 옵션 A·B — 로그인 → (동의 단계) → 발급 → `callback?ticketId=`; 동의 거부 `callback?error=E-IDO-125` |
 | Handoff 검증 | `POST {hub}/api/v1/handoff/verify` | `X-Agency-Code` + `X-Agency-Key` | 옵션 A·B, 1회 소비 |

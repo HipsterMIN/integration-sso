@@ -1,7 +1,7 @@
 Idem {{ .Chart.AppVersion }} — 에디션 {{ .Values.global.edition }} — 릴리스 {{ .Release.Name }} (네임스페이스 {{ .Release.Namespace }})
 
 공개 URL
-  SSO(gate, OIDC issuer 베이스) : {{ .Values.global.publicUrl.gate }}   → issuer {{ .Values.global.publicUrl.gate }}/realms/idem
+  SSO(gate, 표준 OIDC issuer)   : {{ .Values.global.publicUrl.gate }}   (경로 없이 — client_id 는 서비스 코드)
   hub                          : {{ .Values.global.publicUrl.hub }}
   관리 콘솔                     : {{ .Values.global.publicUrl.console }}
 {{- if .Values.krPortal.enabled }}
@@ -14,7 +14,7 @@ Idem {{ .Chart.AppVersion }} — 에디션 {{ .Values.global.edition }} — 릴�
 확인
   kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
   kubectl -n {{ .Release.Namespace }} port-forward svc/idem-hub 8083:8083 &  curl -s localhost:8083/actuator/health
-  curl -s {{ .Values.global.publicUrl.gate }}/realms/idem/.well-known/openid-configuration | jq .issuer
+  curl -s {{ .Values.global.publicUrl.gate }}/.well-known/openid-configuration | jq .issuer
 
 첫 관리자 로그인 (docs/admin-auth.md, scripts/lib/admin-login.sh)
   사용자명 {{ .Values.hub.adminBootstrapUsername }} · 비밀번호 = Secret {{ .Values.secrets.existingSecret }} 의 IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD

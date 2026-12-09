@@ -79,10 +79,9 @@ public enum PlatformErrorCode {
     IDO_ASSIGNMENT_REQUIRED("E-IDO-120", HttpStatus.FORBIDDEN, "이 서비스에 할당되지 않은 사용자입니다 — 관리자 할당 또는 셀프 가입이 필요합니다."),
     /** S6: 연동 유형이 요청한 경로와 맞지 않음 — 예: OIDC_RP 기관에 Handoff 티켓 발급 요청. */
     IDO_PROTOCOL_MISMATCH("E-IDO-121", HttpStatus.BAD_REQUEST, "이 서비스의 연동 유형은 요청한 경로를 지원하지 않습니다."),
-    /** S6: Keycloak client 프로비저닝 실패 — 프로파일 저장을 되돌린다(안전 우선). */
-    IDO_OIDC_PROVISION_FAILED("E-IDO-122", HttpStatus.SERVICE_UNAVAILABLE, "OIDC client 프로비저닝에 실패해 프로파일을 저장하지 않았습니다."),
-    /** S6: 토큰 교환 시 client_id 가 Idem 이 프로비저닝한 OIDC_RP 서비스와 대응하지 않음. */
-    IDO_OIDC_CLIENT_UNKNOWN("E-IDO-123", HttpStatus.FORBIDDEN, "Idem 이 프로비저닝한 OIDC 클라이언트가 아닙니다."),
+    // E-IDO-122(Keycloak client 프로비저닝 실패)는 2.0 에서 없어졌다 — client 는 프로파일 그 자체라 만들다 실패할 것이 없다. 번호는 비워 둔다
+    /** 표준 OIDC 의 판정에서 client_id 가 OIDC_RP 서비스와 대응하지 않음. */
+    IDO_OIDC_CLIENT_UNKNOWN("E-IDO-123", HttpStatus.FORBIDDEN, "표준 OIDC(OIDC_RP) 서비스의 클라이언트가 아닙니다."),
     // 1.1 동의 카탈로그 (플랜 §5 #8) — 코어 로그인 프런트가 콜백 error 로 돌려준다 (E-IDO-124 는 비워 둔다)
     IDO_CONSENT_DECLINED("E-IDO-125", HttpStatus.FORBIDDEN, "사용자가 필수 동의를 거부했습니다."),
     /** 1.1.1 G1-4: 웹훅 엔드포인트가 등록되지 않은 기관에 서명 비밀 회전을 요청. */

@@ -6,6 +6,18 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2h-1 — Keycloak 제거 ①: 표준 OIDC 의 Keycloak 길 (2026-12-09)
+
+- **없앤 것**: gate 가 Keycloak 을 앞에서 가리던 프런트(`oidcfront` 13개 클래스 — `/realms/**` · `/resources/**` 프록시, 발급 엔진을 끈 gate 의 루트 Discovery, Back-Channel 수신 `/api/v1/oidc/backchannel-logout`, 프런트의 요청 한도) · hub 가 Keycloak 에 client 를 만들던 프로비저너와 Keycloak 관리 API 클라이언트 · 토큰 교환 때의 판정 API(`/api/internal/v1/oidc-rp/access`) · 설정 `idem.gate.oidc-front.*`(`IDEM_GATE_FRONT_RL_*`) · `idem.hub.oidc-rp.*` · 오류 코드 `E-IDO-122`.
+- **관리 API · 콘솔**: `GET …/services/{code}/oidc-client` 은 프로파일에서 답한다 — `clientId` 는 서비스 코드, `issuer` 는 gate 의 공개 주소(경로 없이)다. `secretIssued` · `secretRotatedAt` 을 더했다. `POST …/oidc-client/secret` 은 hub 가 secret 을 만든다(32바이트, base64url 43자) — 응답에서 한 번 보이고 hub 에는 SHA-256 해시만 남는다. 표준 OIDC 가 아닌 서비스에는 400 `E-IDO-121` 이다. 프로파일 저장은 바깥 시스템을 부르지 않는다. 콘솔의 카드는 secret 을 발급했는지와 언제인지를 보이고, 발급 전에는 버튼이 "발급"이다.
+- **운영에서 달라지는 것**: 프로파일을 저장한 뒤 secret 을 한 번 발급해야 토큰을 받는다. 1.2 는 Keycloak 이 client 를 만들면서 secret 도 만들어 두었다(아무도 본 적 없는 값이었다).
+- **기관 RP 에 주는 값**: issuer `{gate}` · client_id = 서비스 코드 · secret. 1.2 의 issuer(`{gate}/realms/idem`)와 client_id(`idem-svc-{code}`)로는 아무것도 열리지 않는다(404 · 400).
+- **남은 것(다음 PR)**: Keycloak 중계 로그인(gate `keycloak` · hub `broker/keycloak`)과 Keycloak 세션 종료의 코드는 그대로 있다. 중계 로그인의 브라우저 구간은 이 PR 로 끊겼다 — 브라우저가 Keycloak 의 로그인 화면에 닿던 길이 그 프런트였다. 기본 설치본은 그 길을 쓰지 않는다(브로커 제공자 기본값이 비어 있고 realm 의 외부 IdP 는 꺼져 있다). 2h-2 가 그 코드를, 2h-3 이 설치본의 Keycloak 을 걷어낸다.
+- **스모크**: ② 새 Discovery + 옛 경로 셋이 404 · ③ client_id 가 서비스 코드 · hub 가 만든 secret · 상태의 발급 여부 · ④ 인가 요청의 사전 검사(PKCE 없는 요청은 RP 로 `invalid_request`, 모르는 client · 1.2 의 client_id · 등록되지 않은 redirect_uri 는 400). 설치 realm 의 기본 계정 검사(1.2 PR-1.2-3a)는 Keycloak 의 로그인 화면이 gate 뒤에서 사라져 함께 없앴다. K8s 리허설과 CI 복구 리허설의 `/realms/idem` 검사도 걷었다.
+- **문서**: 온보딩 가이드 · 설치 가이드 §5.1 · 설치 입력값(프런트 한도 넷이 빠졌다 — compose 가 일부러 넘기지 않는 것은 4개가 남는다: Keycloak 세션 종료의 재시도 셋과 개명 호환 하나) · 기관 개발자 · 운영 · 연동 가이드 · 운영 매뉴얼의 표준 OIDC 대목을 새 issuer 로 고쳤다. Keycloak 컨테이너의 운영을 적은 대목은 2h-3 에서 걷는다.
+- **검증**: gate 단위 323 · hub 단위 891 · idem-common 541 통과(가드 테스트가 Keycloak 프런트의 경로를 404 로 고정한다). hub 통합 테스트 가운데 다시 쓴 둘이 통과했다 — 표준 OIDC client 17건(실제 PostgreSQL: 상태 · 발급 · 겹침 · 감사)과 C-7 승인 1건. 전체 통합 테스트는 push 훅이 돈다. 콘솔은 타입 검사 · 단위 36건 · 빌드. 샌드박스의 실제 스택에서 고친 스모크가 110/110 이었고(관리자가 이미 등록된 상태로 다시 돌린 것이다), 콘솔 카드를 실제 브라우저로 봤다(발급 전 "없음" → 발급 → 회전 때만 확인을 묻는다). docs-lint 통과 — 없어진 오류 코드는 이력과 동결 문서(매뉴얼 · 시험 항목표)에서만 받는 규칙을 더했다.
+- **확인하지 못한 것**: 운영 규모의 client 수에서 상태 조회의 비용(조회마다 프로파일 한 번 · secret 두 번을 읽는다 — 관리 화면이라 재지 않았다). Keycloak 을 거치는 인증 수단(`kc:` 접두)을 설정한 설치본이 이 판으로 올라오는 경우는 다루지 않았다 — 설치한 곳이 없다(D14).
+
 ### 2.0 · PR-2.0-fix-6 — 결함 수리(순서 밖): fix-5 가 잘못 가른 입력값 하나 (2026-12-09)
 
 - **결함**(fix-5 에서 만들었다): 로그인 프런트의 브로커 제공자 설정(`IDEM_HUB_HANDOFF_LOGIN_BROKER_PROVIDERS`)을 "Keycloak 중계 로그인 — 2h 에서 없어진다"로 보고 compose 가 넘기지 않는 목록에 뒀다. 그 설정은 Keycloak 만의 것이 아니다 — `/api/v1/broker/{이름}/authorize` 는 플러그인의 직접 브로커 인증 수단(KR 에디션의 Any-ID 등)으로도 가고, 그 수단을 로그인 프런트의 선택 화면에 올리는 길이 이 설정 하나다. compose 로 설치한 KR 에디션은 그 값을 줄 수 없었다(fix-5 앞에도 그랬다 — fix-5 는 그것을 고치지 않고 문서에 "넘기지 않는다"고 적었다).

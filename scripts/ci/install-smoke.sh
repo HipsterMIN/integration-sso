@@ -2,15 +2,15 @@
 # ═══════════════════════════════════════════════════════════════════════════
 # 설치본 스모크 (D3) — CI(.github/workflows/ci.yml smoke-test)와 로컬이 같은 스크립트를 쓴다.
 #
-# 전제: registry·authz·gate·hub 가 compose.install.yml 의 환경 계약으로 떠 있고, Keycloak(realm idem, import 완료)이
-#       gate 뒤에 있다(KC_HOSTNAME = gate 공개 URL). hub 는 Mock 본인확인 플러그인이 켜져 있다.
+# 전제: registry·authz·gate·hub 가 compose.install.yml 의 환경 계약으로 떠 있다. hub 는 Mock 본인확인 플러그인이 켜져 있다.
+#       Keycloak 은 ④′ 만 쓴다(gate 의 내부 세션 종료가 Keycloak 관리 API 를 부른다 — Keycloak 을 걷어내는 다음 PR 에서 함께 없어진다).
 #
-# 검사: ① 4개 헬스 ② gate 를 통한 OIDC Discovery(issuer = gate 공개 URL) ②′ 관리자 로그인(2단계, 무인증 관리 API 401)
-#       ③ OIDC_RP 프로파일 PUT → Keycloak client 생성·secret 회전 ④ gate 프런트가 Keycloak 로그인 화면을 프록시(client 존재·PKCE 사전검사)
-#          + 설치 realm 정리(1.2 PR-1.2-3a): 1.1.x 의 기본 시험 계정(poc-testuser, 비밀번호가 저장소에 공개돼 있었다)으로 로그인되지 않는다 ·
-#            로그인 화면에 옛 제품명이 없다 — 기존 realm 은 scripts/upgrade/keycloak-realm-1.2.sh 가 걷어 낸다
-#       ④′ gate 내부 세션 종료 API → Keycloak 관리 API(1.2: 서비스 계정 idem-session-manager 토큰이 통하는가 — ③ 은 idem-provisioner 를 본다.
-#          Keycloak 26.8.2+ 는 두 client 에 client scope kc-admin-api 가, realm 에 mapper 허용 목록이 있어야 한다 — 기존 realm 은 scripts/upgrade/keycloak-realm-1.2.sh)
+# 검사: ① 4개 헬스 ② Discovery(자체 발급 엔진 — issuer = gate 공개 URL) + 1.2 의 Keycloak 프런트 경로(/realms/**)는 없다(404, 2.0 2h-1)
+#       ②′ 관리자 로그인(2단계, 무인증 관리 API 401)
+#       ③ OIDC_RP 프로파일 PUT → 프로파일이 곧 client(client_id = 서비스 코드) · hub 가 client secret 을 만든다(2h-1 — Keycloak 을 부르지 않는다)
+#       ④ 인가 요청의 사전 검사: PKCE 없는 요청은 RP 로 error=invalid_request · 모르는 client · 1.2 의 client_id · 등록되지 않은 redirect_uri 는 400
+#       ④′ gate 내부 세션 종료 API → Keycloak 관리 API(1.2: 서비스 계정 idem-session-manager 토큰이 통하는가.
+#          Keycloak 26.8.2+ 는 그 client 에 client scope kc-admin-api 가 있어야 한다 — 기존 realm 은 scripts/upgrade/keycloak-realm-1.2.sh)
 #       ⑤ Mock 본인확인 → registry 등록 라운드트립 ⑥ registry 이벤트 피드(Kafka 없는 상태 전파) ⑦ 코어 에디션이면 KR 전용 엔드포인트 404
 #       ⑦b Handoff 브라우저 진입(1.1 코어 로그인 프런트: DIRECT 프로파일 → 진입 → MOCK → 발급 → 콜백 → verify → 재검증 409)
 #       ⑧a 지표(1.1.1 G1-4): 네 앱 관리 주소의 /actuator/prometheus 200 + jvm 지표 — 1.0.x 는 레지스트리 미등록이라 404 였다
@@ -25,8 +25,7 @@
 #   HUB_MGMT_URL GATE_MGMT_URL REGISTRY_MGMT_URL IDEM_AUTHZ_MGMT_URL
 #                                              actuator 주소 — 관리 포트를 분리한 배포(Helm, IDEM_MANAGEMENT_PORT=9090)에서 ① 헬스가 이 주소를 본다.
 #                                              없으면 앱 주소와 같다(compose·로컬). 있으면 ②′ 는 앱 포트에 actuator 가 없음을 확인한다 (1.0.1 M7)
-#   ISSUER                                     기본 $GATE_URL/realms/idem — Keycloak 프런트(②·④)의 issuer. Keycloak 을 걷어내는 PR(2h)에서 없어진다
-#   OIDC_ISSUER                                기본 $GATE_URL — 자체 발급 엔진의 issuer(⑨). client_id 는 서비스 코드다
+#   OIDC_ISSUER                                기본 $GATE_URL — 발급 엔진의 issuer(②·③·⑨). client_id 는 서비스 코드다
 #   IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD              관리자(admin) 비밀번호 (S7). IDEM_ADMIN_PASSWORD 가 있으면 그것을 쓴다
 #   IDEM_ADMIN_NEW_PASSWORD                    첫 로그인 비밀번호 변경이 요구되면 이 값으로(없으면 1회용 값을 만든다 — 다시 로그인할 수 없다)
 #   IDEM_ADMIN_TOTP_SECRET                     이미 2단계 등록된 관리자면 그 비밀 (첫 로그인은 스크립트가 등록한다)
@@ -44,7 +43,6 @@ HUB_MGMT_URL="${HUB_MGMT_URL:-$HUB_URL}"
 GATE_MGMT_URL="${GATE_MGMT_URL:-$GATE_URL}"
 REGISTRY_MGMT_URL="${REGISTRY_MGMT_URL:-$REGISTRY_URL}"
 IDEM_AUTHZ_MGMT_URL="${IDEM_AUTHZ_MGMT_URL:-$IDEM_AUTHZ_URL}"
-ISSUER="${ISSUER:-$GATE_URL/realms/idem}"
 OIDC_ISSUER="${OIDC_ISSUER:-$GATE_URL}"
 SERVICE_CODE="${SERVICE_CODE:-SMOKE_RP}"
 EDITION="${IDEM_EDITION:-core}"
@@ -62,15 +60,17 @@ for pair in "$HUB_URL|$HUB_MGMT_URL" "$GATE_URL|$GATE_MGMT_URL" "$REGISTRY_URL|$
   [ "$st" = "UP" ] && ok "$u UP$([ "$m" != "$u" ] && echo " (health: $m)")" || fail "$u 헬스 실패($m): $st"
 done
 
-echo "② Discovery (gate 프런트)"
-disc=$(curl -sf "$GATE_URL/realms/idem/.well-known/openid-configuration") || fail "discovery 응답 없음"
+echo "② Discovery — 자체 발급 엔진 (issuer = gate 공개 URL). 1.2 의 Keycloak 프런트 경로는 없다"
+disc=$(curl -sf "$GATE_URL/.well-known/openid-configuration") || fail "Discovery 응답 없음 (IDEM_GATE_ISSUER_ENABLED=true?)"
 iss=$(echo "$disc" | jq -r '.issuer')
-[ "$iss" = "$ISSUER" ] && ok "issuer = $iss" || fail "issuer 불일치: $iss (기대 $ISSUER)"
-for k in authorization_endpoint token_endpoint jwks_uri end_session_endpoint; do
-  v=$(echo "$disc" | jq -r ".$k")
-  case "$v" in "$ISSUER"/*) ok "$k = $v" ;; *) fail "$k 가 issuer 아래가 아님: $v" ;; esac
+[ "$iss" = "$OIDC_ISSUER" ] && ok "issuer = $iss" || fail "issuer 불일치: $iss (기대 $OIDC_ISSUER)"
+AUTHORIZE_EP=$(echo "$disc" | jq -r '.authorization_endpoint')
+case "$AUTHORIZE_EP" in "$OIDC_ISSUER"/*) ok "authorization_endpoint = $AUTHORIZE_EP" ;; *) fail "authorization_endpoint 가 issuer 아래가 아님: $AUTHORIZE_EP" ;; esac
+# 1.2 까지 gate 는 Keycloak 을 앞에서 가렸다(issuer = {gate}/realms/idem). 그 프런트는 2h-1 에서 없어졌다 — 옛 주소로는 아무것도 열리지 않는다
+for p in '/realms/idem/.well-known/openid-configuration' '/realms/idem/protocol/openid-connect/auth?client_id=x&response_type=code' '/realms/idem/protocol/openid-connect/certs'; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$GATE_URL$p")
+  [ "$code" = "404" ] && ok "Keycloak 프런트 경로 없음: ${p%%\?*} → 404" || fail "Keycloak 프런트 경로가 남아 있다: $p → $code"
 done
-echo "$disc" | jq -e '.code_challenge_methods_supported | index("S256")' >/dev/null && ok "PKCE S256" || fail "code_challenge_methods_supported 에 S256 없음"
 
 echo "②′ 관리자 로그인 (S7 — 관리 API 는 세션 + 2단계 뒤에 있다)"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/api/v1/admin/agencies" -H 'X-Admin-Id: install-smoke')
@@ -92,7 +92,7 @@ me=$(curl -sf "$HUB_URL/api/v1/admin/auth/me" "${adm[@]}") || fail "auth/me 실�
 code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/tenants/SMOKE_T" -H "Cookie: idemAdminSid=$SID" -H 'Content-Type: application/json' -d '{"name":"x"}')
 [ "$code" = "403" ] && ok "X-Requested-With 없는 쓰기는 403 (CSRF)" || fail "CSRF 헤더 없는 쓰기가 $code"
 
-echo "③ OIDC_RP 프로파일 PUT → Keycloak client 프로비저닝"
+echo "③ OIDC_RP 프로파일 PUT → 프로파일이 곧 client · hub 가 client secret 을 만든다"
 body=$(cat <<JSON
 {"schemaVersion":1,
  "service":{"code":"$SERVICE_CODE","name":"설치 스모크 RP","status":"ACTIVE"},
@@ -104,61 +104,29 @@ code=$(curl -s -o /tmp/smoke-put.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/
        -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
 [ "$code" = "200" ] || [ "$code" = "201" ] && ok "profile PUT $code" || fail "profile PUT $code: $(cat /tmp/smoke-put.json)"
 status=$(curl -sf "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client" "${adm[@]}") || fail "oidc-client 조회 실패"
-[ "$(echo "$status" | jq -r .clientId)" = "idem-svc-$SERVICE_CODE" ] && ok "clientId = idem-svc-$SERVICE_CODE" || fail "clientId 불일치: $status"
-[ "$(echo "$status" | jq -r .provisioned)" = "true" ] && ok "Keycloak 에 client 있음(provisioned)" || fail "client 미프로비저닝: $status"
-[ "$(echo "$status" | jq -r .issuer)" = "$ISSUER" ] && ok "client issuer = $ISSUER" || fail "client issuer 불일치: $status"
+[ "$(echo "$status" | jq -r .clientId)" = "$SERVICE_CODE" ] && ok "clientId = $SERVICE_CODE (서비스 코드)" || fail "clientId 불일치: $status"
+[ "$(echo "$status" | jq -r .provisioned)" = "true" ] && ok "프로파일이 곧 client (provisioned)" || fail "client 가 아니다: $status"
+[ "$(echo "$status" | jq -r .issuer)" = "$OIDC_ISSUER" ] && ok "client issuer = $OIDC_ISSUER" || fail "client issuer 불일치: $status"
+[ "$(echo "$status" | jq -r .discoveryUrl)" = "$OIDC_ISSUER/.well-known/openid-configuration" ] && ok "discoveryUrl 이 issuer 아래" || fail "discoveryUrl 불일치: $status"
 echo "$status" | jq -e '.redirectUris | index("https://rp.example.org/callback")' >/dev/null && ok "redirectUris 반영" || fail "redirectUris 미반영: $status"
 secret=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client/secret" "${adm[@]}" | jq -r '.clientSecret')
-[ -n "$secret" ] && [ "$secret" != "null" ] && [ ${#secret} -ge 16 ] && ok "client secret 회전 (길이 ${#secret})" || fail "secret 회전 실패"
-OIDC_SECRET="$secret"   # ⑨ 가 같은 secret 으로 자체 발급 엔진의 토큰 엔드포인트를 부른다 (secret 하나가 두 길에서 통한다 — 2d-1)
+[ -n "$secret" ] && [ "$secret" != "null" ] && [ ${#secret} -ge 43 ] && ok "client secret 발급 — hub 가 만든다 (길이 ${#secret})" || fail "secret 발급 실패"
+status=$(curl -sf "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client" "${adm[@]}") || fail "oidc-client 조회 실패"
+echo "$status" | jq -e '.secretIssued == true and (.secretRotatedAt | length) > 0' >/dev/null && ok "상태에 발급 여부와 시각 (secret 은 보이지 않는다)" || fail "발급 뒤 상태 이상: $status"
+echo "$status" | grep -q "$secret" && fail "상태 응답에 secret 원문이 있다" || ok "상태 응답에 원문 없음"
+OIDC_SECRET="$secret"   # ⑨ 가 이 secret 으로 토큰 엔드포인트를 부른다
 
-echo "④ gate 프런트 → Keycloak 로그인 화면 (client 존재·PKCE 사전검사)"
+echo "④ 인가 요청의 사전 검사 (등록된 client · 등록된 redirect_uri · PKCE S256)"
 challenge=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' | cut -c1-43)
-auth_url="$GATE_URL/realms/idem/protocol/openid-connect/auth?client_id=idem-svc-$SERVICE_CODE&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Frp.example.org%2Fcallback&state=smoke&code_challenge=$challenge&code_challenge_method=S256"
-code=$(curl -s -o /tmp/smoke-auth.html -w '%{http_code}' "$auth_url")
-[ "$code" = "200" ] && grep -qi "kc-form-login\|kc-login\|<form" /tmp/smoke-auth.html && ok "로그인 화면 200 (프록시)" || fail "auth 응답 $code (로그인 화면 아님): $(head -c 300 /tmp/smoke-auth.html)"
-code=$(curl -s -o /dev/null -w '%{http_code}' "$GATE_URL/realms/idem/protocol/openid-connect/auth?client_id=idem-svc-$SERVICE_CODE&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Frp.example.org%2Fcallback&state=smoke")
-[ "$code" = "400" ] && ok "PKCE 없는 요청은 400" || fail "PKCE 없는 요청이 $code"
-code=$(curl -s -o /dev/null -w '%{http_code}' "$GATE_URL/realms/idem/protocol/openid-connect/auth?client_id=not-idem&response_type=code&scope=openid&redirect_uri=https%3A%2F%2Frp.example.org%2Fcallback&state=smoke&code_challenge=$challenge&code_challenge_method=S256")
-[ "$code" = "400" ] || [ "$code" = "403" ] && ok "Idem 이 만들지 않은 client 는 $code" || fail "타 client 요청이 $code"
-# 설치 realm 에 기본 계정이 없다(1.2 PR-1.2-3a). 1.1.x 까지 realm import 에는 시험 계정 poc-testuser 가 들어 있었고 그 비밀번호가 저장소에
-# 공개돼 있었다 — 어느 설치본에서나 그 계정으로 표준 로그인 화면을 지나 OIDC_RP 서비스에 들어갈 수 있었다. 그 계정·그 비밀번호로 로그인을
-# 시도해 거부되는지 본다(계정이 없거나, 비활성이거나, 비밀번호가 바뀌었으면 200 = 로그인 화면이 다시 뜬다. 통하면 302 + code)
-OLD_DEFAULT_USER="poc-testuser"; OLD_DEFAULT_PASSWORD='Test1234!'   # 1.1.x realm import 에 공개돼 있던 값 — 비밀이 아니다
-code=$(curl -s -D /tmp/smoke-auth2.hdr -o /tmp/smoke-auth2.html -w '%{http_code}' "$auth_url")
-action=$(python3 - /tmp/smoke-auth2.hdr /tmp/smoke-auth2.html /tmp/smoke-auth2.cookie <<'PY'
-import html, re, sys
-cookies = {}
-for line in open(sys.argv[1], encoding='utf-8', errors='replace'):
-    if line.lower().startswith('set-cookie:'):
-        nv = line.split(':', 1)[1].strip().split(';', 1)[0]
-        if '=' in nv:
-            n, v = nv.split('=', 1)
-            if v:
-                cookies[n.strip()] = v
-open(sys.argv[3], 'w', encoding='utf-8').write('; '.join(f'{k}={v}' for k, v in cookies.items()))
-m = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', open(sys.argv[2], encoding='utf-8', errors='replace').read())
-print(html.unescape(m.group(1)) if m else '')
-PY
-)
-[ "$code" = "200" ] && [ -n "$action" ] || fail "로그인 폼을 읽지 못했다(auth $code)"
-# 폼 action 은 Keycloak 이 아는 공개 주소다 — 경로·쿼리만 떼어 이 스모크가 보는 gate 주소에 붙인다
-code=$(curl -s -o /dev/null -D /tmp/smoke-login.hdr -w '%{http_code}' -X POST "$GATE_URL/${action#*://*/}" -H "Cookie: $(cat /tmp/smoke-auth2.cookie)" \
-       --data-urlencode "username=$OLD_DEFAULT_USER" --data-urlencode "password=$OLD_DEFAULT_PASSWORD" -d 'credentialId=')
-loc=$(tr -d '\r' < /tmp/smoke-login.hdr | awk -F': ' 'tolower($1) == "location" { print $2 }')
-rm -f /tmp/smoke-auth2.hdr /tmp/smoke-auth2.html /tmp/smoke-auth2.cookie /tmp/smoke-login.hdr
-if [ "$code" = "302" ] && [[ "$loc" == *"code="* ]]; then
-  fail "기본 시험 계정 $OLD_DEFAULT_USER 로 로그인된다(1.1.x 의 공개된 비밀번호) — 운영 realm 에 기본 계정이 남아 있다. scripts/upgrade/keycloak-realm-1.2.sh 를 실행한다(④ 가 비활성화한다)"
-elif [ "$code" = "200" ]; then
-  ok "기본 시험 계정($OLD_DEFAULT_USER, 1.1.x 의 공개된 비밀번호)으로는 로그인되지 않는다"
-else
-  fail "기본 계정 로그인 시도가 예상 밖의 응답 $code (200 = 거부, 302 + code = 로그인됨)"
-fi
-if grep -q "OnePass" /tmp/smoke-auth.html; then
-  fail "로그인 화면에 옛 제품명 OnePass 가 있다(realm 표시 이름) — scripts/upgrade/keycloak-realm-1.2.sh 를 실행한다(⑤)"
-else
-  ok "로그인 화면에 옛 제품명 없음"
-fi
+cb='https%3A%2F%2Frp.example.org%2Fcallback'
+# PKCE 가 없으면 로그인으로 가지 않고 RP 로 오류를 돌려준다(등록된 redirect_uri 라서 돌려보낼 수 있다)
+resp=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$AUTHORIZE_EP?response_type=code&client_id=$SERVICE_CODE&redirect_uri=$cb&scope=openid&state=smoke")
+case "$resp" in "302 https://rp.example.org/callback?"*"error=invalid_request"*) ok "PKCE 없는 요청은 RP 로 error=invalid_request";; *) fail "PKCE 없는 요청이 $resp";; esac
+# 모르는 client · 1.2 의 client_id(idem-svc-{code}) · 등록되지 않은 redirect_uri 는 돌려보낼 곳을 믿을 수 없다 — 400 으로 끝난다
+for q in "client_id=not-idem&redirect_uri=$cb" "client_id=idem-svc-$SERVICE_CODE&redirect_uri=$cb" "client_id=$SERVICE_CODE&redirect_uri=https%3A%2F%2Fevil.example.org%2Fcallback"; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$AUTHORIZE_EP?response_type=code&$q&scope=openid&state=smoke&code_challenge=$challenge&code_challenge_method=S256")
+  [ "$code" = "400" ] && ok "400 — ${q%%&*}$([ "${q#*evil}" != "$q" ] && echo ' + 등록되지 않은 redirect_uri')" || fail "사전 검사를 지나갔다($code): $q"
+done
 
 if [ -n "${IDEM_HUB_INTERNAL_SIG_SECRET:-}" ]; then
   echo "④′ gate 내부 세션 종료 API → Keycloak 관리 API (서비스 계정 idem-session-manager, 1.2)"
@@ -319,7 +287,7 @@ code=$(curl -s -o /tmp/smoke-asg404.json -w '%{http_code}' "$HUB_URL/api/v1/admi
 
 echo "⑨ 자체 발급 엔진 (2.0) — gate 가 표준 OIDC 토큰을 발급한다 (issuer = $OIDC_ISSUER)"
 RP_CB="https://rp.example.org/callback"; RP_CB_ENC="https%3A%2F%2Frp.example.org%2Fcallback"
-CLIENT_ID="$SERVICE_CODE"   # 자체 발급 엔진의 client 는 서비스 프로파일 그 자체다 — client_id 는 서비스 코드, secret 은 ③ 에서 회전한 것
+CLIENT_ID="$SERVICE_CODE"   # client 는 서비스 프로파일 그 자체다 — client_id 는 서비스 코드, secret 은 ③ 에서 발급한 것
 disc=$(curl -sf "$GATE_URL/.well-known/openid-configuration") || fail "발급 엔진의 Discovery 응답 없음 (IDEM_GATE_ISSUER_ENABLED=true?)"
 [ "$(echo "$disc" | jq -r .issuer)" = "$OIDC_ISSUER" ] && ok "issuer = $OIDC_ISSUER" || fail "issuer 불일치: $(echo "$disc" | jq -r .issuer) (기대 $OIDC_ISSUER)"
 for k in authorization_endpoint token_endpoint jwks_uri userinfo_endpoint end_session_endpoint introspection_endpoint revocation_endpoint; do
@@ -474,4 +442,4 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/aut
 code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/api/v1/admin/auth/me" "${adm[@]}")
 [ "$code" = "401" ] && ok "로그아웃 뒤 세션은 401" || fail "로그아웃 뒤 세션이 $code"
 
-echo "설치본 스모크 통과 — hub=$HUB_URL gate=$GATE_URL registry=$REGISTRY_URL authz=$IDEM_AUTHZ_URL issuer=$OIDC_ISSUER (Keycloak 프런트 $ISSUER)"
+echo "설치본 스모크 통과 — hub=$HUB_URL gate=$GATE_URL registry=$REGISTRY_URL authz=$IDEM_AUTHZ_URL issuer=$OIDC_ISSUER"

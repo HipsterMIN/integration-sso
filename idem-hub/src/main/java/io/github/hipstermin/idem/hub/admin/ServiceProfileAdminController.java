@@ -7,14 +7,14 @@ import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.hub.infrastructure.ServiceAccess;
+import io.github.hipstermin.idem.hub.oidc.client.OidcClientAdminService;
+import io.github.hipstermin.idem.hub.oidc.client.OidcClientSecret;
 import io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore;
+import io.github.hipstermin.idem.hub.oidc.client.OidcClientStatus;
 import io.github.hipstermin.idem.hub.policy.PolicyEngine;
 import io.github.hipstermin.idem.hub.policy.rule.PolicyContext;
 import io.github.hipstermin.idem.hub.policy.rule.PolicyDecision;
 import io.github.hipstermin.idem.hub.policy.rule.PolicyEvaluation;
-import io.github.hipstermin.idem.hub.protocol.oidcrp.OidcClientSecret;
-import io.github.hipstermin.idem.hub.protocol.oidcrp.OidcClientStatus;
-import io.github.hipstermin.idem.hub.protocol.oidcrp.OidcRpClientProvisioner;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfile;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfileService;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfileValidator;
@@ -59,7 +59,7 @@ public class ServiceProfileAdminController {
     private final ServiceProfileService   serviceProfileService;
     private final ServiceProfileValidator validator;
     private final PolicyEngine           policyEngine;
-    private final OidcRpClientProvisioner oidcRpProvisioner;
+    private final OidcClientAdminService  oidcClients;
     private final io.github.hipstermin.idem.hub.admin.auth.AdminTenantScope tenantScope;
 
     @GetMapping(value = "/profile-schema", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -88,23 +88,21 @@ public class ServiceProfileAdminController {
         return ResponseEntity.ok(serviceProfileService.put(serviceCode, body, admin.username(), ChangeReason.decode(changeReason), cid));
     }
 
-    /** S6: 프로비저닝된 OIDC client 상태 — secret 은 보이지 않는다. */
+    /** 표준 OIDC client 의 상태 — client 는 프로파일 그 자체다(2.0). secret 은 보이지 않고, 발급했는지와 언제인지만 보인다. */
     @GetMapping("/{serviceCode}/oidc-client")
     public ResponseEntity<OidcClientStatus> oidcClient(
             @PathVariable String serviceCode,
-            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId,
             io.github.hipstermin.idem.hub.admin.auth.AdminPrincipal admin) {
         tenantScope.checkService(admin, serviceCode);
-        serviceProfileService.get(serviceCode); // 등록된 기관인지 먼저 (404 E-IDO)
-        return ResponseEntity.ok(oidcRpProvisioner.status(serviceCode,
-                correlationId != null ? correlationId : UUID.randomUUID().toString()));
+        serviceProfileService.get(serviceCode); // 등록된 기관인지 먼저 (403 E-AGENCY-301)
+        return ResponseEntity.ok(oidcClients.status(serviceCode));
     }
 
     /**
-     * S6: client secret 회전 — 새 secret 은 이 응답에서만 한 번 보인다.
+     * client secret 발급(회전) — hub 가 새 secret 을 만든다(2.0 PR-2.0-2h-1). 새 secret 은 이 응답에서만 한 번 보이고 hub 에는 해시만 남는다.
+     * 프로파일을 저장한 뒤 한 번은 불러야 한다 — 발급 전의 client 는 토큰을 받지 못한다. 표준 OIDC 서비스가 아니면 400 {@code E-IDO-121}.
      *
-     * <p>2.0 (PR-2.0-2d-1): {@code overlapHours} — 자체 발급 엔진(gate)이 바로 앞의 secret 을 더 받을 시간(0~168). 기본은 0(바로 끝낸다)이다.
-     * Keycloak 길에는 겹침이 없어 옛 secret 이 그 자리에서 끝나므로, 전환기에는 두 길의 기본 동작을 같게 둔다.
+     * <p>{@code overlapHours} — 발급 엔진(gate)이 바로 앞의 secret 을 더 받을 시간(0~168). 기본은 0(바로 끝낸다)이다.
      */
     @PostMapping("/{serviceCode}/oidc-client/secret")
     public ResponseEntity<OidcClientSecret> rotateOidcSecret(
@@ -121,7 +119,7 @@ public class ServiceProfileAdminController {
                     "overlapHours 는 0 이상 " + OidcClientSecretStore.MAX_OVERLAP.toHours() + " 이하여야 합니다");
         }
         log.info("[ServiceProfileCtrl] OIDC secret 회전: serviceCode={} overlapHours={} adminId={} cid={}", serviceCode, hours, admin.username(), cid);
-        return ResponseEntity.ok(oidcRpProvisioner.rotateSecret(serviceCode, Duration.ofHours(hours), admin.username(), cid));
+        return ResponseEntity.ok(oidcClients.rotateSecret(serviceCode, Duration.ofHours(hours), admin.username(), cid));
     }
 
     /** 정책 시뮬레이션 요청 — 값이 없는 항목은 해당 규칙이 SKIP 된다. {@code at} 은 점검 시간대 판정 시각(생략 시 지금). */

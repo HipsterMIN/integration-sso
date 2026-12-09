@@ -47,7 +47,7 @@ spec:
               value: idem-gate
             - name: IDEM_GATE_KEYCLOAK_REDIRECT_URI
               value: {{ printf "%s/api/v1/oidc/keycloak/callback" .Values.global.publicUrl.gate | quote }}
-            # S6 OIDC 프런트: 기관 RP 가 보는 issuer = gate 공개 URL/realms/idem (Keycloak KC_HOSTNAME 과 같다)
+            # gate 의 공개 URL — 표준 OIDC 의 issuer 다(경로 없이, 2.0). 설치본의 Keycloak 도 KC_HOSTNAME 으로 같은 값을 받는다(걷어낼 때까지)
             - name: IDEM_PUBLIC_URL_GATE
               value: {{ .Values.global.publicUrl.gate | quote }}
             # 2.0 (2g): 자체 발급 엔진 — issuer = 위 gate 공개 URL(경로 없이). 서명 키는 KMS 로 봉인해 DB 에 둔다(기본: 로컬 마스터 키)

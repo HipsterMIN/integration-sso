@@ -33,7 +33,7 @@ import org.springframework.stereotype.Service;
  * 표준 프로토콜로 붙어도 정책을 돌아갈 수 없고, 답의 어휘({@code idem_state} · {@code idem_subject} · {@code idem_roles} …)도
  * Handoff 검증 응답과 같다. 코드가 나가기 <b>전에</b> 한 번(로그인), refresh · userinfo 때마다 다시(재판정) 불린다.
  *
- * <p>1.2 의 {@code OidcRpAccessService} 와 다른 점: 사람을 Keycloak 의 {@code sub} 로 찾지 않는다 — 플랫폼 ID 를 그대로 받는다.
+ * <p>1.2 의 판정(Keycloak 프런트가 토큰 교환 때 묻던 {@code OidcRpAccessService}, 2h-1 에서 없어졌다)과 다른 점: 사람을 Keycloak 의 {@code sub} 로 찾지 않는다 — 플랫폼 ID 를 그대로 받는다.
  * 그리고 {@code sub} 를 여기서 정한다(Keycloak 이 정하던 것).
  */
 @Slf4j

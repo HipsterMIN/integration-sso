@@ -167,9 +167,9 @@ services:
       IDEM_GATE_KEYCLOAK_CLIENT_SECRET: ${IDEM_GATE_KEYCLOAK_CLIENT_SECRET}
       IDEM_GATE_KEYCLOAK_REDIRECT_URI: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}/api/v1/oidc/keycloak/callback
       IDEM_GATE_INTERNAL_SIG_STRICT: "true"
-      # S6 OIDC 프런트: 기관 RP 가 보는 issuer = gate 공개 URL/realms/idem (Keycloak KC_HOSTNAME 과 같다)
+      # gate 의 공개 URL — 표준 OIDC 의 issuer 다(경로 없이, 2.0). 설치본의 Keycloak 도 KC_HOSTNAME 으로 같은 값을 받는다(걷어낼 때까지)
       IDEM_PUBLIC_URL_GATE: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}
-      # S6 PR-2: SLO 의 Keycloak 세션 종료 (Back-Channel Logout 수신은 /api/v1/oidc/backchannel-logout — realm-export 의 내부 client 가 가리킨다)
+      # S6 PR-2: SLO 의 Keycloak 세션 종료 — Keycloak 을 걷어낼 때 함께 없어진다. Keycloak 이 보내던 Back-Channel Logout 의 수신기는 2h-1 에서 없어졌다
       KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET: ${KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET}
       # 2.0 (2g): 자체 발급 엔진 — gate 가 표준 OIDC 토큰을 발급한다. issuer 는 위 IDEM_PUBLIC_URL_GATE(경로 없이)다.
       # 서명 키는 gate 가 만들어 KMS 로 봉인해 DB 에 둔다. Vault 없이 뜨도록 로컬 마스터 키 KMS 가 기본이다(hub 의 IDEM_HUB_KMS_* 와 같은 구조)

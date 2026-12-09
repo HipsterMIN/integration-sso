@@ -1,21 +1,7 @@
 package io.github.hipstermin.idem.hub.integration;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.containing;
-import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.post;
-import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.put;
-import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
-import com.github.tomakehurst.wiremock.client.WireMock;
-import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -40,28 +26,23 @@ import tools.jackson.databind.ObjectMapper;
  * 시험 항목 C-7 "승인" (G2-14, 2026-10-16 — 수동(콘솔) → 자동).
  *
  * <p>콘솔에서 SYSTEM_ADMIN 이 하는 일을 API 로 그대로 밟는다: 표준 OIDC(OIDC_RP) 서비스를 {@code INACTIVE} 로 등록(승인 전) →
- * gate 가 묻는 RP 로그인 판정({@code POST /api/internal/v1/oidc-rp/access}, 내부 서명)은 거부 {@code E-AGENCY-301} → 변경 사유를 달아
- * {@code ACTIVE} 로 저장(승인) → 같은 판정이 허용(APPROVED), Keycloak client {@code enabled=true} 로 갱신, 감사 {@code TENANT_PROFILE_UPDATED}
- * 와 프로파일 이력의 {@code change_reason} 에 사유가 남는다. Keycloak·registry 는 WireMock.
+ * 발급 엔진(gate)이 묻는 것에 "꺼진 client" 로 답하고 로그인 요청을 받지 않는다 → 변경 사유를 달아 {@code ACTIVE} 로 저장(승인) →
+ * 같은 물음에 켜진 client 로 답하고 로그인 요청을 받는다. 감사 {@code TENANT_PROFILE_UPDATED} 와 프로파일 이력의
+ * {@code change_reason} 에 사유가 남는다.
+ *
+ * <p>2.0 PR-2.0-2h-1: 1.2 까지는 Keycloak client 의 {@code enabled} 와 토큰 교환 때의 판정({@code /api/internal/v1/oidc-rp/access})을
+ * 보았다. 이제 client 는 프로파일 그 자체라 Keycloak 대역이 없다 — gate 가 실제로 부르는 내부 API 둘(client 조회 · 로그인 요청 등록)을 본다.
  */
-@DisplayName("C-7 승인 — INACTIVE 등록 → RP 로그인 거부, ACTIVE 저장(사유) → 허용·감사·이력 통합 테스트")
+@DisplayName("C-7 승인 — INACTIVE 등록 → 표준 OIDC 로그인 요청 거부, ACTIVE 저장(사유) → 허용·감사·이력 통합 테스트")
 class ServiceApprovalIntegrationTest extends IntegrationTestBase {
 
     private static final String SIG_SECRET = "integration-test-internal-sig-secret";
     private static final String CODE       = "IT_C7_APPROVE";
-    private static final String CLIENT_ID  = "idem-svc-" + CODE;
-    private static final String CLIENTS    = "/admin/realms/idem/clients";
-    private static final String KC_UUID    = "uuid-c7";
-    private static final String USER       = "qim-c7-0001";
     private static final String REASON_ONBOARD = "C-7 onboarding (inactive until approval)";
     private static final String REASON_APPROVE = "C-7 approval: SYSTEM_ADMIN activated the service";
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
-        registry.add("idem.hub.keycloak.base-url", () -> "http://localhost:" + wireMockServer.port());
-        registry.add("idem.hub.keycloak.realm", () -> "idem");
-        registry.add("idem.hub.oidc-rp.provisioner.client-secret", () -> "it-provisioner-secret");
-        registry.add("idem.hub.oidc-rp.issuer", () -> "https://sso.example.org/realms/idem");
         registry.add("idem.hub.gate.internal-sig-secret", () -> SIG_SECRET);
     }
 
@@ -72,44 +53,12 @@ class ServiceApprovalIntegrationTest extends IntegrationTestBase {
 
     private String url(String p) { return "http://localhost:" + port + p; }
 
-    private static ResponseDefinitionBuilder json(int status, String body) {
-        return aResponse().withStatus(status).withHeader("Content-Type", "application/json").withBody(body);
-    }
-
     @BeforeEach
     void setUp() {
-        WireMock.configureFor("localhost", wireMockServer.port());
-        wireMockServer.resetAll();
+        wireMockServer.resetAll();     // 이 테스트는 바깥을 부르지 않는다 — 다른 클래스가 남긴 대역만 치운다
         jdbcTemplate.update("DELETE FROM idem_hub.agency_meta_history WHERE agency_code = ?", CODE);
         jdbcTemplate.update("DELETE FROM idem_hub.agency_webhook_config WHERE agency_code = ?", CODE);
         jdbcTemplate.update("DELETE FROM idem_hub.agency_meta WHERE agency_code = ?", CODE);
-
-        // Keycloak admin API: 토큰 → client 없음 → 생성(201) → 조회되면 enabled=false → 갱신(PUT) 뒤 enabled=true
-        stubFor(post(urlEqualTo("/realms/idem/protocol/openid-connect/token")).willReturn(json(200, "{\"access_token\":\"prov-tok\",\"expires_in\":300}")));
-        stubFor(get(urlPathEqualTo(CLIENTS)).inScenario("c7").whenScenarioStateIs(Scenario.STARTED).willReturn(json(200, "[]")));
-        stubFor(post(urlEqualTo(CLIENTS)).inScenario("c7").whenScenarioStateIs(Scenario.STARTED)
-                .willReturn(aResponse().withStatus(201).withHeader("Location", "http://kc" + CLIENTS + "/" + KC_UUID)).willSetStateTo("created"));
-        stubFor(get(urlPathEqualTo(CLIENTS)).inScenario("c7").whenScenarioStateIs("created").willReturn(json(200, clientJson(false))));
-        stubFor(put(urlEqualTo(CLIENTS + "/" + KC_UUID)).inScenario("c7").whenScenarioStateIs("created")
-                .willReturn(aResponse().withStatus(204)).willSetStateTo("activated"));
-        stubFor(get(urlPathEqualTo(CLIENTS)).inScenario("c7").whenScenarioStateIs("activated").willReturn(json(200, clientJson(true))));
-        stubFor(get(urlEqualTo(CLIENTS + "/" + KC_UUID + "/protocol-mappers/models"))
-                .willReturn(json(200, "[{\"name\":\"idem-identity-provider\"},{\"name\":\"idem-service\"}]")));
-
-        // registry: 소셜 주체 미등록 → 등록 → 사용자 상태·DI
-        stubFor(post(urlPathEqualTo("/api/v1/internal/users/find-by-social-sub")).willReturn(json(404, "{\"code\":\"NOT_FOUND\"}")));
-        stubFor(post(urlPathEqualTo("/api/v1/internal/users/register-social"))
-                .willReturn(json(201, "{\"qimUserId\":\"" + USER + "\",\"status\":\"ACTIVE\",\"isNew\":true}")));
-        stubFor(get(urlPathEqualTo("/api/v1/users/" + USER)).willReturn(json(200, "{\"status\":\"ACTIVE\"}")));
-        stubFor(get(urlPathEqualTo("/api/v1/internal/users/" + USER))
-                .willReturn(json(200, "{\"qimUserId\":\"" + USER + "\",\"status\":\"ACTIVE\",\"nameMasked\":\"홍*동\"}")));
-        stubFor(get(urlPathEqualTo("/api/v1/internal/users/" + USER + "/di"))
-                .willReturn(json(200, "{\"qimUserId\":\"" + USER + "\",\"agencyCode\":\"" + CODE + "\",\"di\":\"di-c7\",\"isNew\":false,\"scheme\":\"PAIRWISE_HMAC\"}")));
-    }
-
-    private static String clientJson(boolean enabled) {
-        return "[{\"id\":\"" + KC_UUID + "\",\"clientId\":\"" + CLIENT_ID + "\",\"enabled\":" + enabled + ","
-                + "\"redirectUris\":[\"https://rp.example.org/login/oauth2/code/idem\"]}]";
     }
 
     private static String profile(String status) {
@@ -134,19 +83,29 @@ class ServiceApprovalIntegrationTest extends IntegrationTestBase {
         return om.readTree(r.getBody());
     }
 
-    /** gate 가 토큰 교환 때 묻는 RP 로그인 판정 — gate 와 같은 규격(내부 서명 HMAC("{cid}:{epoch}")) */
-    private JsonNode access() throws Exception {
-        String cid = "cid-c7-" + UUID.randomUUID().toString().substring(0, 8);
+    /** gate 와 같은 규격의 내부 서명 — HMAC("{cid}:{epoch}") */
+    private static HttpHeaders signed() {
+        String cid = UUID.randomUUID().toString();
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         h.set("X-Correlation-Id", cid);
         h.set("X-Internal-Caller", "idem-gate");
         h.set("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(SIG_SECRET.getBytes(StandardCharsets.UTF_8),
                 cid + ":" + (System.currentTimeMillis() / 1000L)));
-        String body = "{\"clientId\":\"" + CLIENT_ID + "\",\"sub\":\"kc-sub-c7\",\"identityProvider\":\"kakao\",\"acr\":\"1\",\"correlationId\":\"" + cid + "\"}";
-        ResponseEntity<String> r = rest.exchange(url("/api/internal/v1/oidc-rp/access"), HttpMethod.POST, new HttpEntity<>(body, h), String.class);
-        assertThat(r.getStatusCode().value()).as("access body=%s", r.getBody()).isEqualTo(200);   // 거부도 200(allowed=false)
+        return h;
+    }
+
+    /** gate 가 인가 요청을 받을 때 묻는 것 — 이 client 가 있는가, 켜져 있는가 */
+    private JsonNode clientView() throws Exception {
+        ResponseEntity<String> r = rest.exchange(url("/api/internal/v1/oidc/clients/" + CODE), HttpMethod.GET, new HttpEntity<>(signed()), String.class);
+        assertThat(r.getStatusCode().value()).as("client body=%s", r.getBody()).isEqualTo(200);
         return om.readTree(r.getBody());
+    }
+
+    /** gate 가 로그인을 hub 에 맡길 때 부르는 것 — 꺼진 client 의 로그인 요청은 받지 않는다(404) */
+    private ResponseEntity<String> loginRequest() {
+        String body = "{\"tx\":\"c7-" + UUID.randomUUID().toString().replace("-", "") + "\",\"clientId\":\"" + CODE + "\"}";
+        return rest.exchange(url("/api/internal/v1/oidc/login-requests"), HttpMethod.POST, new HttpEntity<>(body, signed()), String.class);
     }
 
     /** 감사는 비동기(@Async) 적재 — 잠깐 기다린다 */
@@ -161,37 +120,35 @@ class ServiceApprovalIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("INACTIVE 등록 → RP 로그인 판정 거부(E-AGENCY-301); 사유를 달아 ACTIVE 저장 → 허용(APPROVED)·Keycloak client enabled·감사·이력 사유")
+    @DisplayName("INACTIVE 등록 → 꺼진 client · 로그인 요청 404; 사유를 달아 ACTIVE 저장 → 켜진 client · 로그인 요청 200 · 감사 · 이력 사유")
     void approvalActivatesService() throws Exception {
-        // ① 승인 전: INACTIVE 로 등록 — Keycloak client 는 enabled=false 로 만들어진다
+        // ① 승인 전: INACTIVE 로 등록 — 프로파일이 곧 client 이고, 꺼져 있다
         ResponseEntity<String> created = putProfile(profile("INACTIVE"), REASON_ONBOARD);
         assertThat(created.getStatusCode().value()).as(created.getBody()).isEqualTo(200);
-        verify(1, postRequestedFor(urlEqualTo(CLIENTS)).withRequestBody(containing("\"clientId\":\"" + CLIENT_ID + "\"")).withRequestBody(containing("\"enabled\":false")));
         assertThat(adminGet("/api/v1/admin/services/" + CODE + "/profile").path("service").path("status").asText()).isEqualTo("INACTIVE");
+        JsonNode before = adminGet("/api/v1/admin/services/" + CODE + "/oidc-client");
+        assertThat(before.path("provisioned").asBoolean()).isTrue();
+        assertThat(before.path("enabled").asBoolean()).isFalse();
 
-        // ② gate 의 판정 요청은 거부 — registry 등록까지 가지 않는다
-        JsonNode denied = access();
-        assertThat(denied.path("allowed").asBoolean()).isFalse();
-        assertThat(denied.path("denyCode").asText()).isEqualTo("E-AGENCY-301");
-        assertThat(denied.path("serviceCode").asText()).isEqualTo(CODE);
-        verify(0, postRequestedFor(urlPathEqualTo("/api/v1/internal/users/register-social")));
+        // ② gate 의 물음: 꺼진 client 다 — 로그인 요청을 받지 않는다
+        assertThat(clientView().path("active").asBoolean()).isFalse();
+        ResponseEntity<String> refused = loginRequest();
+        assertThat(refused.getStatusCode().value()).as(refused.getBody()).isEqualTo(404);
 
-        // ③ 승인: SYSTEM_ADMIN 이 사유를 달아 ACTIVE 저장 — Keycloak client 갱신(enabled=true)
+        // ③ 승인: SYSTEM_ADMIN 이 사유를 달아 ACTIVE 저장
         ResponseEntity<String> approved = putProfile(profile("ACTIVE"), REASON_APPROVE);
         assertThat(approved.getStatusCode().value()).as(approved.getBody()).isEqualTo(200);
-        verify(1, putRequestedFor(urlEqualTo(CLIENTS + "/" + KC_UUID)).withRequestBody(containing("\"enabled\":true")));
         assertThat(adminGet("/api/v1/admin/services/" + CODE + "/profile").path("service").path("status").asText()).isEqualTo("ACTIVE");
         JsonNode client = adminGet("/api/v1/admin/services/" + CODE + "/oidc-client");
         assertThat(client.path("provisioned").asBoolean()).isTrue();
         assertThat(client.path("enabled").asBoolean()).isTrue();
+        assertThat(client.path("clientId").asText()).isEqualTo(CODE);
 
-        // ④ 같은 판정이 허용 — registry 등록·상태·DI 를 거쳐 APPROVED
-        JsonNode allowed = access();
-        assertThat(allowed.path("allowed").asBoolean()).as(allowed.toString()).isTrue();
-        assertThat(allowed.path("serviceCode").asText()).isEqualTo(CODE);
-        assertThat(allowed.path("qimUserId").asText()).isEqualTo(USER);
-        assertThat(allowed.path("state").asText()).isEqualTo("APPROVED");
-        verify(1, postRequestedFor(urlPathEqualTo("/api/v1/internal/users/register-social")));
+        // ④ 같은 물음에 켜진 client 로 답하고, 로그인 요청을 받아 로그인 프런트의 주소를 내준다
+        assertThat(clientView().path("active").asBoolean()).isTrue();
+        ResponseEntity<String> accepted = loginRequest();
+        assertThat(accepted.getStatusCode().value()).as(accepted.getBody()).isEqualTo(200);
+        assertThat(om.readTree(accepted.getBody()).path("loginUrl").asText()).contains("/api/v1/handoff/login/oidc?req=");
 
         // ⑤ 감사: 생성·갱신이 SYSTEM 범주로 남는다(행위자 = 관리자 계정, 자원 = 서비스)
         JsonNode updated = auditPage("TENANT_PROFILE_UPDATED", 1);

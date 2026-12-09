@@ -46,7 +46,7 @@ import org.testcontainers.utility.DockerImageName;
         "idem.kms.enabled=true", "idem.kms.provider=local", "idem.kms.local.master-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",   // 시험용 32바이트
         "idem.gate.hub.internal-sig-secret=flow-it-secret",       // 발급 엔진을 켜면 있어야 뜬다(쓰이지는 않는다 — hub 는 대역)
         "idem.gate.issuer.backchannel-logout.allow-private-hosts=true",      // 로그아웃 토큰을 받는 RP 는 이 테스트가 루프백에 띄운 것이다
-        "idem.kafka.enabled=false", "idem.gate.oidc-front.rate-limit.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
+        "idem.kafka.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
         "idem.trusted-proxies=1",                // 2e-4b: 앞단 프록시 한 겹 — X-Forwarded-For 의 마지막 값이 요청을 보낸 쪽이다(헤더 없이 오면 소켓의 주소)
         "server.forward-headers-strategy=none",  // 겹 수 규칙은 웹 서버의 전달 헤더 처리와 함께 쓰지 못한다 — 어디서 돌려도(Kubernetes 안에서도) 꺼 둔다
         "management.health.redis.enabled=false"})

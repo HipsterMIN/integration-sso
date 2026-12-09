@@ -25,7 +25,7 @@ global:
   env: prod                     # 레이블 environment
   timezone: Asia/Seoul          # 컨테이너 TZ = hub 의 idem.hub.zone
   platformCode: IDEM            # 기관 간 SSO(CAST) 의 sourceAgency
-  # 브라우저가 접근하는 공개 URL (리버스 프록시·Ingress 주소). gate URL 은 표준 OIDC issuer 의 베이스 — 기관 RP 가 보는 issuer = {gate}/realms/idem
+  # 브라우저가 접근하는 공개 URL (리버스 프록시·Ingress 주소). gate URL 이 표준 OIDC 의 issuer 다(경로 없이, 2.0) — 기관 RP 에 이 값을 준다
   publicUrl:
     gate: https://sso.example.org
     hub: https://hub.example.org

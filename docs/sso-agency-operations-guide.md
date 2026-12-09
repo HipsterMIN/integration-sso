@@ -82,7 +82,7 @@ idem:
     api-key: ${IDEM_AGENCY_API_KEY}                                # 옵션 A·이벤트 피드·SDK
     webhook-secret: ${IDEM_WEBHOOK_SECRET}                        # 웹훅 수신 시
   oidc:
-    client-id: idem-svc-AGENCY_001
+    client-id: AGENCY_001                                         # 옵션 C — 서비스 코드
     client-secret: ${IDEM_OIDC_CLIENT_SECRET}                     # 옵션 C
   verify:
     connect-timeout-ms: 3000
@@ -98,8 +98,8 @@ idem:
 
 ```bash
 # 옵션 C — Discovery 가 공개 gate URL 을 issuer 로 내는지
-curl -s https://idem-gate.example.go.kr/realms/idem/.well-known/openid-configuration | jq '.issuer, .token_endpoint'
-# → "https://idem-gate.example.go.kr/realms/idem" 이어야 한다 (내부 Keycloak 주소면 운영기관 설정 오류)
+curl -s https://idem-gate.example.go.kr/.well-known/openid-configuration | jq '.issuer, .token_endpoint'
+# → "https://idem-gate.example.go.kr" 이어야 한다 (경로 없이. 내부 주소가 나오면 운영기관 설정 오류)
 
 # 옵션 A·SDK — 기관 키가 살아 있는지 (401 이면 키·기관 상태 문제)
 curl -s https://idem-hub.example.go.kr/api/v1/agency/gateway/status/AGENCY_001 \
@@ -126,7 +126,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://www.xxxx.go.kr/idem/web
 | 기관 API 키 | 운영기관 `POST /api/v1/admin/agencies/{code}/rotate-key` | 응답에 새 키가 **한 번만** 나온다. 서버는 해시만 저장하므로 다시 볼 수 없다 | 구 키는 즉시 무효 — **병행 기간 없음**. 기관 배포 창을 맞춘 뒤 회전하고, 기관은 새 키를 받는 즉시 재기동 |
 | OIDC client secret | 운영기관 `POST /api/v1/admin/services/{code}/oidc-client/secret` | 응답에 secret 한 번만. 기관 설정 교체 후 재기동 | 시험 중 만든 secret 은 승인 전에 한 번 더 회전한다(온보딩 가이드) |
 | 웹훅 서명 비밀 | 운영기관 `POST /api/v1/admin/agencies/{code}/webhook/rotate-secret` (1.1.1; 콘솔 기관 상세 "웹훅 서명 비밀" 카드) | 응답에 비밀이 **한 번만** 나온다. 서버는 KMS 봉인값과 SHA-256 지문만 저장하고(`GET …/webhook` 으로 지문·회전 시각 확인) 원문은 다시 볼 수 없다. 비밀이 없는 기관에는 발송되지 않는다(`WEBHOOK_DISPATCH_FAILED/NO_SIGNING_SECRET`) | 구 비밀은 즉시 무효 — 기관 수신기는 신·구 두 비밀을 잠시 함께 받도록 만들면 무중단. 1.0.x 는 DB 작업이었다 |
-| 콜백·redirect URI | 운영기관 프로파일 PUT (`protocol.oidc.redirectUris` / `protocol.endpoints.callbackWhitelist`) | `X-Change-Reason` 헤더로 사유 기록 | OIDC_RP 는 저장 시 Keycloak client 가 갱신된다 |
+| 콜백·redirect URI | 운영기관 프로파일 PUT (`protocol.oidc.redirectUris` / `protocol.endpoints.callbackWhitelist`) | `X-Change-Reason` 헤더로 사유 기록 | OIDC_RP 는 프로파일이 곧 client 라 저장하면 바로 반영된다(gate 의 client 캐시가 비는 데 잠깐 걸린다) |
 | CAST 공개키 | 운영기관 `IDEM_HUB_CAST_PRIVATE_KEY` 교체 | 기관은 `GET /api/v1/agency/cast/public-key` 재조회 | 캐시하면 TTL 을 짧게 |
 
 로테이션 주기 권장: API 키·client secret 6개월, 웹훅 비밀 12개월, 유출 의심 시 즉시(§9 런북 D).
@@ -206,7 +206,7 @@ groups:
 
 ```bash
 # 1. 상태 확인 (30초)
-curl -sI https://idem-gate.example.go.kr/realms/idem/.well-known/openid-configuration | head -1
+curl -sI https://idem-gate.example.go.kr/.well-known/openid-configuration | head -1
 curl -sI https://idem-hub.example.go.kr/api/v1/agency/gateway/status/AGENCY_001 -H "X-Agency-Code: AGENCY_001" -H "X-Agency-Key: ${IDEM_AGENCY_API_KEY}" | head -1
 # 2. 기관 화면: "Idem 로그인 일시 중단 — 기관 아이디로 로그인하세요" 배너 (기능 토글)
 # 3. 운영기관 On-call 연락, correlationId 와 시각 전달
@@ -264,7 +264,7 @@ verify·OIDC 콜백은 무상태이므로 일반 롤링 배포로 충분하다. 
 
 ### 6.2 Idem 설치본 (운영기관)
 
-1.0 → 1.1.x 는 이미지 태그만 올리면 Flyway 가 적용된다. 0.x → 1.0 은 `scripts/upgrade/rename-db-1.0.sh` + 첫 기동 자동 이름 변경(`docs/manuals/installation-manual.md` §5). issuer 가 `…/realms/idem` 으로 바뀌는 업그레이드는 기관 RP 설정도 함께 바꿔야 하므로 운영기관이 사전 공지한다.
+1.0 → 1.1.x 는 이미지 태그만 올리면 Flyway 가 적용된다. 0.x → 1.0 은 `scripts/upgrade/rename-db-1.0.sh` + 첫 기동 자동 이름 변경(`docs/manuals/installation-manual.md` §5). issuer 가 바뀌는 업그레이드는 기관 RP 설정도 함께 바꿔야 하므로 운영기관이 사전 공지한다 — 2.0 은 issuer 가 `{gate}/realms/idem` 에서 `{gate}`(경로 없이)로, client_id 가 `idem-svc-{code}` 에서 서비스 코드로 바뀌고 client secret 을 새로 받는다.
 
 **1.1.x → 1.2 는 보수 창이 있다**(Idem 안쪽의 인증 서버 Keycloak 을 24 에서 26 으로 올린다). 운영기관이 3영업일 전과 당일에 공지한다. 중단은 1분 안팎이고 창은 30분으로 잡는다(컨테이너 리허설 측정 — gate 30초·hub 57초, `docs/analysis/keycloak-26-assessment.md` §10.3). **기관 설정은 바뀌지 않는다** — issuer·client_id·client_secret·JWKS 주소가 같고, Discovery 문서와 JWKS 의 kid·공개키도 그대로다. 기관 앱이 겪는 것과 할 일(마지막 줄만 옵션 A, 나머지는 옵션 C — 표준 OIDC 기관):
 

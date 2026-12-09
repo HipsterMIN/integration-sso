@@ -301,19 +301,6 @@ idem.hub:
       "2": L2
       "3": L3
 
-  # ── S6 표준 프로토콜(OIDC_RP): Keycloak 을 숨긴 채 기관 RP 를 붙인다 ──────────────
-  # issuer 는 gate 공개 URL 아래 /realms/{realm} — Keycloak 의 KC_HOSTNAME(=gate 공개 URL; 24 는 KC_HOSTNAME_URL)과 같아야 한다.
-  # Keycloak client 는 Idem 이 Service Profile(protocol.oidc)에서 프로비저닝한다(콘솔 조작 없음).
-  oidc-rp:
-    enabled: ${IDEM_HUB_OIDC_RP_ENABLED:true}
-    issuer: ${IDEM_OIDC_ISSUER:${IDEM_PUBLIC_URL_GATE:http://localhost:8081}/realms/${KEYCLOAK_REALM:idem}}
-    client-id-prefix: idem-svc-
-    provisioner:
-      # realm-management(manage-clients·view-clients)만 가진 서비스 계정 — 관리자 비밀번호는 앱이 쓰지 않는다
-      client-id: ${KEYCLOAK_PROVISIONER_CLIENT_ID:idem-provisioner}
-      client-secret: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:}
-      connect-timeout-ms: 3000
-      read-timeout-ms: 5000
     # NOTE(P1): Kafka 인증 이벤트 토픽은 idem.hub.kafka.topic-auth-events 로 통일.
     # KeycloakOidcService / NonOidcAuthService 모두 ${idem.hub.kafka.topic-auth-events} 참조.
     # 이전에 있던 idem.hub.keycloak.auth-events-topic 키는 제거 — idem.hub.kafka.topic-auth-events 사용.
@@ -403,6 +390,7 @@ idem.hub:
 
   # ── 2.0 자체 발급 엔진(gate)의 로그인 위임 (PR-2.0-2d-2, docs/oidc-issuer-design.md §4) ──────
   # issuer = gate 의 공개 주소(경로 없이). 로그인 프런트는 표준 OIDC 로그인의 결과를 {issuer}/oidc/login/callback 으로 돌려보낸다.
+  # 관리 API 가 기관에 알려 줄 issuer · Discovery 주소도 이 값이다(2h-1 — 표준 OIDC 의 client 는 프로파일 그 자체, client_id 는 서비스 코드).
   # gate 의 idem.gate.issuer.issuer 와 같은 값이어야 한다 — 둘 다 IDEM_PUBLIC_URL_GATE 에서 온다(새 입력값 없음).
   # 이 주소는 gate 가 요청에 실어 보내지 않는다: 로그인 결과가 갈 곳을 요청 본문이 정하게 두지 않는다.
   oidc:

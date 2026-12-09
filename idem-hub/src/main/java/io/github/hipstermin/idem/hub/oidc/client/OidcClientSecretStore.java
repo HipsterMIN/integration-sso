@@ -5,6 +5,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 표준 OIDC client 의 secret — <b>해시만</b> 둔다({@code idem_hub.oidc_client_secret}, 설계 문서 §6.5).
  *
  * <p>secret 은 무작위 고엔트로피 값이라 느린 해시가 필요 없다 — SHA-256(hex) 이고, 대조는 gate 가 상수 시간으로 한다.
- * 원문은 회전 응답에서 한 번 보이고 어디에도 남지 않는다.
+ * 원문은 hub 가 만들어({@link OidcClientAdminService}) 발급 응답에서 한 번 보이고 어디에도 남지 않는다.
  *
  * <p><b>겹침</b>: 회전할 때 바로 앞의 secret 을 {@code overlap} 동안 함께 받는다(0 이면 바로 끝낸다). 겹치는 옛 secret 은 하나뿐이다 —
  * 그보다 오래된 것은 회전하는 순간 지운다. 그래서 한 client 가 받는 secret 은 많아야 둘이다.
@@ -74,6 +75,17 @@ public class OidcClientSecretStore {
                  WHERE service_code = ? AND (expires_at IS NULL OR expires_at > ?)
                  ORDER BY (expires_at IS NULL) DESC, created_at DESC
                 """, String.class, serviceCode, Timestamp.from(now));
+    }
+
+    /** 지금의 secret(겹침으로 물러나지 않은 것)을 발급한 때 — 발급 전이면 비어 있다. 관리 화면이 "발급했는가 · 언제" 를 보여 준다. */
+    @Transactional(readOnly = true)
+    public Optional<Instant> currentIssuedAt(String serviceCode) {
+        List<Timestamp> rows = jdbc.queryForList("""
+                SELECT created_at FROM idem_hub.oidc_client_secret
+                 WHERE service_code = ? AND expires_at IS NULL
+                 ORDER BY created_at DESC LIMIT 1
+                """, Timestamp.class, serviceCode);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0).toInstant());
     }
 
     /** 이 서비스의 secret 을 전부 지운다 — 표준 OIDC 를 그만 쓰는 서비스의 옛 secret 이 뒤에 되살아나지 않게. */
