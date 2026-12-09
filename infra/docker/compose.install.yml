@@ -30,6 +30,10 @@ x-app-common: &app-common
   REDIS_HOST: redis
   REDIS_PORT: "6379"
   IDEM_KAFKA_ENABLED: "false"
+  # 2.0 2e-4b: 앱 앞에 놓인 프록시의 겹 수 — 요청 한도의 열쇠와 감사에 남는 주소를 정한다. 이 설치본은 앱의 포트를 바로 여니 0 이다.
+  # 앞에 리버스 프록시를 두면(프록시가 X-Forwarded-For 를 붙인다) 그 겹 수로 바꾸고, 앱의 포트는 프록시에서만 닿게 한다 —
+  # 바로 닿는 요청은 헤더를 지어낼 수 있다. 실제보다 크게 적어도 그렇다. 0 으로 둔 채 프록시 뒤에 두면 모든 요청이 프록시의 주소로 세어진다
+  IDEM_TRUSTED_PROXIES: ${IDEM_TRUSTED_PROXIES:-0}
   TZ: ${IDEM_TZ:-Asia/Seoul}
   # 1.0.1 (3차 점검 M6): 운영 프로파일 — application-prod.yml(WARN 로깅, health 상세 비공개, actuator flyway/features 비노출, 보안 헤더).
   # 진단을 위해 잠시 기본 프로파일로 올리려면 install.env 에 IDEM_SPRING_PROFILE=default

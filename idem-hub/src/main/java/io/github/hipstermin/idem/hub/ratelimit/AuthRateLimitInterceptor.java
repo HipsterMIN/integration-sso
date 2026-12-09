@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.hub.ratelimit;
 
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
+import io.github.hipstermin.idem.common.web.ClientAddress;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -152,7 +153,8 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
         }
 
             // ③ 일별 검사
-            currentDaily = incrementAndGet(dailyKeyFor(clientIp), dailyLimit, 90000); // 25h
+            // ③ 일별 검사 — 한도가 0 이하면 세지 않는다(기본: 기관의 이용자가 한 주소로 몰려온다)
+            currentDaily = dailyLimit > 0 ? incrementAndGet(dailyKeyFor(clientIp), dailyLimit, 90000) : 0; // 25h
         } catch (RateLimitBackendUnavailable e) {
             // D2 fail-secure: Redis 를 못 세면 인증 API 를 열어 두지 않는다 — 503 + 감사 기록
             log.error("[AuthRateLimit] Redis 장애 — 안전 우선 거부(503): ip={} path={} err={}",
@@ -171,7 +173,7 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
             writeUnavailableResponse(response);
             return false;
         }
-        if (currentDaily > dailyLimit) {
+        if (dailyLimit > 0 && currentDaily > dailyLimit) {
             log.warn("[AuthRateLimit] 일별 한도 초과: ip={} path={} count={}/day limit={}",
                     clientIp, path, currentDaily, dailyLimit);
             writeRateLimitResponse(response, dailyLimit, 0, 86400);
@@ -181,8 +183,10 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
         // ④ Rate Limit 헤더 추가 (정상 응답)
         response.setHeader("X-RateLimit-Limit-Second", String.valueOf(tpsLimit));
         response.setHeader("X-RateLimit-Remaining-Second", String.valueOf(Math.max(0, tpsLimit - currentTps)));
-        response.setHeader("X-RateLimit-Limit-Day", String.valueOf(dailyLimit));
-        response.setHeader("X-RateLimit-Remaining-Day", String.valueOf(Math.max(0, dailyLimit - currentDaily)));
+        if (dailyLimit > 0) {
+            response.setHeader("X-RateLimit-Limit-Day", String.valueOf(dailyLimit));
+            response.setHeader("X-RateLimit-Remaining-Day", String.valueOf(Math.max(0, dailyLimit - currentDaily)));
+        }
 
         return true;
     }
@@ -268,16 +272,9 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
      * <p>우선순위: X-Forwarded-For (첫 번째 IP) → X-Real-IP → RemoteAddr
      */
     private String extractClientIp(HttpServletRequest request) {
-        String xForwardedFor = request.getHeader("X-Forwarded-For");
-        if (xForwardedFor != null && !xForwardedFor.isBlank()) {
-            // "client, proxy1, proxy2" 형식에서 첫 번째 IP만 추출
-            return xForwardedFor.split(",")[0].trim();
-        }
-        String xRealIp = request.getHeader("X-Real-IP");
-        if (xRealIp != null && !xRealIp.isBlank()) {
-            return xRealIp.trim();
-        }
-        return request.getRemoteAddr();
+        // 2.0 2e-4b: X-Forwarded-For 의 첫 값 · X-Real-IP 는 요청이 적어 보내는 값이다. 그것을 열쇠로 쓰면 헤더 하나로 한도를 피해 가고,
+        // 남의 주소의 한도를 대신 써 버릴 수도 있다. 필터(ClientAddressFilter)가 정해 둔 주소를 쓴다
+        return ClientAddress.of(request);
     }
 
     // ── Redis 키 생성 ─────────────────────────────────────────────────────

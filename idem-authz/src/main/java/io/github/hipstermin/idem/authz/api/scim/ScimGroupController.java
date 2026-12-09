@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.authz.api.scim;
 
 import io.github.hipstermin.idem.authz.application.ScimGroupService;
+import io.github.hipstermin.idem.common.web.ClientAddress;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -68,8 +69,6 @@ public class ScimGroupController {
     }
 
     private String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) return xff.split(",")[0].trim();
-        return request.getRemoteAddr();
+        return ClientAddress.of(request);          // 2.0 2e-4b: 앞단 프록시의 겹 수로 정한 주소(첫 X-Forwarded-For 값을 믿지 않는다)
     }
 }

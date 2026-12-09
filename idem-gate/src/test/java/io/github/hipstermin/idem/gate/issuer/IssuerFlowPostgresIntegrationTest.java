@@ -47,6 +47,8 @@ import org.testcontainers.utility.DockerImageName;
         "idem.gate.hub.internal-sig-secret=flow-it-secret",       // 발급 엔진을 켜면 있어야 뜬다(쓰이지는 않는다 — hub 는 대역)
         "idem.gate.issuer.backchannel-logout.allow-private-hosts=true",      // 로그아웃 토큰을 받는 RP 는 이 테스트가 루프백에 띄운 것이다
         "idem.kafka.enabled=false", "idem.gate.oidc-front.rate-limit.enabled=false", "idem.gate.keycloak.allow-empty-client-secret=true",
+        "idem.trusted-proxies=1",                // 2e-4b: 앞단 프록시 한 겹 — X-Forwarded-For 의 마지막 값이 요청을 보낸 쪽이다(헤더 없이 오면 소켓의 주소)
+        "server.forward-headers-strategy=none",  // 겹 수 규칙은 웹 서버의 전달 헤더 처리와 함께 쓰지 못한다 — 어디서 돌려도(Kubernetes 안에서도) 꺼 둔다
         "management.health.redis.enabled=false"})
 @DisplayName("발급 엔진 — gate 전체 + 실제 PostgreSQL · Redis(hub 만 대역): 같은 흐름, 그리고 로그인 왕복의 저장, 기존 경로와 보안 헤더")
 class IssuerFlowPostgresIntegrationTest extends IssuerFlowContract {
@@ -160,6 +162,36 @@ class IssuerFlowPostgresIntegrationTest extends IssuerFlowContract {
             }
         }
         assertThat(auditOutboxRows()).as("감사 줄이 비지 않는다 — hub 로 넘어가지 않았다").isZero();
+    }
+
+    /** 프록시를 거쳐 온 토큰 요청 — {@code forwardedFor} 의 마지막 값이 프록시가 붙인 주소다. */
+    private java.net.http.HttpResponse<String> tokenVia(String forwardedFor, String clientId, String secret) throws Exception {
+        java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(base() + "/oauth2/token"))
+                .header("Content-Type", "application/x-www-form-urlencoded").header("X-Forwarded-For", forwardedFor)
+                .header("Authorization", "Basic " + java.util.Base64.getEncoder().encodeToString((clientId + ":" + secret).getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&refresh_token=no-such-token")).build();
+        return java.net.http.HttpClient.newHttpClient().send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    @DisplayName("client 인증 실패는 한 주소에서 분당 한도(30)까지만 감사에 적힌다 — 넘긴 실패에도 답은 같고(401), 그 주소의 맞는 secret 은 그대로 인증을 지난다"
+            + "(같은 주소를 쓰는 다른 기관이 막히지 않는다). 주소는 프록시가 붙인 값이다 — 요청이 앞에 적어 보낸 값을 바꿔도 같은 주소로 센다")
+    void clientAuthFailuresAreAuditedUpToTheBudgetPerAddress() throws Exception {
+        while (java.time.Instant.now().getEpochSecond() % 60 > 45) Thread.sleep(500);        // 창(분)의 경계를 걸치지 않게
+        String address = "198.51.100.77";
+        for (int i = 0; i < 35; i++) {
+            assertThat(tokenVia("203.0.113." + i + ", " + address, "svc-a", "wrong-secret-" + i).statusCode()).as("%d번째", i + 1).isEqualTo(401);
+        }
+
+        // 실패를 한도보다 많이 낸 주소에서도 맞는 secret 은 인증을 지난다 — 요청의 잘못(모르는 refresh 토큰)으로 답한다
+        assertThat(tokenVia("203.0.113.200, " + address, "svc-a", SECRET_A).statusCode()).isEqualTo(400);
+        // 다른 주소의 실패는 따로 센다 — 한도를 넘긴 주소를 앞에 적어 보내도
+        assertThat(tokenVia(address + ", 198.51.100.78", "svc-a", "wrong-secret").statusCode()).isEqualTo(401);
+
+        // 감사에는 그 주소의 실패가 30건만 남는다
+        assertThat(audited(IssuerAuditEvent.CLIENT_AUTH_FAILED)).filteredOn(e -> address.equals(e.sourceIp())).hasSize(30);
+        assertThat(audited(IssuerAuditEvent.CLIENT_AUTH_FAILED)).filteredOn(e -> "198.51.100.78".equals(e.sourceIp())).hasSize(1);
+        assertThat(redis.keys("idem:gate:issuer-rl:authfail:" + address + ":*")).hasSize(1);
     }
 
     @Test

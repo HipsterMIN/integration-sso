@@ -114,6 +114,15 @@ idem.gate:
   issuer:
     enabled: ${IDEM_GATE_ISSUER_ENABLED:false}
     issuer: ${IDEM_PUBLIC_URL_GATE:http://localhost:8081}     # issuer 식별자 = gate 의 공개 주소(경로 없이)
+    # 발급 엔진 엔드포인트의 요청 한도(2e-4b). 열쇠는 요청을 보낸 쪽의 주소다(ClientAddressFilter 가 정한다 — docs/install-inputs.md 의 IDEM_TRUSTED_PROXIES).
+    # 기본은 넉넉하다 — 토큰 엔드포인트는 기관의 서버가 부르고(한 기관이 한 주소), 인가 · 로그아웃에는 한 기관의 이용자가 같은 주소로 온다.
+    # client 인증 실패는 한 주소에서 분당 이 수까지만 감사에 적는다. 넘긴 실패에는 답만 한다 — 요청을 막지는 않는다
+    # (주소로 막으면 같은 주소를 쓰는 다른 기관이, client 로 막으면 아무나 그 기관을 막을 수 있다).
+    rate-limit:
+      enabled: ${IDEM_GATE_ISSUER_RL_ENABLED:true}
+      per-second: ${IDEM_GATE_ISSUER_RL_PER_SECOND:100}
+      per-minute: ${IDEM_GATE_ISSUER_RL_PER_MINUTE:3000}
+      audited-client-auth-failures-per-minute: ${IDEM_GATE_ISSUER_RL_AUDITED_AUTH_FAILURES:30}
     keys:
       rotation: ${IDEM_GATE_ISSUER_KEY_ROTATION:90d}          # 서명 키를 쓰는 기간
       announce: ${IDEM_GATE_ISSUER_KEY_ANNOUNCE:24h}          # 다음 키를 JWKS 에 올려 두기만 하는 기간

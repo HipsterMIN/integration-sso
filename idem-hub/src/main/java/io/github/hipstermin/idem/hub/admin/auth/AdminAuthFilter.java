@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.admin.auth;
 import io.github.hipstermin.idem.common.error.ErrorResponse;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
+import io.github.hipstermin.idem.common.web.ClientAddress;
 import io.github.hipstermin.idem.common.web.RequestPath;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -118,9 +119,8 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     }
 
     public static String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) return xff.split(",")[0].trim();
-        return request.getRemoteAddr();
+        // 2.0 2e-4b: X-Forwarded-For 의 첫 값은 요청이 적어 보내는 값이다 — 필터(ClientAddressFilter)가 정해 둔 주소를 쓴다
+        return ClientAddress.of(request);
     }
 
     private void reject(HttpServletResponse response, PlatformErrorCode code, String detail) throws IOException {

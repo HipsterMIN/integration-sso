@@ -5,6 +5,7 @@ import io.github.hipstermin.idem.authz.api.dto.AssignmentRuleRequest;
 import io.github.hipstermin.idem.authz.api.dto.AssignmentRuleResponse;
 import io.github.hipstermin.idem.authz.api.dto.ServiceAccessResponse;
 import io.github.hipstermin.idem.authz.application.AssignmentRuleService;
+import io.github.hipstermin.idem.common.web.ClientAddress;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -88,8 +89,6 @@ public class AssignmentRuleController {
     }
 
     private String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) return xff.split(",")[0].trim();
-        return request.getRemoteAddr();
+        return ClientAddress.of(request);          // 2.0 2e-4b: 앞단 프록시의 겹 수로 정한 주소(첫 X-Forwarded-For 값을 믿지 않는다)
     }
 }

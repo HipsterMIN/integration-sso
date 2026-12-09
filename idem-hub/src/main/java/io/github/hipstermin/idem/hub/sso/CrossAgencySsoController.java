@@ -5,6 +5,7 @@ import io.github.hipstermin.idem.common.domain.HandoffTicket;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
+import io.github.hipstermin.idem.common.web.ClientAddress;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import io.github.hipstermin.idem.hub.handoff.HandoffIssueCommand;
 import io.github.hipstermin.idem.hub.handoff.HandoffService;
@@ -352,10 +353,6 @@ public class CrossAgencySsoController {
     }
 
     private String extractClientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return ClientAddress.of(request);          // 2.0 2e-4b: 앞단 프록시의 겹 수로 정한 주소(첫 X-Forwarded-For 값을 믿지 않는다)
     }
 }

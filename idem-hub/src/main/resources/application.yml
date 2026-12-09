@@ -150,16 +150,15 @@ idem.hub:
     # ⚠️ F-01 독립 환경변수: IDEM_HUB_AUTH_RL_ENABLED (F-02의 IDEM_HUB_RATE_LIMIT_ENABLED와 분리)
     rate-limit:
       enabled:    ${IDEM_HUB_AUTH_RL_ENABLED:true}
-      # TPS: 초당 최대 요청 수 (IP 단위)
-      # 기본 20 req/s — 정상 사용자는 버튼 1회 클릭 시 1~3 req 발생
-      # NICE 인증 flow: URL 발급(1) + 결과 조회(1) = 2 req
-      tps:        ${IDEM_HUB_AUTH_RL_TPS:20}
-      # 분당 최대 요청 수 (IP 단위)
-      # 기본 100 req/min — 연속 재시도 허용 범위
-      per-minute: ${IDEM_HUB_AUTH_RL_PER_MIN:100}
-      # 일별 최대 요청 수 (IP 단위)
-      # 기본 1000 req/day — 하루 인증 시도 횟수 제한
-      daily:      ${IDEM_HUB_AUTH_RL_DAILY:1000}
+      # 2.0 2e-4b: 기본값을 넉넉하게 했다(종전 20 · 100 · 1000). 열쇠는 요청을 보낸 쪽의 주소인데, 한 기관의 이용자는 같은 주소(NAT)로
+      # 몰려온다 — 종전 값은 직원 수백 명인 기관의 아침 로그인을 막는다. 주소는 ClientAddressFilter 가 정한다(X-Forwarded-For 첫 값이 아니다 — docs/install-inputs.md 의 IDEM_TRUSTED_PROXIES).
+      # 계정을 두드리는 것은 계정 쪽 장치(관리자 잠금 · 본인확인 제공자)가 막는다. 조이려면 아래 환경변수로.
+      # TPS: 초당 최대 요청 수 (주소 단위)
+      tps:        ${IDEM_HUB_AUTH_RL_TPS:100}
+      # 분당 최대 요청 수 (주소 단위)
+      per-minute: ${IDEM_HUB_AUTH_RL_PER_MIN:3000}
+      # 일별 최대 요청 수 (주소 단위) — 0 이면 세지 않는다(기본)
+      daily:      ${IDEM_HUB_AUTH_RL_DAILY:0}
 
   # ── F4.8 (Sprint β-2) 내부 호출자 인증 ─────────────────────────────────
   # /api/v1/fe-session (POST), /api/v1/fe-session/conversion (POST) 호출 시
