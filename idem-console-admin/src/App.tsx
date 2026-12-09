@@ -7,6 +7,7 @@ import { Services } from './pages/Services';
 import { ServiceDetail } from './pages/ServiceDetail';
 import { Audit } from './pages/Audit';
 import { Admins } from './pages/Admins';
+import { LocalAccounts } from './pages/LocalAccounts';
 import { Tenants } from './pages/Tenants';
 import { Ops } from './pages/Ops';
 import { Anomalies } from './pages/Anomalies';
@@ -28,6 +29,7 @@ export function App() {
   else if (head === 'audit') page = <Audit />;
   else if (head === 'anomalies') page = <Anomalies />;
   else if (head === 'admins' && isGlobalSystemAdmin(me)) page = <Admins />;
+  else if (head === 'local-accounts' && isGlobalSystemAdmin(me)) page = <LocalAccounts />;
   else if (head === 'tenants') page = <Tenants />;
   else if (head === 'ops' && !me.tenantCode) page = <Ops />;
   else if (head === 'consents' && !me.tenantCode) page = <Consents />;
@@ -48,6 +50,7 @@ export function App() {
           {nav('/audit', '감사')}
           {nav('/anomalies', '이상 징후')}
           {!me.tenantCode && nav('/consents', '동의 항목')}
+          {isGlobalSystemAdmin(me) && nav('/local-accounts', '이용자 계정')}
           {isGlobalSystemAdmin(me) && nav('/admins', '관리자')}
           {!me.tenantCode && ai?.enabled && nav('/ops', 'AI 운영')}
         </nav>
