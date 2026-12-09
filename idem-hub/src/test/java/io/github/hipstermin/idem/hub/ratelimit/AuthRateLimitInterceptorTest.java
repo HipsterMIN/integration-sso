@@ -103,6 +103,49 @@ class AuthRateLimitInterceptorTest {
         then(auditLogPublisher).should(never()).publish(any());
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("(2e-4b) 열쇠는 정해 둔 요청 주소다 — X-Forwarded-For 의 첫 값과 X-Real-IP 는 요청이 적어 보내는 값이라 쓰지 않는다")
+    void keyIsTheResolvedAddress_notWhatTheRequestClaims() throws Exception {
+        given(redisTemplate.execute(any(RedisScript.class), any(RedisSerializer.class), any(RedisSerializer.class),
+                anyList(), any(), any())).willReturn(1L);
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/auth/x");
+        req.setRemoteAddr("10.0.0.7");
+        req.addHeader("X-Forwarded-For", "1.2.3.4, 203.0.113.7");
+        req.addHeader("X-Real-IP", "5.6.7.8");
+
+        sut.preHandle(req, new MockHttpServletResponse(), new Object());        // 주소를 정하는 필터를 거치지 않았다 — 소켓의 주소
+        req.setAttribute(io.github.hipstermin.idem.common.web.ClientAddress.ATTRIBUTE, "203.0.113.7");   // 필터가 정해 둔 값(프록시 한 겹)
+        sut.preHandle(req, new MockHttpServletResponse(), new Object());
+
+        ArgumentCaptor<java.util.List<String>> keys = ArgumentCaptor.forClass(java.util.List.class);
+        then(redisTemplate).should(org.mockito.Mockito.times(6)).execute(any(RedisScript.class), any(RedisSerializer.class),
+                any(RedisSerializer.class), keys.capture(), any(), any());
+        java.util.List<String> all = keys.getAllValues().stream().map(k -> k.get(0)).toList();
+        assertThat(all.subList(0, 3)).allMatch(k -> k.contains("10.0.0.7"));
+        assertThat(all.subList(3, 6)).allMatch(k -> k.contains("203.0.113.7"));
+        assertThat(all).noneMatch(k -> k.contains("1.2.3.4") || k.contains("5.6.7.8"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("(2e-4b) 일별 한도가 0 이면(기본) 일별로는 세지 않는다 — 초 · 분만 세고 일별 헤더도 없다")
+    void dailyLimitOff() throws Exception {
+        ReflectionTestUtils.setField(sut, "dailyLimit", 0);
+        given(redisTemplate.execute(any(RedisScript.class), any(RedisSerializer.class), any(RedisSerializer.class),
+                anyList(), any(), any())).willReturn(7L);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+
+        boolean allowed = sut.preHandle(new MockHttpServletRequest("POST", "/api/v1/auth/x"), res, new Object());
+
+        assertThat(allowed).isTrue();
+        then(redisTemplate).should(org.mockito.Mockito.times(2)).execute(any(RedisScript.class), any(RedisSerializer.class),
+                any(RedisSerializer.class), anyList(), any(), any());
+        assertThat(res.getHeader("X-RateLimit-Remaining-Second")).isEqualTo("13");
+        assertThat(res.getHeader("X-RateLimit-Limit-Day")).isNull();
+        assertThat(res.getHeader("X-RateLimit-Remaining-Day")).isNull();
+    }
+
     @Test
     @DisplayName("직렬화기 상수는 문자열형이다 (회귀 방지)")
     void serializerIsString() {

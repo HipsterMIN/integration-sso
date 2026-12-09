@@ -1,10 +1,13 @@
 package io.github.hipstermin.idem.gate.issuer.audit;
 
+import io.github.hipstermin.idem.common.web.ClientAddress;
 import io.github.hipstermin.idem.gate.issuer.login.IdemUserAuthentication;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
 import io.github.hipstermin.idem.gate.issuer.token.AccessDeniedByHub;
 import io.github.hipstermin.idem.gate.issuer.token.TemporarilyUnavailable;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.Base64;
@@ -47,7 +50,7 @@ import org.springframework.security.web.authentication.AuthenticationSuccessHand
  * <p>프레임워크는 코드 교환의 PKCE 검사(모르는 코드 · 틀린 verifier)를 client 인증 단계에서 한다. 그래서 그 거절은 client 인증의
  * 실패 처리기로 온다 — 오류 코드({@code invalid_grant})로 가려 토큰 요청의 거절로 적는다.
  *
- * <p>요청이 온 주소는 소켓의 것이다 — 앞단 프록시를 읽는 규칙은 요청 한도와 함께 정한다(2e-4b).
+ * <p>요청이 온 주소는 {@link ClientAddress} 가 정한 것이다 — 요청 한도의 열쇠와 같은 값이다(2e-4b).
  */
 public class TokenEndpointAudit {
 
@@ -84,7 +87,7 @@ public class TokenEndpointAudit {
         IssuerAuditEvent.Builder event = login != null ? IssuerAuditEvent.of(IssuerAuditEvent.TOKEN_ISSUED, audit.now(), login)
                 : IssuerAuditEvent.ofClient(IssuerAuditEvent.TOKEN_ISSUED, audit.now(), clientId);
         if (authorization != null) event.authorization(authorization.getId());
-        audit.record(event.sourceIp(request.getRemoteAddr()).with("grant", AuthorizationGrantType.AUTHORIZATION_CODE.getValue())
+        audit.record(event.sourceIp(ClientAddress.of(request)).with("grant", AuthorizationGrantType.AUTHORIZATION_CODE.getValue())
                 .with("scope", String.join(" ", token.getAccessToken().getScopes())).build());
     }
 
@@ -104,7 +107,7 @@ public class TokenEndpointAudit {
                     // 요청이 댄 이름이 곧 인증을 마친 client 다
                     event = deniedEvent(request, claimedClient(request), error.getErrorCode());
                 }
-                audit.record(event.sourceIp(request.getRemoteAddr()).with("error", error.getErrorCode())
+                audit.record(event.sourceIp(ClientAddress.of(request)).with("error", error.getErrorCode())
                         .with("grant", known(request.getParameter(OAuth2ParameterNames.GRANT_TYPE))).build());
             }
             next.onAuthenticationFailure(request, response, exception);
@@ -126,12 +129,29 @@ public class TokenEndpointAudit {
             IssuerAuditEvent.Builder event = OAuth2ErrorCodes.INVALID_CLIENT.equals(code)
                     ? IssuerAuditEvent.ofClient(IssuerAuditEvent.CLIENT_AUTH_FAILED, audit.now(), claimed).failure(code)
                     : deniedEvent(request, claimed, code);
-            audit.record(event.sourceIp(request.getRemoteAddr()).with("error", code)
+            audit.record(event.sourceIp(ClientAddress.of(request)).with("error", code)
                     .with("grant", known(request.getParameter(OAuth2ParameterNames.GRANT_TYPE))).with("endpoint", request.getRequestURI()).build());
-            ServletServerHttpResponse out = new ServletServerHttpResponse(response);
-            out.setStatusCode(OAuth2ErrorCodes.INVALID_CLIENT.equals(code) ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST);
-            errors.write(new OAuth2Error(code), null, out);
+            answerClientError(response, code);
         };
+    }
+
+    /**
+     * client 인증의 실패에 답만 한다 — 적지 않는다. 한 주소의 인증 실패가 분당 한도를 넘긴 뒤에 쓴다(2e-4b, {@code ClientAuthFailures}).
+     * 답은 {@link #clientRejected()} 와 같다.
+     */
+    public AuthenticationFailureHandler clientRejectedUnrecorded() {
+        return (request, response, exception) -> {
+            SecurityContextHolder.clearContext();
+            OAuth2Error error = exception instanceof OAuth2AuthenticationException oauth ? oauth.getError()
+                    : new OAuth2Error(OAuth2ErrorCodes.INVALID_CLIENT);
+            answerClientError(response, error.getErrorCode());
+        };
+    }
+
+    private void answerClientError(HttpServletResponse response, String code) throws IOException {
+        ServletServerHttpResponse out = new ServletServerHttpResponse(response);
+        out.setStatusCode(OAuth2ErrorCodes.INVALID_CLIENT.equals(code) ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST);
+        errors.write(new OAuth2Error(code), null, out);
     }
 
     /**
@@ -162,7 +182,7 @@ public class TokenEndpointAudit {
                 if (login != null) {
                     // 폐기를 청한 것은 RP 다 — 누구의 토큰인지로 적고(이용자로 찾으면 나온다), 청한 쪽은 따로 남긴다
                     audit.record(IssuerAuditEvent.of(IssuerAuditEvent.TOKEN_REVOKED, audit.now(), login).authorization(authorization.getId())
-                            .sourceIp(request.getRemoteAddr()).with("requestedBy", "client").build());
+                            .sourceIp(ClientAddress.of(request)).with("requestedBy", "client").build());
                 }
             }
             response.setStatus(HttpStatus.OK.value());

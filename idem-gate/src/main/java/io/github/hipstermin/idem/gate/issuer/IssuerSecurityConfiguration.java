@@ -12,6 +12,7 @@ import io.github.hipstermin.idem.gate.issuer.hub.HubHttpGateway;
 import io.github.hipstermin.idem.gate.issuer.hub.HubUnavailableFilter;
 import io.github.hipstermin.idem.gate.issuer.key.IdemJwtDecoder;
 import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
+import io.github.hipstermin.idem.gate.issuer.limit.ClientAuthFailures;
 import io.github.hipstermin.idem.gate.issuer.login.AuthorizationRequestRules;
 import io.github.hipstermin.idem.gate.issuer.login.HubLoginEntryPoint;
 import io.github.hipstermin.idem.gate.issuer.login.LoginReturnFilter;
@@ -23,6 +24,7 @@ import io.github.hipstermin.idem.gate.issuer.token.IdemUserInfoMapper;
 import io.github.hipstermin.idem.gate.issuer.token.OwnTokenIntrospection;
 import io.github.hipstermin.idem.gate.issuer.token.TemporarilyUnavailable;
 import java.time.Clock;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -52,6 +54,7 @@ import org.springframework.security.oauth2.server.authorization.web.authenticati
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ErrorAuthenticationFailureHandler;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2RefreshTokenAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
@@ -107,11 +110,20 @@ public class IssuerSecurityConfiguration {
         return new LoginTxCookies(props.issuer());
     }
 
+    /**
+     * client 인증의 실패 — 적고 답한다. 한 주소의 실패가 분당 한도를 넘기면 답만 한다(2e-4b). 한도를 두지 않은 구성(작은 시험 구성)에서는
+     * 언제나 적는다.
+     */
+    private static AuthenticationFailureHandler clientRejected(ObjectProvider<ClientAuthFailures> failures, TokenEndpointAudit tokenAudit) {
+        ClientAuthFailures counter = failures.getIfAvailable();
+        return counter == null ? tokenAudit.clientRejected() : counter.capping(tokenAudit.clientRejected(), tokenAudit.clientRejectedUnrecorded());
+    }
+
     @Bean
     @Order(0)
     SecurityFilterChain issuerChain(HttpSecurity http, IssuerProperties props, HubGateway hub, LoginTxStore txs, LoginTxCookies cookies,
                                     IdemAuthorizationService authorizations, SigningKeyRegistry keys, JwtEncoder jwtEncoder,
-                                    IssuerAudit audit) throws Exception {
+                                    IssuerAudit audit, ObjectProvider<ClientAuthFailures> clientAuthFailures) throws Exception {
         CryptoProvider crypto = CryptoProviders.current();
         // 토큰 · 폐기 엔드포인트와 client 인증의 사건을 감사로(2e-4a) — 프레임워크의 처리기를 감싸 먼저 적고 넘긴다
         TokenEndpointAudit tokenAudit = new TokenEndpointAudit(audit, authorizations);
@@ -139,7 +151,7 @@ public class IssuerSecurityConfiguration {
                                     providers.removeIf(p -> !(p instanceof ClientSecretAuthenticationProvider));
                                     providers.forEach(p -> ((ClientSecretAuthenticationProvider) p).setPasswordEncoder(secrets));
                                 })
-                                .errorResponseHandler(tokenAudit.clientRejected()))
+                                .errorResponseHandler(clientRejected(clientAuthFailures, tokenAudit)))
                         // 이 설정은 기본 검증기(redirect_uri · scope)를 "대체" 한다 — 기본 검증기 뒤에 붙인다
                         .authorizationEndpoint(authorize -> authorize.authorizationCodeRequestAuthenticationValidator(
                                 new OAuth2AuthorizationCodeRequestAuthenticationValidator().andThen(new AuthorizationRequestRules())))
