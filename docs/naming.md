@@ -51,6 +51,8 @@ Gradle 태스크 경로는 그대로 따라간다 (`:ido:bootJar` → `:idem-hub
 
 아래는 **런타임 식별자**라 코드·설정·데이터를 함께 옮겨야 해 3단계에서 제외했던 것이다. **4b 는 S9 PR-1(2026-09-25) 에서 끝났다** — 표의 ✅ 행. 구 이름은 `idem-common` 의 `LegacyNames`/`LegacyNamesEnvironmentPostProcessor` 가 **1 릴리스 동안** 새 이름으로 비춰 준다(구 환경변수·구 설정 키가 있으면 기동 시 WARN 으로 나열). 코드·설정·설치본에 구 이름이 다시 들어오면 `NamingGuardTest` 가 막는다.
 
+> **2.0 (PR-2.0-3a, 2026-12-09)**: 호환 계층을 지웠다 — 구 이름의 설정을 새 이름으로 비춰 읽던 `LegacyNames`, 구 스키마를 첫 기동에 옮기던 `LegacySchemaRename`, `scripts/upgrade/rename-db-1.0.sh`, `init-db.sql` 의 구 스키마 가드. 2.0 은 새 설치만 지원한다. 아래 대응표는 1.x 의 설정을 2.0 의 이름으로 옮겨 적을 때 본다.
+
 ### 3.1 대응표 (4b)
 
 | 구분 | 구 이름 | 새 이름 |

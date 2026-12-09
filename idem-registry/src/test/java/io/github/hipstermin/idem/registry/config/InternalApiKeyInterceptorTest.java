@@ -78,7 +78,7 @@ class InternalApiKeyInterceptorTest {
         @DisplayName("잘못된 키 → 401 반환 + preHandle() = false")
         void preHandle_wrongKey_returns401() throws Exception {
             InternalApiKeyInterceptor interceptor = interceptorWithKey();
-            MockHttpServletRequest  req  = new MockHttpServletRequest("GET", "/api/v1/internal/users/find-by-social-sub");
+            MockHttpServletRequest  req  = new MockHttpServletRequest("GET", "/api/v1/internal/users/u-1/status-check");
             MockHttpServletResponse resp = new MockHttpServletResponse();
             req.addHeader(HEADER_NAME, WRONG_KEY);
 
@@ -129,7 +129,7 @@ class InternalApiKeyInterceptorTest {
         @DisplayName("X-Internal-Api-Key 헤더 없음 → 401")
         void preHandle_missingHeader_returns401() throws Exception {
             InternalApiKeyInterceptor interceptor = interceptorWithKey();
-            MockHttpServletRequest  req  = new MockHttpServletRequest("POST", "/api/v1/internal/users/register-social");
+            MockHttpServletRequest  req  = new MockHttpServletRequest("POST", "/api/v1/internal/users/register-subject");
             MockHttpServletResponse resp = new MockHttpServletResponse();
             // 헤더 미설정
 

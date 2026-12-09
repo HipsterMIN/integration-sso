@@ -7,7 +7,6 @@ dependencies {
     // S9 PR-2: 개명 5단계 스키마 자동 rename(FlywayMigrationStrategy) — Flyway 를 쓰는 앱에서만 활성 (compileOnly)
     compileOnly("org.flywaydb:flyway-core")
     compileOnly("org.springframework.boot:spring-boot-autoconfigure")
-    compileOnly("org.springframework.boot:spring-boot-flyway")   // 2.0: Flyway 자동 구성이 기술별 모듈로 갔다(LegacySchemaRenameAutoConfiguration)
 
     api("org.springframework.boot:spring-boot-starter-webmvc")
     api("org.springframework.boot:spring-boot-starter-validation")

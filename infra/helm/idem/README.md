@@ -47,7 +47,6 @@ helm upgrade --install idem infra/helm/idem -n idem --create-namespace -f my-val
 - Pod 는 `runAsNonRoot` + 숫자 UID(`appDefaults.runAsUser: 1001`) — 이미지의 `USER` 도 1001 이라 kubelet 이 통과시킨다(3차 점검 H4).
 - `global.imageRegistry` 는 Idem 이미지(짧은 이름)에만 붙는다. postgres(스키마 Job) 같은 서드파티 이미지는 `image.registry: ""` — 미러를 쓰면 그 값을 준다(H5).
 - 앱은 `SPRING_PROFILES_ACTIVE=prod`(`appDefaults.springProfile`)로 뜨고 actuator 는 관리 포트 9090(`appDefaults.managementPort`)에 있다 — Service·Ingress 는 앱 포트만 내보내므로 `/actuator` 는 클러스터 밖에서 닿지 않는다. 프로브와 Prometheus 수집은 관리 포트로(M6·M7).
-- 업그레이드(0.x → 1.0): db-init 훅은 구 스키마(`ido` 등)가 있으면 새 스키마를 만들지 않는다 — 앱이 첫 기동에서 옮긴다. 구·신 스키마가 둘 다 있고 새 쪽에 Flyway 이력이 없으면 앱이 기동을 거부한다(H7). 업그레이드가 끝나면 `hub.config` 등에 `IDEM_NAMING_LEGACY_REPAIR: "false"`.
 
 ## 비밀
 
