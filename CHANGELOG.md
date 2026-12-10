@@ -6,6 +6,26 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-3c — 개명 ②: API 경로 (2026-12-10)
+
+- **관리 API 의 기관 경로가 서비스 경로로 합쳐졌다.** `/api/v1/admin/agencies/**`(11개 — 등록 · 목록 · 단건 · 수정 · 활성화 · 비활성화 · API Key 회전 · 웹훅 상태 · 웹훅 서명 비밀 회전 · 변경 이력 · 통계) → `/api/v1/admin/services/**`. 하위 경로와 요청 · 응답 · 권한은 그대로다. 예: `POST /api/v1/admin/agencies/{code}/rotate-key` → `POST /api/v1/admin/services/{code}/rotate-key`.
+- **SP 수신 API 를 옮겼다.** `/api/qim/sp/v1/member/{query,register,withdraw}` → `/api/v1/sp/member/{query,register,withdraw}`. 요청 · 응답과 인증(`X-API-Key`)은 그대로다.
+- **호환 계층은 없다** — 옛 경로는 404 다. 2.0 은 새 설치만 지원한다.
+- **바꾸지 않은 것**(범위는 2026-12-09 에 확인받았다 — 경로만): 헤더 `X-Agency-Code` · `X-Agency-Key`, JSON 필드 `agencyCode` · `qimUserId`, 기관용 경로 `/api/v1/agency/**`(이벤트 · 게이트웨이 · CAST). agency 는 서비스(Service)의 굳은 이름으로 남는다 — 대응표와 남긴 이름의 목록은 `docs/naming.md` §5.2.
+- **함께 고친 것**: 콘솔(서비스 목록 · 상세 · 웹훅 · 이력의 호출), 설치본 스모크, 개발용 스크립트(`seed-dev-agencies.sh` · `run-k6.sh`), CI 의 복구 대조, 기관 가이드 둘 · 운영 매뉴얼 §10 · 관리자 인증 · 설치 입력값.
+- **가드**: `NamingGuardTest` 가 코드 · 스크립트 · 콘솔의 옛 경로를, docs-lint 의 N 규칙이 운영 문서의 옛 경로를 막는다(이력 · 동결 문서는 예외).
+- **순서의 6단계(개명 · 호환 제거)가 끝났다.** 동결 문서(매뉴얼 · 시험 항목표 · 인증 문서)의 옛 코드와 경로는 2.0 동결의 재작성 때 고친다.
+
+### 2.0 · PR-2.0-3b — 개명 ①: 오류 코드의 접두 (2026-12-10)
+
+- **오류 코드의 접두가 바뀌었다 — 번호는 그대로다.** 옛 모듈 이름의 접두를 지금의 모듈 이름으로 바꿨다: `E-IDO-nnn` → `E-HUB-nnn`(50개) · `E-QS-nnn` → `E-GATE-nnn`(3개) · `E-IM-nnn` · `E-QIM-500` → `E-REGISTRY-nnn`(17개). 예: `E-IDO-105` → `E-HUB-105`, `E-QS-001` → `E-GATE-001`, `E-IM-208` → `E-REGISTRY-208`.
+- **바뀌지 않은 것**: `E-AUTHZ-…` 와 영역 접두 `E-IDP-…` · `E-AGENCY-…` · `E-SSO-CAST-…` · `E-PROV-…` · `E-CONV-…` · `E-OPS-…`(35개). HTTP 상태와 문구도 그대로다.
+- **호환 계층은 없다** — 2.0 은 새 설치만 지원한다. 1.x 의 코드를 견주던 기관 코드는 접두만 바꾸면 된다. 대응표는 `docs/naming.md` §5.1.
+- **규칙은 확인받았다(2026-12-09)**: 접두만 바꾸는 안 · `E-IDEM-…` 하나로 합치는 안(번호가 겹치는 코드가 22개라 번호를 다시 매겨야 한다) · 그대로 두는 안 가운데 첫째.
+- **가드**: `NamingGuardTest` 가 코드 · 설정 · 스크립트 · 콘솔의 옛 접두를, docs-lint 의 E 규칙이 운영 문서의 옛 접두를 막는다. 이 이력과 동결 문서(`docs/manuals/` · `docs/certification/`)만 옛 접두로 적을 수 있다.
+- **남은 것**: 동결 문서(매뉴얼 · 시험 항목표 · 인증 문서)의 코드는 2.0 동결의 재작성 때 고친다. API 경로의 개명은 같은 PR 의 3c 다(위).
+- **테스트의 경합 하나**: push 훅에서 `WebhookSecretIntegrationTest` 의 주소 테스트가 한 번 떨어졌다 — 요청이 보인 직후에 아웃박스 줄의 상태를 견줬다. 줄이 `DISPATCHED` 가 되기를 기다리게 했다(테스트만).
+
 ### 2.0 · PR-2.0-3a — 호환 제거: 1.0 개명의 호환 계층과 Keycloak 의 남은 것 (2026-12-09)
 
 - **구 이름의 설정은 읽히지 않는다.** 1.0 의 개명 때 넣은 호환 계층을 지웠다 — `LegacyNames`(구 환경변수 · 설정 키 `IDO_*` · `ido.*` 등을 새 이름으로 비춰 읽던 환경 후처리기)와 그 WARN 로그.

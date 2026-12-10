@@ -29,7 +29,7 @@ export function ServiceDetail({ code }: { code: string }) {
     try {
       const [p, a] = await Promise.all([
         get<Profile>(`/services/${encodeURIComponent(code)}/profile`).catch((e) => { if (e instanceof ApiError && e.status === 404) return null; throw e; }),
-        get<Agency>(`/agencies/${encodeURIComponent(code)}`).catch((e) => { if (e instanceof ApiError && e.status === 404) return null; throw e; }),
+        get<Agency>(`/services/${encodeURIComponent(code)}`).catch((e) => { if (e instanceof ApiError && e.status === 404) return null; throw e; }),
       ]);
       setProfile(p); setAgency(a); setFormKey((k) => k + 1);
     } catch (e) { setLoadError(e); } finally { setLoaded(true); }
@@ -84,7 +84,7 @@ function StatusCard({ agency, onChange }: { agency: Agency; onChange: () => Prom
   const act = async (path: string) => {
     setBusy(true); setError(null);
     try {
-      const r = await post<Record<string, string>>(`/agencies/${encodeURIComponent(agency.agencyCode)}/${path}`);
+      const r = await post<Record<string, string>>(`/services/${encodeURIComponent(agency.agencyCode)}/${path}`);
       if (path === 'rotate-key') setKey(r.newApiKey);
       await onChange();
     } catch (e) { setError(e); } finally { setBusy(false); }
@@ -117,12 +117,12 @@ function WebhookCard({ code }: { code: string }) {
   const [rotated, setRotated] = useState<WebhookSecretRotation | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const refresh = useCallback(() => get<WebhookStatus>(`/agencies/${encodeURIComponent(code)}/webhook`).then(setStatus).catch(setError), [code]);
+  const refresh = useCallback(() => get<WebhookStatus>(`/services/${encodeURIComponent(code)}/webhook`).then(setStatus).catch(setError), [code]);
   useEffect(() => { void refresh(); }, [refresh]);
   const rotate = async () => {
     if (!confirm('웹훅 서명 비밀을 회전하면 구 비밀은 즉시 무효가 됩니다. 기관 수신기에 새 비밀을 전달할 준비가 됐을 때 계속하세요.')) return;
     setBusy(true); setError(null);
-    try { setRotated(await post<WebhookSecretRotation>(`/agencies/${encodeURIComponent(code)}/webhook/rotate-secret`)); await refresh(); }
+    try { setRotated(await post<WebhookSecretRotation>(`/services/${encodeURIComponent(code)}/webhook/rotate-secret`)); await refresh(); }
     catch (e) { setError(e); } finally { setBusy(false); }
   };
   return (
@@ -219,7 +219,7 @@ function SimulateCard({ code }: { code: string }) {
 function HistoryCard({ code }: { code: string }) {
   const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => { get<Record<string, unknown>[]>(`/agencies/${encodeURIComponent(code)}/history`).then(setRows).catch(setError); }, [code]);
+  useEffect(() => { get<Record<string, unknown>[]>(`/services/${encodeURIComponent(code)}/history`).then(setRows).catch(setError); }, [code]);
   if (error) return <Section title="변경 이력"><ErrorBox error={error} /></Section>;
   if (!rows || rows.length === 0) return null;
   const cols = Object.keys(rows[0]).slice(0, 8);

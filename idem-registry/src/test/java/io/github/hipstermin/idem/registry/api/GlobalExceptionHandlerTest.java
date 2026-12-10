@@ -46,14 +46,14 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("알 수 없는 /api/v1/internal/** 경로 → 404 + E-IM-404 (500 아님)")
+    @DisplayName("알 수 없는 /api/v1/internal/** 경로 → 404 + E-REGISTRY-404 (500 아님)")
     void unknownInternalPath_returns404() throws Exception {
         mvc.perform(post("/api/v1/internal/biz-members/convert")
                         .header("X-Internal-Api-Key", "any")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("E-IM-404"))
+                .andExpect(jsonPath("$.code").value("E-REGISTRY-404"))
                 .andExpect(jsonPath("$.message").value("요청한 경로가 없습니다."))
                 .andExpect(jsonPath("$.timestamp").exists());
     }
@@ -63,7 +63,7 @@ class GlobalExceptionHandlerTest {
     void unknownOtherPath_returns404() throws Exception {
         mvc.perform(get("/no/such/path"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("E-IM-404"));
+                .andExpect(jsonPath("$.code").value("E-REGISTRY-404"));
     }
 
     @Test
@@ -73,7 +73,7 @@ class GlobalExceptionHandlerTest {
                 .handleNotFound(new NoResourceFoundException(HttpMethod.POST, "/api/v1/internal/biz-members/convert", "api/v1/internal/biz-members/convert"));
         assertThat(res.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(res.getBody()).isNotNull();
-        assertThat(res.getBody().getCode()).isEqualTo("E-IM-404");
+        assertThat(res.getBody().getCode()).isEqualTo("E-REGISTRY-404");
     }
 
     @Test
@@ -83,10 +83,10 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("미처리 예외는 여전히 500 + E-QIM-500")
+    @DisplayName("미처리 예외는 여전히 500 + E-REGISTRY-500")
     void unhandled_returns500() throws Exception {
         mvc.perform(get("/api/v1/internal/boom"))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("E-QIM-500"));
+                .andExpect(jsonPath("$.code").value("E-REGISTRY-500"));
     }
 }

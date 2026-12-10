@@ -57,7 +57,7 @@ class AgencyAdminServiceTest {
     }
 
     @Test
-    @DisplayName("미지의 integrationType 은 400(E-IDO-111) 로 거부하고 저장하지 않는다")
+    @DisplayName("미지의 integrationType 은 400(E-HUB-111) 로 거부하고 저장하지 않는다")
     void createAgency_unknownIntegrationType_rejected() {
         AgencyCreateRequest req = AgencyCreateRequest.builder()
                 .agencyCode("AG_X").officialName("X").integrationType("WEBHOOK").build();
@@ -171,7 +171,7 @@ class AgencyAdminServiceTest {
     }
 
     @Test
-    @DisplayName("rotateWebhookSecret: 엔드포인트가 없는 기관은 404(E-IDO-126), 저장·감사 없음")
+    @DisplayName("rotateWebhookSecret: 엔드포인트가 없는 기관은 404(E-HUB-126), 저장·감사 없음")
     void rotateWebhookSecret_notConfigured() {
         agencyExists("AG_W");
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq("AG_W"))).thenReturn(0);

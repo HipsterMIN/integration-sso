@@ -77,14 +77,14 @@ abstract class LoginTxStoreContract {
         store().save(tx(denied));
         store().save(tx(bare));
         store().attach(ok, LoginOutcome.success(login("sid-가-1")));
-        store().attach(denied, LoginOutcome.error("access_denied", "E-IDO-120 이 서비스를 쓸 수 없다 \"따옴표\" \\ 역빗금"));
+        store().attach(denied, LoginOutcome.error("access_denied", "E-HUB-120 이 서비스를 쓸 수 없다 \"따옴표\" \\ 역빗금"));
         store().attach(bare, LoginOutcome.error("temporarily_unavailable", null));
 
         UserLogin back = store().take(ok).orElseThrow().outcome().login();
         assertThat(back).isEqualTo(login("sid-가-1"));
         assertThat(back.authTime()).isEqualTo(Instant.parse("2027-01-01T00:00:00Z"));
         assertThat(store().take(denied).orElseThrow().outcome())
-                .isEqualTo(LoginOutcome.error("access_denied", "E-IDO-120 이 서비스를 쓸 수 없다 \"따옴표\" \\ 역빗금"));
+                .isEqualTo(LoginOutcome.error("access_denied", "E-HUB-120 이 서비스를 쓸 수 없다 \"따옴표\" \\ 역빗금"));
         assertThat(store().take(bare).orElseThrow().outcome()).isEqualTo(LoginOutcome.error("temporarily_unavailable", null));
     }
 

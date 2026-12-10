@@ -81,7 +81,7 @@ class AuthRateLimitInterceptorTest {
 
         assertThat(allowed).isFalse();
         assertThat(res.getStatus()).isEqualTo(503);
-        assertThat(res.getContentAsString()).contains("E-IDO-116");
+        assertThat(res.getContentAsString()).contains("E-HUB-116");
         ArgumentCaptor<AuditLogPublisher.AuditEntry> audit = ArgumentCaptor.forClass(AuditLogPublisher.AuditEntry.class);
         then(auditLogPublisher).should().publish(audit.capture());
         assertThat(audit.getValue().eventAction()).isEqualTo("RATE_LIMIT_BACKEND_UNAVAILABLE");

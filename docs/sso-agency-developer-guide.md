@@ -1,6 +1,6 @@
 # Idem 자체 SSO 기관 연동 — 개발자 레퍼런스
 
-> **명칭 안내** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. API 경로·오류 코드(`E-IDO-1xx`, `E-AGENCY-3xx`, `/api/v1/admin/agencies` 등)는 1.0 에서 **동결**됐고 개명은 2.0 이다(`CHANGELOG.md` [1.0.0]). 대응표: [docs/naming.md](naming.md) §3.
+> **명칭 안내** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. **2.0 에서 오류 코드의 접두와 관리 API 의 경로가 바뀌었다** — `E-IDO-…` · `E-QS-…` · `E-IM-…` 은 `E-HUB-…` · `E-GATE-…` · `E-REGISTRY-…` 로(번호는 같다), 관리 API 의 `/admin/agencies` 는 `/admin/services` 로. 헤더 `X-Agency-Code` · `X-Agency-Key`, JSON 필드 `agencyCode` · `qimUserId`, 기관용 경로 `/api/v1/agency/**` 는 그대로다 — agency 는 서비스(Service)의 굳은 이름이다. 대응표: [docs/naming.md](naming.md) §3 · §5.
 
 > **버전**: v2.0 (2026-09-27, Idem 1.0.1 기준 전면 재작성). v1.0(2026-05-17)의 회원 조회·매핑 API(`/api/v1/members/lookup`·`/link`), `ci_hash`·`qim_user_id` 컬럼, `identifierHash`(SHA-256(CI)) 기반 회원 전환은 **0.x 설계**이며 범용화 S4b(2026-09-10)에서 제거됐다. 이 문서에는 더 이상 없다.
 > **대상 독자**: 연동기관 백엔드 개발자, 운영기관의 연동 담당 개발자
@@ -103,7 +103,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 |---|---|---|---|
 | 기관 코드 (`X-Agency-Code`) | 전부 | 프로파일 `service.code` | 대문자·숫자·밑줄 |
 | OIDC issuer · client_id · client_secret | C | 프로파일이 곧 client 다 — `client_id` 는 서비스 코드. secret 은 운영기관이 `POST …/{code}/oidc-client/secret` 으로 발급하고 응답에 **한 번만** 나온다 | Discovery `{issuer}/.well-known/openid-configuration` |
-| 기관 API 키 (`X-Agency-Key`) | A·B, 이벤트 피드, SDK | `POST /api/v1/admin/agencies/{code}/rotate-key` 응답에 **한 번만** 노출(서버는 해시만 저장) | Handoff verify·issue, `/api/v1/agency/**` 전부에 필요 |
+| 기관 API 키 (`X-Agency-Key`) | A·B, 이벤트 피드, SDK | `POST /api/v1/admin/services/{code}/rotate-key` 응답에 **한 번만** 노출(서버는 해시만 저장) | Handoff verify·issue, `/api/v1/agency/**` 전부에 필요 |
 | 웹훅 서명 비밀 | 웹훅 수신 시 | 운영기관 | `X-Webhook-Signature` 검증용 |
 | HMAC 서명 비밀 (`X-Internal-Sig`) | 게이트웨이 API 사용 시 | 운영기관 | `IDEM_HUB_HMAC_SIG_REQUIRED=true` 인 설치본에서만 필수 |
 | CAST 공개키 | 기관 간 SSO 상대만 | `GET /api/v1/agency/cast/public-key` | Ed25519 |
@@ -116,7 +116,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 | Back-Channel Logout URI | C | `protocol.oidc.backchannelLogoutUri` — **공개 http(s) 호스트만** 허용(내부 IP·localhost 거부) |
 | 콜백 화이트리스트 | A | `protocol.endpoints.callbackWhitelist` — 여기 없는 `returnUrl` 은 400 `INVALID_RETURN_URL` / `E-AGENCY-304` |
 | 브리지·아파치게이트·SSO 진입 | A·B | `protocol.endpoints.bridge` · `apacheGate` · `ssoDomain` · `ssoEntry` |
-| 웹훅 수신 URL | 선택 | 기관 등록 API `webhookEndpoint`(`POST/PUT /api/v1/admin/agencies`) |
+| 웹훅 수신 URL | 선택 | 기관 등록 API `webhookEndpoint`(`POST/PUT /api/v1/admin/services`) |
 | 필요한 속성 | 전부 | `identity.attributes[]`(이메일·마스킹 성명 등). 요청하지 않은 속성은 오지 않는다 |
 | 허용 IP·mTLS | 선택 | `protocol.security.ipAllowlist`, `mtlsRequired` |
 
@@ -151,7 +151,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 | 서명 | RS256, JWKS 는 Discovery 의 `jwks_uri` |
 | id_token 클레임 | `sub`, `amr`(인증 수단 — 예: `["MOCK"]`, `["LOCAL_PASSWORD"]`), `acr`(인증수준 L1~L3), `sid`, `azp`, `idem_service`, `nonce` |
 | userinfo 클레임 | `idem_state`(APPROVED·GUEST), `idem_subject`(= agencySubjectId), `idem_subject_scheme`, `idem_roles`, `idem_assigned`, `idem_user_id`, 프로파일이 허용한 속성 |
-| 정책 판정 시점 | **로그인**. 거부면 코드가 나가지 않고 콜백으로 `error=access_denied` 가 온다. `error_description` 첫 토큰이 사유 코드(`E-IDO-120` 미할당, `E-AGENCY-305` 점검 등). 코드 교환 · 토큰 갱신 · userinfo 때 다시 판정한다 — 그 사이 막힌 사용자는 `invalid_grant` |
+| 정책 판정 시점 | **로그인**. 거부면 코드가 나가지 않고 콜백으로 `error=access_denied` 가 온다. `error_description` 첫 토큰이 사유 코드(`E-HUB-120` 미할당, `E-AGENCY-305` 점검 등). 코드 교환 · 토큰 갱신 · userinfo 때 다시 판정한다 — 그 사이 막힌 사용자는 `invalid_grant` |
 | 한도 | 프로파일 `limits.tps/daily` 는 로그인에서 센다. 넘기면 콜백으로 `error=temporarily_unavailable`. 토큰 갱신은 세지 않는다 |
 | 로그아웃 | RP-Initiated(`end_session_endpoint`, `id_token_hint` 를 붙인다) + Back-Channel Logout(`logout_token` POST, `sid`). 세션이 끝나면 그 세션의 토큰도 끝난다 |
 | refresh 토큰 | `scope=openid` 면 나간다. 쓸 때마다 새 값으로 바뀌고, 옛 값이 다시 오면 그 로그인의 토큰을 전부 폐기한다(`invalid_grant`) — 한 세션에서 갱신을 동시에 둘 보내지 않는다 |
@@ -187,7 +187,7 @@ public class IdemOidcSecurityConfig {
                 .authorizationEndpoint(a -> a.authorizationRequestResolver(pkceResolver(http)))
                 .userInfoEndpoint(u -> u.oidcUserService(linker))      // userinfo 의 idem_* 로 계정 매칭
                 .failureHandler((req, res, ex) -> {
-                    // 콜백의 error=access_denied → ex.getMessage() 에 "E-IDO-120 …" 같은 사유가 온다
+                    // 콜백의 error=access_denied → ex.getMessage() 에 "E-HUB-120 …" 같은 사유가 온다
                     res.sendRedirect("/login?idem_error=" + URLEncoder.encode(ex.getMessage(), UTF_8));
                 }))
             .logout(l -> l.logoutSuccessHandler(oidcLogoutHandler()));   // RP-Initiated Logout
@@ -226,19 +226,19 @@ Idem (gate 로그인 → hub 정책 판정 → 티켓 발급)
 사용자 브라우저 (로그인 완료)
 ```
 
-- 티켓은 **60초·1회 소비**, AES-256-GCM 암호화 + HMAC 서명이다. verify 가 성공하면 즉시 소비되고 두 번째 verify 는 `409 E-IDO-102` 다.
+- 티켓은 **60초·1회 소비**, AES-256-GCM 암호화 + HMAC 서명이다. verify 가 성공하면 즉시 소비되고 두 번째 verify 는 `409 E-HUB-102` 다.
 - **브라우저 진입 (1.1 코어 로그인 프런트)**: 기관 화면의 "Idem 으로 로그인" 은 아래 URL 로 보낸다. Idem 이 로그인·발급을 모두 처리하고 브라우저를 기관 콜백으로 되돌린다. 기관은 **verify 만** 하면 된다(기관 API 키는 브라우저 어디에도 없다).
 
   ```
   GET {hub}/api/v1/handoff/login?service={기관코드}&callback={콜백 URL, callbackWhitelist 안}&state={CSRF 용 불투명 값}
                                 [&provider={인증 제공자 코드}][&level=L1|L2|L3]
   → 성공: 302 {callback}?ticketId=…&state=…          → 기관 서버가 verify (§6.2)
-  → 정책 거부: 302 {callback}?error=E-IDO-120&error_description=…&state=…   (미할당·상태·점검 등 — §6.4 와 같은 코드)
+  → 정책 거부: 302 {callback}?error=E-HUB-120&error_description=…&state=…   (미할당·상태·점검 등 — §6.4 와 같은 코드)
   → 기관·콜백 자체가 잘못됐으면 Idem 오류 화면(403/404/400) — 콜백으로 되돌리지 않는다
   ```
   `state` 는 기관이 세션·쿠키에 둔 값과 콜백에서 비교한다(참조 구현 `idem-tenant-sample` `/agency/login` → `/agency/callback`). 제공자를 지정하지 않으면 Idem 이 하나면 자동, 여럿이면 선택 화면을 보인다. 운영기관이 자기 로그인 화면을 쓰고 싶으면 같은 URL 계약을 자기 프런트에서 제공하면 된다.
-- **동의 단계 (1.1 동의 카탈로그)**: 프로파일 `consent.enabled` 가 켜진 서비스는 발급 전에 Idem 이 registry 동의 카탈로그(플랫폼 공통 + 이 서비스 전용)의 **필수 미동의** 항목을 확인한다. 있으면 Idem 동의 화면(같은 경로로 form POST, 선택 항목도 함께)을 보이고, 동의를 registry 에 기록(감사 `MEMBER/CONSENT_AGREED`)한 뒤 발급한다. 사용자가 거부하면 `302 {callback}?error=E-IDO-125&error_description=…&state=…`(감사 `CONSENT_DECLINED`) — 기관은 안내 화면으로 처리한다. 이미 동의한 사용자(선택 항목만 남은 경우 포함)는 화면 없이 바로 발급된다. 항목(문구·버전·필수)은 운영기관 콘솔 "동의 항목"·기관 상세의 카드에서 발행·종료하며, 새 버전이 발행되면 사용자는 다음 로그인에서 다시 동의한다. **OIDC_RP(표준 OIDC) 서비스에는 적용되지 않는다** — 기관 RP 화면의 몫. 발급 API(`POST /api/v1/handoff/issue`)로 직접 발급하는 운영기관 프런트도 이 단계를 거치지 않는다.
-- 발급 API(`POST /api/v1/handoff/issue`)는 운영기관 프런트가 직접 쓰는 경로로 남아 있다 — Idem 로그인 세션 쿠키(`feSessionId`)와 기관 API 키를 **함께** 요구하고, `X-Agency-Code` 와 본문 `agencyCode` 는 같아야 한다(다르면 `403 E-AGENCY-302`). (1.1 정정: 1.0.1 까지 이 API 는 `Fe-Session-Id` 라는 어느 쪽도 발급하지 않는 쿠키 이름을 읽어 브라우저에서 항상 `E-IDO-107` 이었고, "시뮬레이터·D-10 으로 브라우저 경로가 검증돼 있다" 는 종전 서술은 부정확했다 — 시뮬레이터는 서버 간 발급, D-10 은 API 검증이다. 브라우저 경로는 1.1 부터 시험 항목 D-16 과 설치본 스모크 ⑦b 로 검증된다.)
+- **동의 단계 (1.1 동의 카탈로그)**: 프로파일 `consent.enabled` 가 켜진 서비스는 발급 전에 Idem 이 registry 동의 카탈로그(플랫폼 공통 + 이 서비스 전용)의 **필수 미동의** 항목을 확인한다. 있으면 Idem 동의 화면(같은 경로로 form POST, 선택 항목도 함께)을 보이고, 동의를 registry 에 기록(감사 `MEMBER/CONSENT_AGREED`)한 뒤 발급한다. 사용자가 거부하면 `302 {callback}?error=E-HUB-125&error_description=…&state=…`(감사 `CONSENT_DECLINED`) — 기관은 안내 화면으로 처리한다. 이미 동의한 사용자(선택 항목만 남은 경우 포함)는 화면 없이 바로 발급된다. 항목(문구·버전·필수)은 운영기관 콘솔 "동의 항목"·기관 상세의 카드에서 발행·종료하며, 새 버전이 발행되면 사용자는 다음 로그인에서 다시 동의한다. **OIDC_RP(표준 OIDC) 서비스에는 적용되지 않는다** — 기관 RP 화면의 몫. 발급 API(`POST /api/v1/handoff/issue`)로 직접 발급하는 운영기관 프런트도 이 단계를 거치지 않는다.
+- 발급 API(`POST /api/v1/handoff/issue`)는 운영기관 프런트가 직접 쓰는 경로로 남아 있다 — Idem 로그인 세션 쿠키(`feSessionId`)와 기관 API 키를 **함께** 요구하고, `X-Agency-Code` 와 본문 `agencyCode` 는 같아야 한다(다르면 `403 E-AGENCY-302`). (1.1 정정: 1.0.1 까지 이 API 는 `Fe-Session-Id` 라는 어느 쪽도 발급하지 않는 쿠키 이름을 읽어 브라우저에서 항상 `E-HUB-107` 이었고, "시뮬레이터·D-10 으로 브라우저 경로가 검증돼 있다" 는 종전 서술은 부정확했다 — 시뮬레이터는 서버 간 발급, D-10 은 API 검증이다. 브라우저 경로는 1.1 부터 시험 항목 D-16 과 설치본 스모크 ⑦b 로 검증된다.)
 
 ### 6.2 verify 요청
 
@@ -303,8 +303,8 @@ public String callback(@RequestParam String ticketId, HttpServletRequest req, Ht
     try (OutputStream os = c.getOutputStream()) { os.write(("{\"ticketId\":\"" + ticketId + "\"}").getBytes(UTF_8)); }
 
     int status = c.getResponseCode();
-    if (status == 409 || status == 410) return "redirect:/login?error=ticket";        // E-IDO-102 소비됨 / 101·103 만료·취소
-    if (status == 401) throw new IllegalStateException("기관 API 키 거부 — 운영 확인");  // INVALID_AGENCY_CREDENTIALS / E-IDO-108
+    if (status == 409 || status == 410) return "redirect:/login?error=ticket";        // E-HUB-102 소비됨 / 101·103 만료·취소
+    if (status == 401) throw new IllegalStateException("기관 API 키 거부 — 운영 확인");  // INVALID_AGENCY_CREDENTIALS / E-HUB-108
     if (status == 429) return "redirect:/login?error=busy";                           // E-AGENCY-306 한도
     if (status >= 500) return "redirect:/login?error=idem_unavailable";
 
@@ -391,7 +391,7 @@ Idem 은 로그아웃·탈퇴·티켓 취소 같은 변화를 기관에 **밀어
 
 ### 8.1 웹훅 (Idem → 기관)
 
-운영기관이 기관 등록에 `webhookEndpoint` 를 넣으면 hub 가 HTTPS POST 한다. 서명 비밀(`signingSecret`)은 운영기관이 관리 콘솔(기관 상세 "웹훅 서명 비밀" 카드) 또는 `POST /api/v1/admin/agencies/{code}/webhook/rotate-secret` 으로 발급해 기관에 전달한다(1.1.1 — 서버에는 KMS 봉인값만 남고 원문은 응답에 한 번). 비밀이 없는 기관에는 발송되지 않는다. 회전하면 구 비밀은 즉시 무효이므로 수신기가 잠시 두 비밀을 받게 해 두면 무중단이다.
+운영기관이 기관 등록에 `webhookEndpoint` 를 넣으면 hub 가 HTTPS POST 한다. 서명 비밀(`signingSecret`)은 운영기관이 관리 콘솔(기관 상세 "웹훅 서명 비밀" 카드) 또는 `POST /api/v1/admin/services/{code}/webhook/rotate-secret` 으로 발급해 기관에 전달한다(1.1.1 — 서버에는 KMS 봉인값만 남고 원문은 응답에 한 번). 비밀이 없는 기관에는 발송되지 않는다. 회전하면 구 비밀은 즉시 무효이므로 수신기가 잠시 두 비밀을 받게 해 두면 무중단이다.
 
 ```
 POST {webhookEndpoint}
@@ -484,17 +484,18 @@ HMAC 서명(`signRequests(true)`)은 `X-Internal-Sig = HMAC-SHA256("{agencyCode}
 - **Idem 은 fail-closed** 다. 의존 장애 시 허용이 아니라 거부(`HOLD`·5xx)한다. 기관은 그때 자체 로그인으로 우회하도록 화면을 설계한다. "토큰이 없으면 통과" 같은 fail-open 은 1.0 어디에도 없다.
 - **재시도**: verify 5xx·타임아웃은 짧게 재시도하되 티켓 60초를 넘기지 않는다. 서킷브레이커를 두면 Idem 장애 때 기관 서비스가 느려지지 않는다.
 - **상관관계 ID**: 모든 호출에 `X-Correlation-Id` 를 넣고 사용자에게 보이는 오류 화면에도 표시한다. 운영기관 감사 조회의 키다.
+- **코드의 접두**: 접두는 오류를 낸 모듈이다 — `E-HUB-…`(hub) · `E-GATE-…`(gate) · `E-REGISTRY-…`(registry) · `E-AUTHZ-…`(authz). 1.x 의 `E-IDO-…` · `E-QS-…` · `E-IM-…` 은 2.0 에서 이 접두로 바뀌었고 번호는 같다([`naming.md`](naming.md) §5.1).
 
 | HTTP | 코드 | 뜻 | 기관 처리 |
 |---|---|---|---|
 | 401 | `MISSING_AGENCY_CREDENTIALS` · `INVALID_AGENCY_CREDENTIALS` | 헤더 누락 · API 키 불일치/기관 비활성 | 설정·키 회전 확인 (운영 가이드 §3) |
-| 401 | `E-IDO-108` | 티켓 서명 검증 실패 | 재로그인 |
+| 401 | `E-HUB-108` | 티켓 서명 검증 실패 | 재로그인 |
 | 403 | `E-AGENCY-301` · `302` · `304` | 미등록 기관 · 코드 불일치 · 콜백 미허용 | 프로파일 확인 |
-| 403 | `access_denied` + `E-IDO-120` (OIDC) | 미할당 | 가입·할당 안내 |
-| 302 콜백 | `?error=E-IDO-125` (브라우저 진입, 1.1) | 사용자가 필수 동의를 거부 | 안내 화면 → "Idem 으로 로그인" 재시도 |
+| 403 | `access_denied` + `E-HUB-120` (OIDC) | 미할당 | 가입·할당 안내 |
+| 302 콜백 | `?error=E-HUB-125` (브라우저 진입, 1.1) | 사용자가 필수 동의를 거부 | 안내 화면 → "Idem 으로 로그인" 재시도 |
 | 404 | `E-AGENCY-307` | 기관 없음/비활성 | 운영기관 확인 |
-| 409 | `E-IDO-102` | 티켓 이미 소비 | 재로그인(재사용 공격 의심 시 로그) |
-| 410 | `E-IDO-101` · `103` | 티켓 만료 · 취소 | 재로그인 |
+| 409 | `E-HUB-102` | 티켓 이미 소비 | 재로그인(재사용 공격 의심 시 로그) |
+| 410 | `E-HUB-101` · `103` | 티켓 만료 · 취소 | 재로그인 |
 | 429 | `E-AGENCY-306` / `temporarily_unavailable` | 프로파일 한도 초과 | `Retry-After` 뒤 재시도, 한도 상향 협의 |
 | 503 | `E-AGENCY-305` | 기관 점검 시간 | 점검 안내 |
 | 503 | `FEATURE_DISABLED` | 게이트웨이 API 꺼짐 | 운영기관과 플래그 협의 |
@@ -529,7 +530,7 @@ Mock 본인확인 제공자로 코어 흐름을 돌리는 절차는 `docs/instal
 |---|---|---|---|
 | OIDC Discovery | `GET {gate}/.well-known/openid-configuration` | 없음 | 옵션 C |
 | OIDC authorize/token/userinfo/end_session | Discovery 참조 | client 인증 + PKCE | 옵션 C |
-| Handoff 브라우저 진입 (1.1) | `GET {hub}/api/v1/handoff/login?service=&callback=&state=` | 없음(브라우저) | 옵션 A·B — 로그인 → (동의 단계) → 발급 → `callback?ticketId=`; 동의 거부 `callback?error=E-IDO-125` |
+| Handoff 브라우저 진입 (1.1) | `GET {hub}/api/v1/handoff/login?service=&callback=&state=` | 없음(브라우저) | 옵션 A·B — 로그인 → (동의 단계) → 발급 → `callback?ticketId=`; 동의 거부 `callback?error=E-HUB-125` |
 | Handoff 검증 | `POST {hub}/api/v1/handoff/verify` | `X-Agency-Code` + `X-Agency-Key` | 옵션 A·B, 1회 소비 |
 | CAST 검증 | `POST {hub}/api/v1/agency/cast/verify` | 기관 키 | 기관 간 SSO |
 | CAST 공개키 | `GET {hub}/api/v1/agency/cast/public-key` | 없음 | |

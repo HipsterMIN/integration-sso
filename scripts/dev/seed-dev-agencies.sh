@@ -43,7 +43,7 @@ put_profile() { # code json
 
 rotate_key() { # code
   local code="$1" key
-  key=$(curl -sS -X POST "$HUB_URL/api/v1/admin/agencies/$code/rotate-key" "${adm[@]}" \
+  key=$(curl -sS -X POST "$HUB_URL/api/v1/admin/services/$code/rotate-key" "${adm[@]}" \
         | sed -n 's/.*"newApiKey"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
   if [ -z "$key" ]; then echo "✗ $code API 키 발급 실패" >&2; exit 1; fi
   echo "  API 키 ($code, 지금만 표시): $key"

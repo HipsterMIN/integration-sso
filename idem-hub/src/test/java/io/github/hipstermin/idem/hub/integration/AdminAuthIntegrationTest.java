@@ -67,11 +67,11 @@ class AdminAuthIntegrationTest extends IntegrationTestBase {
         HttpHeaders noCsrf = new HttpHeaders(); noCsrf.set(HttpHeaders.COOKIE, admin.getFirst(HttpHeaders.COOKIE)); noCsrf.setContentType(MediaType.APPLICATION_JSON);
         ResponseEntity<String> denied = call(HttpMethod.PUT, "/api/v1/admin/tenants/IT_T1", "{\"name\":\"t\"}", noCsrf);
         assertThat(denied.getStatusCode().value()).isEqualTo(403);
-        assertThat(read(denied.getBody()).path("code").asText()).isEqualTo("E-IDO-131");
+        assertThat(read(denied.getBody()).path("code").asText()).isEqualTo("E-HUB-131");
     }
 
     @Test
-    @DisplayName("관리자 생성 → 임시 비밀번호로 로그인하면 비밀번호 변경 전엔 다른 API 가 403(E-IDO-137), 변경 후 AUDITOR 는 쓰기 403·읽기 200, 감사에 남는다")
+    @DisplayName("관리자 생성 → 임시 비밀번호로 로그인하면 비밀번호 변경 전엔 다른 API 가 403(E-HUB-137), 변경 후 AUDITOR 는 쓰기 403·읽기 200, 감사에 남는다")
     void createAuditor_passwordChangeRequired_roleEnforced_audited() throws Exception {
         HttpHeaders admin = json(adminHeaders(rest, url("")));
         ResponseEntity<String> created = call(HttpMethod.POST, "/api/v1/admin/admins",
@@ -84,7 +84,7 @@ class AdminAuthIntegrationTest extends IntegrationTestBase {
         HttpHeaders auditor = new HttpHeaders(); auditor.set(HttpHeaders.COOKIE, "idemAdminSid=" + sid); auditor.set(AdminTestSupport.CSRF, "it");
         ResponseEntity<String> blocked = call(HttpMethod.GET, "/api/v1/admin/services/profile-schema", null, auditor);
         assertThat(blocked.getStatusCode().value()).isEqualTo(403);
-        assertThat(read(blocked.getBody()).path("code").asText()).isEqualTo("E-IDO-137");
+        assertThat(read(blocked.getBody()).path("code").asText()).isEqualTo("E-HUB-137");
 
         HttpHeaders auditorJson = json(auditor);
         ResponseEntity<String> changed = call(HttpMethod.POST, "/api/v1/admin/auth/password",
@@ -93,7 +93,7 @@ class AdminAuthIntegrationTest extends IntegrationTestBase {
         assertThat(call(HttpMethod.GET, "/api/v1/admin/services/profile-schema", null, auditor).getStatusCode().value()).isEqualTo(200);
         ResponseEntity<String> write = call(HttpMethod.PUT, "/api/v1/admin/tenants/IT_T2", "{\"name\":\"t\"}", auditorJson);
         assertThat(write.getStatusCode().value()).isEqualTo(403);
-        assertThat(read(write.getBody()).path("code").asText()).isEqualTo("E-IDO-131");
+        assertThat(read(write.getBody()).path("code").asText()).isEqualTo("E-HUB-131");
         assertThat(call(HttpMethod.GET, "/api/v1/admin/admins", null, auditor).getStatusCode().value()).isEqualTo(403);
 
         // 감사 검색: 생성·로그인·접근 거부가 남았다 (비동기 발행 → 잠시 대기)
@@ -113,7 +113,7 @@ class AdminAuthIntegrationTest extends IntegrationTestBase {
         ResponseEntity<String> locked = call(HttpMethod.POST, "/api/v1/admin/auth/login",
                 "{\"username\":\"it-auditor\",\"password\":\"Auditor-Pass-2026!\"}", json(null));
         assertThat(locked.getStatusCode().value()).isEqualTo(423);
-        assertThat(read(locked.getBody()).path("code").asText()).isEqualTo("E-IDO-133");
+        assertThat(read(locked.getBody()).path("code").asText()).isEqualTo("E-HUB-133");
         assertThat(call(HttpMethod.POST, "/api/v1/admin/admins/" + adminId + "/unlock", null, admin).getStatusCode().value()).isEqualTo(200);
         String sid2 = AdminTestSupport.login(rest, url(""), "it-auditor", "Auditor-Pass-2026!");
         assertThat(sid2).isNotBlank();
@@ -131,7 +131,7 @@ class AdminAuthIntegrationTest extends IntegrationTestBase {
             for (String path : new String[] {"/api/v1/admin/audit", "/api/v1/admin/audit/00000000-0000-0000-0000-000000000000"}) {
                 ResponseEntity<String> r = call(m, path, m == HttpMethod.DELETE ? null : "{}", admin);
                 assertThat(r.getStatusCode().value()).as(m + " " + path).isEqualTo(403);
-                assertThat(read(r.getBody()).path("code").asText()).as(m + " " + path).isEqualTo("E-IDO-131");
+                assertThat(read(r.getBody()).path("code").asText()).as(m + " " + path).isEqualTo("E-HUB-131");
             }
         }
         // 세션은 그대로다(거부가 세션을 끊지 않는다) — 조회는 여전히 된다

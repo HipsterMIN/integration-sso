@@ -62,10 +62,10 @@ class LlmClientTest {
     void upstreamErrorIs141AndBadBodyIs142() {
         stubFor(post(urlPathEqualTo("/v1/chat/completions")).willReturn(aResponse().withStatus(503)));
         assertThatThrownBy(() -> client.chat("s", "u", false, "c")).isInstanceOf(PlatformException.class)
-                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IDO-141"));
+                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-HUB-141"));
         stubFor(post(urlPathEqualTo("/v1/chat/completions")).willReturn(aResponse().withStatus(200).withBody("{\"choices\":[]}")));
         assertThatThrownBy(() -> client.chat("s", "u", false, "c")).isInstanceOf(PlatformException.class)
-                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IDO-142"));
+                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-HUB-142"));
     }
 
     @Test

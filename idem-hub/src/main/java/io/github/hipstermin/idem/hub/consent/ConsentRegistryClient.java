@@ -25,8 +25,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 1.1 동의 카탈로그 — registry 내부 API({@code /api/v1/internal/consent-versions}, {@code …/users/{id}/consents}) 클라이언트.
- * 호출 규약은 {@link io.github.hipstermin.idem.hub.infrastructure.QimClientImpl} 과 같다(내부 API 키·상관관계 ID, 장애는 E-IDO-106).
- * registry 의 4xx(검증 오류 E-IM-208 등)는 그 코드·메시지 그대로 올린다.
+ * 호출 규약은 {@link io.github.hipstermin.idem.hub.infrastructure.QimClientImpl} 과 같다(내부 API 키·상관관계 ID, 장애는 E-HUB-106).
+ * registry 의 4xx(검증 오류 E-REGISTRY-208 등)는 그 코드·메시지 그대로 올린다.
  */
 @Slf4j
 @Component
@@ -126,7 +126,7 @@ public class ConsentRegistryClient {
             ResponseEntity<String> r = rest.exchange(uri, method, new HttpEntity<>(json, h), String.class);
             return r.getBody();
         } catch (HttpStatusCodeException e) {
-            // registry 의 검증 오류(E-IM-208 등)는 그대로 — 관리자가 무엇이 틀렸는지 본다
+            // registry 의 검증 오류(E-REGISTRY-208 등)는 그대로 — 관리자가 무엇이 틀렸는지 본다
             String detail = e.getResponseBodyAsString();
             log.warn("[ConsentClient] registry {} {} → {}: {}", method, uri.getPath(), e.getStatusCode().value(), detail);
             if (e.getStatusCode().is4xxClientError()) {

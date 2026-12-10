@@ -115,7 +115,7 @@ public class GlobalExceptionHandler {
         log.warn("[IdO] 요청 유효성 검증 실패: {}", firstError);
         return ResponseEntity.badRequest()
                 .body(ErrorResponse.builder()
-                        .code("E-IDO-400")
+                        .code("E-HUB-400")
                         .message(firstError)
                         .timestamp(Instant.now())
                         .build());
@@ -129,7 +129,7 @@ public class GlobalExceptionHandler {
         log.warn("[IdO] ConstraintViolation: {}", ex.getMessage());
         return ResponseEntity.badRequest()
                 .body(ErrorResponse.builder()
-                        .code("E-IDO-400")
+                        .code("E-HUB-400")
                         .message(ex.getMessage())
                         .timestamp(Instant.now())
                         .build());
@@ -145,7 +145,7 @@ public class GlobalExceptionHandler {
         log.warn("[IdO] 요청 형식 오류: {}", ex.getMessage());
         return ResponseEntity.badRequest()
                 .body(ErrorResponse.builder()
-                        .code("E-IDO-400")
+                        .code("E-HUB-400")
                         .message(ex instanceof HttpMessageNotReadableException ? "요청 본문을 읽을 수 없습니다." : ex.getMessage())
                         .timestamp(Instant.now())
                         .build());
@@ -160,19 +160,19 @@ public class GlobalExceptionHandler {
         log.debug("[IdO] 없는 경로: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ErrorResponse.builder()
-                        .code("E-IDO-404")
+                        .code("E-HUB-404")
                         .message("요청한 경로가 없습니다.")
                         .timestamp(Instant.now())
                         .build());
     }
 
-    /** 지원하지 않는 메서드(405) — 1.0.1: 종전에는 catch-all 이 500 E-IDO-500 + 스택 로그로 바꿔 5xx 지표를 오염시켰다. */
+    /** 지원하지 않는 메서드(405) — 1.0.1: 종전에는 catch-all 이 500 E-HUB-500 + 스택 로그로 바꿔 5xx 지표를 오염시켰다. */
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
         log.debug("[IdO] 지원하지 않는 메서드: {}", ex.getMessage());
         ResponseEntity.BodyBuilder b = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED);
         if (ex.getSupportedHttpMethods() != null && !ex.getSupportedHttpMethods().isEmpty()) b.allow(ex.getSupportedHttpMethods().toArray(new org.springframework.http.HttpMethod[0]));
-        return b.body(ErrorResponse.builder().code("E-IDO-405").message("허용되지 않은 HTTP 메서드입니다.").timestamp(Instant.now()).build());
+        return b.body(ErrorResponse.builder().code("E-HUB-405").message("허용되지 않은 HTTP 메서드입니다.").timestamp(Instant.now()).build());
     }
 
     /** 지원하지 않는 Content-Type(415). */
@@ -180,7 +180,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
         log.debug("[IdO] 지원하지 않는 미디어 타입: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
-                .body(ErrorResponse.builder().code("E-IDO-415").message("지원하지 않는 Content-Type 입니다.").timestamp(Instant.now()).build());
+                .body(ErrorResponse.builder().code("E-HUB-415").message("지원하지 않는 Content-Type 입니다.").timestamp(Instant.now()).build());
     }
 
     /**
@@ -192,7 +192,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(SERVER_ERROR_RETRY_AFTER))
                 .body(ErrorResponse.builder()
-                        .code("E-IDO-500")
+                        .code("E-HUB-500")
                         .message("내부 서버 오류가 발생했습니다.")
                         .timestamp(Instant.now())
                         .build());

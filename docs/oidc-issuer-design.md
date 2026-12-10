@@ -38,7 +38,7 @@
 | 로그인 화면·인증 수단 | Keycloak 화면(아이디·비밀번호) | **hub 로그인 프런트**(Handoff 와 같은 것) |
 | 세션 | Keycloak 세션 + hub FE 세션 | **hub FE 세션 하나**. gate 는 세션이 없다 |
 | 정책 | 토큰이 나온 **뒤** gate 가 hub 에 묻고, 거부면 회수 | 코드가 나가기 **전** hub 가 판정 |
-| client | Keycloak client `idem-svc-{code}`(hub 가 프로비저닝) | **서비스 프로파일 그 자체**(프로비저닝·`E-IDO-122` 없음) |
+| client | Keycloak client `idem-svc-{code}`(hub 가 프로비저닝) | **서비스 프로파일 그 자체**(프로비저닝·`E-HUB-122` 없음) |
 | client secret | Keycloak 안 | hub 가 만들고 해시로 보관 |
 | 서명 키 | Keycloak 안 | gate 의 키 레지스트리 — KMS 봉인, 서명은 `CryptoProvider` |
 | 사용자 저장소 | Keycloak 계정 → registry 에 `(sub, providerCode)` 로 따로 등록 | registry 하나(인증 수단이 무엇이든 같은 사람) |
@@ -73,8 +73,8 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 |---|---|
 | 모르는 client, 등록되지 않은 `redirect_uri` | **400 화면**. 어디로도 돌려보내지 않는다 |
 | scope·PKCE·`response_type` 오류 | `redirect_uri?error=invalid_scope` 등 + `state` |
-| 정책 거부(점검·인증 수준·허용 인증 수단·사용자 상태·할당) | 코드가 나가지 않는다. `redirect_uri?error=access_denied&error_description=E-IDO-1xx …&state` — `error_description` 의 첫 낱말이 Idem 오류 코드다(1.2 와 같은 규칙) |
-| 동의 거부 | `error=access_denied`(`E-IDO-125`) |
+| 정책 거부(점검·인증 수준·허용 인증 수단·사용자 상태·할당) | 코드가 나가지 않는다. `redirect_uri?error=access_denied&error_description=E-HUB-1xx …&state` — `error_description` 의 첫 낱말이 Idem 오류 코드다(1.2 와 같은 규칙) |
+| 동의 거부 | `error=access_denied`(`E-HUB-125`) |
 | hub 에 닿지 않음 | `error=temporarily_unavailable`(닫힌 쪽으로 실패) |
 | 다른 브라우저의 `tx`, 재사용된 코드 | 400 |
 
@@ -369,7 +369,7 @@ gate 모듈에 시제품을 올려 쟀다(저장소에는 넣지 않았다). hub
 | 1 | Discovery | 줄인 문서, 뺀 것(`client_credentials`)이 실제로 거부됨, 틀린 secret 은 401 |
 | 2 | 기존 경로 | 인증 없이 통과, 보안 헤더·쿠키가 새로 붙지 않음 |
 | 3 | 코드 + PKCE 끝-끝 | hub 왕복, ID 토큰 서명을 JWKS 로 검증(JDK 만으로), claim, userinfo, refresh 회전, introspect, revoke, **저장소에 토큰 글자가 없음** |
-| 4 | 정책 거부 | 코드 없이 `access_denied` + `E-IDO-120` + `state` |
+| 4 | 정책 거부 | 코드 없이 `access_denied` + `E-HUB-120` + `state` |
 | 5 | `prompt=none` | hub 로 다녀와 세션이 없으면 `login_required`, 있으면 코드 |
 | 6 | 잘못된 요청 | 모르는 client·미등록 `redirect_uri` 는 400(hub 로 가지 않음), scope·PKCE 오류는 RP 로, implicit 은 400 |
 | 7 | 로그인 결과의 결합 | 다른 브라우저 400, 재사용은 다시 hub 로, 다른 서비스의 결과는 `access_denied` |

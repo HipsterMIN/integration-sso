@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
  * <p>2.0 (PR-2.0-2h-1): 1.2 까지는 Keycloak 에 client {@code idem-svc-{code}} 를 만들어 두고 secret 도 Keycloak 이 만들었다.
  * 이제 client 는 서비스 프로파일 그 자체이고({@link OidcClientDirectory}) secret 은 hub 가 만든다 — 원문은 응답에서 한 번 보이고
  * hub 에는 SHA-256 해시만 남는다({@link OidcClientSecretStore}). 프로파일을 저장할 때 바깥 시스템을 부르지 않으므로
- * 저장이 바깥 장애로 되돌려지는 일({@code E-IDO-122})도 없다.
+ * 저장이 바깥 장애로 되돌려지는 일({@code E-HUB-122})도 없다.
  */
 @Slf4j
 @Service
@@ -56,7 +56,7 @@ public class OidcClientAdminService {
      * secret 을 새로 발급한다(첫 발급도 회전도 같은 일이다) — 새 값은 이 응답에서만 한 번 보인다.
      *
      * @param overlap 바로 앞의 secret 을 더 받을 기간(0 이면 그 자리에서 끝낸다) — 기관이 새 secret 으로 바꿀 시간을 준다
-     * @throws PlatformException {@code E-IDO-121} 표준 OIDC 서비스가 아닐 때
+     * @throws PlatformException {@code E-HUB-121} 표준 OIDC 서비스가 아닐 때
      */
     public OidcClientSecret rotateSecret(String serviceCode, Duration overlap, String adminId, String correlationId) {
         OidcClientView client = directory.find(serviceCode)

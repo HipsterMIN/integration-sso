@@ -62,7 +62,7 @@ class AnomalyAdminControllerTest {
     void tenantScopeViolationIs403() throws Exception {
         given(service.stats(eq(30), eq(AUDITOR), eq(null))).willThrow(new PlatformException(PlatformErrorCode.ADMIN_FORBIDDEN, null, "agencyCode 필요"));
         mvc.perform(get("/api/v1/admin/anomalies/stats?days=30").requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, AUDITOR))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("E-IDO-131"));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("E-HUB-131"));
     }
 
     @Test

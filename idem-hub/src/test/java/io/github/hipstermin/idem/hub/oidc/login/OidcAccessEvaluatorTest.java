@@ -155,7 +155,7 @@ class OidcAccessEvaluatorTest {
         assertThat(d.allowed()).isFalse();
         assertThat(d.denyCode()).isEqualTo(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED);
         assertThat(d.rule()).isEqualTo("ASSIGNMENT");
-        assertThat(d.describe()).startsWith("E-IDO-120 ").contains("할당되지 않은 사용자");
+        assertThat(d.describe()).startsWith("E-HUB-120 ").contains("할당되지 않은 사용자");
         assertThat(d.temporary()).isFalse();
         verify(policyEngine, never()).resolveAgencySubjectId(any(), anyString(), anyString(), anyString());
     }

@@ -45,9 +45,9 @@ public class GuardianConsentController {
      *
      * <ul>
      *   <li>200 OK — 동의 완료</li>
-     *   <li>403 E-IM-212 — 미성년자 아님</li>
-     *   <li>404 E-IM-213 — 보호자 정보 없음</li>
-     *   <li>409 E-IM-214 — 이미 보호자 동의 완료</li>
+     *   <li>403 E-REGISTRY-212 — 미성년자 아님</li>
+     *   <li>404 E-REGISTRY-213 — 보호자 정보 없음</li>
+     *   <li>409 E-REGISTRY-214 — 이미 보호자 동의 완료</li>
      * </ul>
      */
     @PostMapping("/consent")
@@ -75,7 +75,7 @@ public class GuardianConsentController {
      *
      * <ul>
      *   <li>200 OK — 조회 성공</li>
-     *   <li>404 E-IM-201 — 사용자 없음</li>
+     *   <li>404 E-REGISTRY-201 — 사용자 없음</li>
      * </ul>
      */
     @GetMapping("/{qimUserId}/status")

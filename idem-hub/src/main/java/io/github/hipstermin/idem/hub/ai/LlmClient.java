@@ -21,7 +21,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * OpenAI 호환 Chat Completions 클라이언트 ({@code POST {baseUrl}/chat/completions}).
- * 스트리밍은 쓰지 않는다. 실패는 {@code E-IDO-141}, 본문 모양이 다르면 {@code E-IDO-142}.
+ * 스트리밍은 쓰지 않는다. 실패는 {@code E-HUB-141}, 본문 모양이 다르면 {@code E-HUB-142}.
  */
 @Slf4j
 @Component

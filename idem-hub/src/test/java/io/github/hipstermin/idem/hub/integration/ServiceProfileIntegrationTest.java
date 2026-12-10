@@ -111,41 +111,41 @@ class ServiceProfileIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("스키마 위반·코드 불일치는 400 E-IDO-113 이고 아무것도 저장하지 않는다")
+    @DisplayName("스키마 위반·코드 불일치는 400 E-HUB-113 이고 아무것도 저장하지 않는다")
     void putProfile_invalid_rejected() throws Exception {
         String code = "TC_S2_BAD";
         ResponseEntity<String> missingPolicy = put(code,
                 "{\"schemaVersion\":1,\"service\":{\"code\":\"" + code + "\",\"name\":\"x\"},\"protocol\":{\"type\":\"DIRECT\"}}");
         assertThat(missingPolicy.getStatusCode().value()).isEqualTo(400);
-        assertThat(missingPolicy.getBody()).contains("E-IDO-113").contains("policy");
+        assertThat(missingPolicy.getBody()).contains("E-HUB-113").contains("policy");
 
         ResponseEntity<String> mismatch = put(code,
                 "{\"schemaVersion\":1,\"service\":{\"code\":\"OTHER\",\"name\":\"x\"},\"protocol\":{\"type\":\"DIRECT\"},\"policy\":{\"minAuthLevel\":\"L1\"}}");
         assertThat(mismatch.getStatusCode().value()).isEqualTo(400);
-        assertThat(mismatch.getBody()).contains("E-IDO-113");
+        assertThat(mismatch.getBody()).contains("E-HUB-113");
 
         assertThat(jpaRepository.findById(code)).isEmpty();
     }
 
     @Test
-    @DisplayName("2.0 fix-2: 주소로 읽히지 않는 값은 400 E-IDO-113 이고 저장하지 않는다 — 빈칸이 든 redirect URI, 스킴 없는 콜백, *.com (실제 HTTP)")
+    @DisplayName("2.0 fix-2: 주소로 읽히지 않는 값은 400 E-HUB-113 이고 저장하지 않는다 — 빈칸이 든 redirect URI, 스킴 없는 콜백, *.com (실제 HTTP)")
     void putProfile_addressesMustParse() throws Exception {
         String code = "TC_S2_BAD";
         String oidc = "{\"schemaVersion\":1,\"service\":{\"code\":\"" + code + "\",\"name\":\"x\"},"
                 + "\"protocol\":{\"type\":\"OIDC_RP\",\"oidc\":{\"redirectUris\":[\"%s\"],\"postLogoutRedirectUris\":[\"%s\"]}},\"policy\":{\"minAuthLevel\":\"L1\"}}";
         ResponseEntity<String> badRedirect = put(code, oidc.formatted("https://rp.example.org/c b", "https://rp.example.org/"));
         assertThat(badRedirect.getStatusCode().value()).as(badRedirect.getBody()).isEqualTo(400);
-        assertThat(badRedirect.getBody()).contains("E-IDO-113").contains("protocol.oidc.redirectUris");
+        assertThat(badRedirect.getBody()).contains("E-HUB-113").contains("protocol.oidc.redirectUris");
         ResponseEntity<String> badAfter = put(code, oidc.formatted("https://rp.example.org/cb", "https://rp.example.org/{tenant}/bye"));
         assertThat(badAfter.getStatusCode().value()).isEqualTo(400);
-        assertThat(badAfter.getBody()).contains("E-IDO-113").contains("protocol.oidc.postLogoutRedirectUris");
+        assertThat(badAfter.getBody()).contains("E-HUB-113").contains("protocol.oidc.postLogoutRedirectUris");
 
         String direct = "{\"schemaVersion\":1,\"service\":{\"code\":\"" + code + "\",\"name\":\"x\"},"
                 + "\"protocol\":{\"type\":\"DIRECT\",\"endpoints\":{\"callbackWhitelist\":[\"%s\"]}},\"policy\":{\"minAuthLevel\":\"L1\"}}";
         for (String bad : List.of("agency.example.org/cb", "*.com", "https://agency.example.org/c b")) {
             ResponseEntity<String> res = put(code, direct.formatted(bad));
             assertThat(res.getStatusCode().value()).as(bad).isEqualTo(400);
-            assertThat(res.getBody()).contains("E-IDO-113").contains("protocol.endpoints.callbackWhitelist");
+            assertThat(res.getBody()).contains("E-HUB-113").contains("protocol.endpoints.callbackWhitelist");
         }
         assertThat(jpaRepository.findById(code)).isEmpty();
 
@@ -264,12 +264,12 @@ class ServiceProfileIntegrationTest extends IntegrationTestBase {
                 """.formatted(code));
         assertThat(json(def).at("/service/tenant").asText()).isEqualTo("DEFAULT");
 
-        // 미등록 Tenant → 400 E-IDO-113
+        // 미등록 Tenant → 400 E-HUB-113
         ResponseEntity<String> bad = put(code, """
                 {"schemaVersion":1,"service":{"code":"%s","name":"x","tenant":"NO_SUCH_TENANT"},"protocol":{"type":"DIRECT"},"policy":{"minAuthLevel":"L1"}}
                 """.formatted(code));
         assertThat(bad.getStatusCode().value()).isEqualTo(400);
-        assertThat(json(bad).at("/code").asText()).isEqualTo("E-IDO-113");
+        assertThat(json(bad).at("/code").asText()).isEqualTo("E-HUB-113");
         assertThat(json(bad).at("/message").asText()).contains("NO_SUCH_TENANT");
 
         // V22 이관 검증: 종전 형식(tenant 블록)으로 저장된 행도 service 로 읽힌다 — 마이그레이션 SQL 을 그대로 재적용

@@ -57,7 +57,7 @@ class AiAssistantServiceTest {
         props.setEnabled(false); sut.init();
         assertThat(sut.status().enabled()).isFalse();
         assertThatThrownBy(() -> sut.summarizeIncident(GLOBAL, "c")).isInstanceOf(PlatformException.class)
-                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IDO-140"));
+                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-HUB-140"));
 
         props.setEnabled(true); props.setBaseUrl("https://api.example.com/v1"); sut.init();
         assertThat(sut.status().enabled()).isFalse();
@@ -99,9 +99,9 @@ class AiAssistantServiceTest {
 
         given(llm.chat(anyString(), anyString(), eq(true), anyString())).willReturn("죄송합니다, 만들 수 없습니다.");
         assertThatThrownBy(() -> sut.draftProfile(new AiAssistantService.DraftRequest("뭔가", null, null), GLOBAL, "cid"))
-                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IDO-142"));
+                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-HUB-142"));
         assertThatThrownBy(() -> sut.draftProfile(new AiAssistantService.DraftRequest("  ", null, null), GLOBAL, "cid"))
-                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IDO-143"));
+                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-HUB-143"));
     }
 
     @Test
@@ -126,12 +126,12 @@ class AiAssistantServiceTest {
     @Test
     void tenantAdminNeedsAgencyInScopeAndIncidentIsGlobalOnly() {
         assertThatThrownBy(() -> sut.summarizeAudit(new AiAssistantService.AuditSummaryRequest(null, null, null, null, null, null), TENANT, "c"))
-                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IDO-131"));
+                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-HUB-131"));
         given(tenantScope.inScope(TENANT, "OTHER")).willReturn(false);
         assertThatThrownBy(() -> sut.summarizeAudit(new AiAssistantService.AuditSummaryRequest(null, null, null, null, "OTHER", null), TENANT, "c"))
-                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IDO-131"));
+                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-HUB-131"));
         assertThatThrownBy(() -> sut.summarizeIncident(TENANT, "c"))
-                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IDO-131"));
+                .satisfies(e -> assertThat(((PlatformException) e).getErrorCode().getCode()).isEqualTo("E-HUB-131"));
 
         OpsSnapshotService.Snapshot snap = new OpsSnapshotService.Snapshot("now", Map.of("db", "UP"), Map.of("PENDING", 3L), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
         given(ops.snapshot()).willReturn(snap);

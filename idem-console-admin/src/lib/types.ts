@@ -245,7 +245,7 @@ export interface ConsentItem {
   effectiveAt?: string | null;
 }
 
-// ── 1.1.1 G1-4 웹훅 서명 비밀 (/api/v1/admin/agencies/{code}/webhook, AgencyAdminController) ──
+// ── 1.1.1 G1-4 웹훅 서명 비밀 (/api/v1/admin/services/{code}/webhook, AgencyAdminController) ──
 export interface WebhookStatus {
   agencyCode: string;
   configured: boolean;
@@ -266,7 +266,7 @@ export interface WebhookSecretRotation {
   warning: string;
 }
 
-// ── 1.1.1 G1-3 기관 목록 페이징·검색 (GET /api/v1/admin/agencies?page&size&q, AgencyAdminController) ──
+// ── 1.1.1 G1-3 기관 목록 페이징·검색 (GET /api/v1/admin/services?page&size&q, AgencyAdminController) ──
 export interface AgencyPage {
   items: Agency[];
   page: number;

@@ -37,7 +37,7 @@ import tools.jackson.databind.ObjectMapper;
  * <h2>데이터 흐름</h2>
  * <pre>
  * [Q-IM / Q-Sign]
- *   └─► POST /api/v1/qim/sp/member/register  (QimSpReceiverController)
+ *   └─► POST /api/v1/sp/member/register  (QimSpReceiverController)
  *         └─► QimSpReceiverService.handleMemberRegister()
  *               └─► INSERT idem.hub.outbox (topic='idem.registry.user.events', status='PENDING')
  *

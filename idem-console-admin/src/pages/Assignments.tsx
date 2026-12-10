@@ -10,7 +10,7 @@ import { Alert, ErrorBox, Field, Section, fmt } from '../ui';
 
 /**
  * 1.1.1 G1-3 — 할당 관리 카드: 서비스의 사용자 할당 목록(페이징)·직접 할당·해제, 역할(그룹) 카탈로그·생성, 사용자별 역할 부여·회수.
- * 상태는 idem-authz 가 가진다(hub 는 범위·감사만). authz 가 꺼진 설치본은 E-IDO-116 으로 안내만 한다.
+ * 상태는 idem-authz 가 가진다(hub 는 범위·감사만). authz 가 꺼진 설치본은 E-HUB-116 으로 안내만 한다.
  */
 export function AssignmentsCard({ serviceCode }: { serviceCode: string }) {
   const { me } = useAuth();
@@ -48,7 +48,7 @@ export function AssignmentsCard({ serviceCode }: { serviceCode: string }) {
   };
 
   const pages = data ? pageCount(data) : 1;
-  const unavailable = error instanceof ApiError && error.code === 'E-IDO-116';
+  const unavailable = error instanceof ApiError && error.code === 'E-HUB-116';
 
   return (
     <Section title="할당 관리 — 사용자·역할 (1.1.1)" actions={<span className="muted">{data ? `총 ${data.total}명` : '…'}</span>}>

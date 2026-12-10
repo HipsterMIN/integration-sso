@@ -404,7 +404,7 @@ class HandoffLoginControllerOidcTest {
     }
 
     @Test
-    @DisplayName("동의 거부: access_denied(E-IDO-125)를 코드로 돌려준다 — 역시 중간 화면으로")
+    @DisplayName("동의 거부: access_denied(E-HUB-125)를 코드로 돌려준다 — 역시 중간 화면으로")
     void consent_declined() {
         String req = atConsentPage();
 

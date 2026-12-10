@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
  *   <li>{@link #APACHE_GATE} — 기관 웹서버 게이트웨이에 세션 헤더 사전 등록 ({@code apache_gate_endpoint})</li>
  *   <li>{@link #INTERNAL_SSO} — 기관 SSO 도메인 쿠키 세션 사전 등록 ({@code sso_domain})</li>
  *   <li>{@link #OIDC_RP} — S6 표준 프로토콜. 기관은 OIDC Relying Party 로 Idem 의 발급 엔진(gate)에 붙는다.
- *       Handoff 티켓을 발급하지 않으며(E-IDO-121), client 는 프로파일 그 자체다(client_id = 서비스 코드)</li>
+ *       Handoff 티켓을 발급하지 않으며(E-HUB-121), client 는 프로파일 그 자체다(client_id = 서비스 코드)</li>
  * </ul>
  */
 public enum IntegrationType {

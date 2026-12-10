@@ -87,7 +87,7 @@ class IdentityVerificationControllerTest {
     }
 
     @Test
-    @DisplayName("POST /{code}/complete — 성공은 identity + registration(qimUserId), 실패는 E-IDO-110, 미등록 코드는 E-IDO-109")
+    @DisplayName("POST /{code}/complete — 성공은 identity + registration(qimUserId), 실패는 E-HUB-110, 미등록 코드는 E-HUB-109")
     void complete() throws Exception {
         mvc.perform(post("/api/v1/auth/providers/FAKE/complete").contentType(MediaType.APPLICATION_JSON)
                         .header("X-Correlation-Id", "c-9")
@@ -102,12 +102,12 @@ class IdentityVerificationControllerTest {
         mvc.perform(post("/api/v1/auth/providers/FAKE/complete").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"txId\":\"bad\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("E-IDO-110"));
+                .andExpect(jsonPath("$.code").value("E-HUB-110"));
 
         mvc.perform(post("/api/v1/auth/providers/NOPE/complete").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"txId\":\"tx-1\"}"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("E-IDO-109"));
+                .andExpect(jsonPath("$.code").value("E-HUB-109"));
 
         mvc.perform(post("/api/v1/auth/providers/FAKE/complete").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"params\":{}}"))

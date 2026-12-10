@@ -16,21 +16,22 @@ import org.springframework.web.bind.annotation.*;
  * Q-IM 명세서 v1.52 §4 — SP가 구현하는 수신 API (Q-IM이 SP를 호출)
  * IdO가 Q-IM의 SP 역할을 대리 수행한다.
  *
- * Base URL: /api/qim/sp/v1
+ * Base URL: /api/v1/sp — 2.0(PR-2.0-3c)에서 옛 모듈 이름이 든 1.x 의 경로({@code …/qim/sp/v1})에서 옮겨 왔다.
+ * 요청 · 응답의 모양과 인증({@code X-API-Key})은 그대로다(대응표 {@code docs/naming.md} §5.2).
  *
  * 엔드포인트:
- *   POST /api/qim/sp/v1/member/query     — 회원 조회 수신 (MEMBER_QUERY)
- *   POST /api/qim/sp/v1/member/register  — 회원 등록 수신 (MEMBER_REGISTER)
- *   POST /api/qim/sp/v1/member/withdraw  — 회원 탈퇴 수신 (MEMBER_WITHDRAW)
+ *   POST /api/v1/sp/member/query     — 회원 조회 수신 (MEMBER_QUERY)
+ *   POST /api/v1/sp/member/register  — 회원 등록 수신 (MEMBER_REGISTER)
+ *   POST /api/v1/sp/member/withdraw  — 회원 탈퇴 수신 (MEMBER_WITHDRAW)
  *
  * Q-IM 콘솔 등록 URL (운영):
- *   https://{ido-host}/api/qim/sp/v1/member/{query|register|withdraw}
+ *   https://{ido-host}/api/v1/sp/member/{query|register|withdraw}
  *
  * @see <a href="docs/qim-sp-receiver-api-spec.md">SP 수신 API 명세서</a>
  */
 @Slf4j
 @RestController
-@RequestMapping("/api/qim/sp/v1")
+@RequestMapping("/api/v1/sp")
 @RequiredArgsConstructor
 public class QimSpReceiverController {
 

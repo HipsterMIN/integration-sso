@@ -3,14 +3,14 @@
 # 관리자 로그인 (S7) — hub 관리 API 는 관리자 세션 + 2단계(TOTP) 뒤에 있다. 이 스크립트가 로그인해 세션 쿠키 값을 stdout 에 낸다.
 #
 #   SID=$(scripts/lib/admin-login.sh)
-#   curl "$HUB_URL/api/v1/admin/agencies" -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: cli'
+#   curl "$HUB_URL/api/v1/admin/services" -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: cli'
 #
 #   HUB_URL                     hub 주소 (기본 http://localhost:8083)
 #   IDEM_ADMIN_USERNAME         기본 admin
 #   IDEM_ADMIN_PASSWORD         필수 (부트스트랩은 IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD 값)
 #   IDEM_ADMIN_TOTP_SECRET      2단계 등록이 끝난 계정이면 그 비밀(base32). 첫 로그인은 서버가 새 비밀을 주고 이 스크립트가 등록한다
 #   IDEM_ADMIN_TOTP_SECRET_FILE 있으면 등록된 비밀을 여기서 읽고/여기에 쓴다(0600). 개발용 — 운영 관리자는 인증 앱을 쓴다
-#   IDEM_ADMIN_NEW_PASSWORD     첫 로그인에서 비밀번호 변경이 요구되면(E-IDO-137) 이 값으로 바꾼다. 없으면 실패한다
+#   IDEM_ADMIN_NEW_PASSWORD     첫 로그인에서 비밀번호 변경이 요구되면(E-HUB-137) 이 값으로 바꾼다. 없으면 실패한다
 #
 # 비밀번호·비밀은 로그에 남기지 않는다. 필요: curl, python3(TOTP 계산·JSON).
 # ═══════════════════════════════════════════════════════════════════════════
@@ -79,7 +79,7 @@ esac
 [ -n "$SID" ] || { echo "세션 쿠키를 받지 못했다" >&2; exit 1; }
 
 if [ "$(json admin mustChangePassword < "$body")" = "True" ]; then
-  [ -n "${IDEM_ADMIN_NEW_PASSWORD:-}" ] || { echo "첫 로그인 비밀번호 변경이 필요하다(E-IDO-137) — IDEM_ADMIN_NEW_PASSWORD 를 설정하세요" >&2; exit 1; }
+  [ -n "${IDEM_ADMIN_NEW_PASSWORD:-}" ] || { echo "첫 로그인 비밀번호 변경이 필요하다(E-HUB-137) — IDEM_ADMIN_NEW_PASSWORD 를 설정하세요" >&2; exit 1; }
   req=$(python3 -c 'import json,sys; print(json.dumps({"currentPassword": sys.argv[1], "newPassword": sys.argv[2]}))' "$PASSWORD" "$IDEM_ADMIN_NEW_PASSWORD")
   code=$(curl -s -o "$body" -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/auth/password" -H 'Content-Type: application/json' -H "$CSRF" \
          -H "Cookie: idemAdminSid=$SID" -d "$req")

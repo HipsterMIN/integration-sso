@@ -66,7 +66,7 @@ curl -sS -X PUT "https://hub.example.org/api/v1/admin/services/AGENCY01/profile"
 | 검사 | 방법 | 통과 기준 |
 |---|---|---|
 | 스키마 | `PUT` 응답 | `200` + 저장된 프로파일. `400`(스키마 위반) 이면 응답의 오류 목록대로 고친다. 모르는 키도 `400` 이다(모든 객체가 `additionalProperties: false`) — 오타를 의심한다 |
-| Tenant 범위 | `PUT` 응답 | `403 E-IDO-131` 이면 관리자의 Tenant 범위 밖 — SYSTEM_ADMIN 이 하거나 Tenant 를 바꾼다 |
+| Tenant 범위 | `PUT` 응답 | `403 E-HUB-131` 이면 관리자의 Tenant 범위 밖 — SYSTEM_ADMIN 이 하거나 Tenant 를 바꾼다 |
 | OIDC client | 콘솔 서비스 상세 → 표준 OIDC client / `GET …/{code}/oidc-client` | `provisioned=true`, `clientId` 가 서비스 코드, `issuer` 가 공개 gate URL(경로 없이). 표준 OIDC 의 client 는 프로파일 그 자체다(2.0) — 저장하면 곧 client 이고 따로 만들어지는 것이 없다. 저장이 바깥 장애로 되돌려지는 일(1.2 의 프로비저닝 실패 `503`)도 없다 |
 | client secret | `POST …/{code}/oidc-client/secret` (발급 · 회전) | **저장한 뒤 한 번은 발급해야 한다** — 발급 전의 client 는 토큰을 받지 못한다(상태의 `secretIssued=false`, 콘솔 카드의 "없음"). hub 가 만든 값이 응답에 **한 번만** 나오고 hub 에는 해시만 남는다. 기관에 안전한 경로로 전달하고 기록하지 않는다. 운영 중에 바꿀 때 `?overlapHours=24` 를 주면 옛 secret 을 그 시간만큼 함께 받는다(0~168, 기본 0 = 그 자리에서 끝낸다) |
 | 정책 시뮬레이션 | 콘솔 서비스 상세 → 시뮬레이션 / `POST …/{code}/policy/simulate` body `{authLevel, providerCode, userStatus, at, assigned}` | 기대 사례가 `allowed=true`, 거부 사례(낮은 인증 수준·점검 시간·미할당·허용 외 제공자)가 `allowed=false` 이고 `decisions` 에 그 규칙이 보인다 |
@@ -78,7 +78,7 @@ curl -sS -X PUT "https://hub.example.org/api/v1/admin/services/AGENCY01/profile"
 2. **시험 사용자**: 설치본 검증 단계처럼 Mock 본인확인 제공자(`IDEM_PLUGINS_MOCK_AUTH_ENABLED=true`, 시험 환경에서만)를 `policy.allowedProviders` 에 넣어 로그인한다. KR 에디션은 NICE 시험 계정.
 3. **확인 항목**
    - 로그인 → RP 가 받은 `sub`(`subjectScheme` 대로: 가명 / 이메일 / 외부 sub)와 `idem_*` 클레임(요청한 속성만, 마스킹 규칙대로)
-   - 거부: `INACTIVE` 상태의 서비스는 없는 client 로 다뤄 **authorize 단계에서 `400`** 으로 끝난다. 인증 수준 미달·미할당(`policy.assignment` 사용 시)·점검 시간은 **로그인에서** 판정한다 — 코드가 나가지 않고 RP 의 콜백으로 `error=access_denied` 가 돌아온다(`error_description` 의 첫 낱말이 `E-IDO-1xx`). 로그인 뒤에 막힌 사용자는 토큰 갱신에서 `invalid_grant`
+   - 거부: `INACTIVE` 상태의 서비스는 없는 client 로 다뤄 **authorize 단계에서 `400`** 으로 끝난다. 인증 수준 미달·미할당(`policy.assignment` 사용 시)·점검 시간은 **로그인에서** 판정한다 — 코드가 나가지 않고 RP 의 콜백으로 `error=access_denied` 가 돌아온다(`error_description` 의 첫 낱말이 `E-HUB-1xx`). 로그인 뒤에 막힌 사용자는 토큰 갱신에서 `invalid_grant`
    - 로그아웃: RP 로그아웃 → `end_session_endpoint` → Idem 세션 종료(SLO)와 그 세션의 토큰 폐기, 백채널 로그아웃 URI 가 있으면 수신 확인
    - 한도(1.0.1): `limits.tps`/`daily` 를 넘기면 Handoff 발급은 `429 E-AGENCY-306`, 표준 OIDC 는 로그인에서 세어 넘기면 RP 의 콜백으로 `error=temporarily_unavailable`. 생략하면 설치본 기본 200 tps · 1,000,000/일
    - 감사: 콘솔 감사 → 서비스 코드로 검색하면 위 행위가 모두 있다(`ADMIN_*` 와 인증 이벤트)
@@ -109,4 +109,4 @@ SYSTEM_ADMIN 이 콘솔에서 `service.status=ACTIVE` 로 바꿔 저장한다(�
 | authorize 가 `400` | client_id 가 서비스 코드가 아니다(1.2 의 `idem-svc-{code}` 는 쓰지 않는다) · 서비스가 `INACTIVE` · 프로파일에 없는 `redirect_uri` | 콘솔의 표준 OIDC client 상태와 프로파일의 `redirectUris` 확인 |
 | RP 에서 `access_denied` | 인증 수준 미달, 미할당, 점검 시간 (서비스 `INACTIVE` 는 authorize 단계 `400`) | 시뮬레이션으로 어느 규칙인지 확인 |
 | `sub` 가 `GUEST` | `subjectScheme` 이 EMAIL/PHONE/EXTERNAL_SUB 인데 그 스킴으로 등록되지 않은 사용자 | 스킴을 `PAIRWISE_HMAC` 으로 두거나 기관 측 첫 로그인 연결 안내 |
-| 속성이 비어 있다 | `identity.attributes` 에 없거나 사용자에게 값이 없음(`E-IDO-114`) | 필수 속성을 줄이거나 제공자를 바꾼다 |
+| 속성이 비어 있다 | `identity.attributes` 에 없거나 사용자에게 값이 없음(`E-HUB-114`) | 필수 속성을 줄이거나 제공자를 바꾼다 |

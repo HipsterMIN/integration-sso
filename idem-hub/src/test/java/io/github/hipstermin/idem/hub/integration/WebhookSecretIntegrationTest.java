@@ -75,15 +75,15 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
                 {"agencyCode":"%s","officialName":"웹훅 기관","minAuthLevel":"L1","integrationType":"DIRECT",
                  "callbackWhitelist":["https://agency.example.org/cb"],"webhookEndpoint":"%s","webhookEnabled":true}
                 """.formatted(AG, hook);
-        ResponseEntity<String> reg = restTemplate.exchange(base() + "/api/v1/admin/agencies", HttpMethod.POST, new HttpEntity<>(body, admin()), String.class);
+        ResponseEntity<String> reg = restTemplate.exchange(base() + "/api/v1/admin/services", HttpMethod.POST, new HttpEntity<>(body, admin()), String.class);
         assertThat(reg.getStatusCode().value()).as(reg.getBody()).isIn(200, 201);
 
-        ResponseEntity<Map> st0 = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + AG + "/webhook", HttpMethod.GET, new HttpEntity<>(admin()), Map.class);
+        ResponseEntity<Map> st0 = restTemplate.exchange(base() + "/api/v1/admin/services/" + AG + "/webhook", HttpMethod.GET, new HttpEntity<>(admin()), Map.class);
         assertThat(st0.getStatusCode().value()).isEqualTo(200);
         assertThat(st0.getBody()).containsEntry("configured", true).containsEntry("hasSecret", false).containsEntry("webhookEnabled", true).containsEntry("endpointUrl", hook);
 
         // ② 회전 — 원문은 이 응답에만, DB 에는 봉인값 + SHA-256
-        ResponseEntity<Map> rot = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + AG + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), Map.class);
+        ResponseEntity<Map> rot = restTemplate.exchange(base() + "/api/v1/admin/services/" + AG + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), Map.class);
         assertThat(rot.getStatusCode().value()).as(String.valueOf(rot.getBody())).isEqualTo(200);
         String secret = (String) rot.getBody().get("signingSecret");
         assertThat(secret).hasSizeGreaterThanOrEqualTo(32);
@@ -94,7 +94,7 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
         assertThat(row.get("signing_secret_hash")).isEqualTo(hash);
         assertThat(row.get("secret_rotated_at")).isNotNull();
 
-        ResponseEntity<Map> st1 = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + AG + "/webhook", HttpMethod.GET, new HttpEntity<>(admin()), Map.class);
+        ResponseEntity<Map> st1 = restTemplate.exchange(base() + "/api/v1/admin/services/" + AG + "/webhook", HttpMethod.GET, new HttpEntity<>(admin()), Map.class);
         assertThat(st1.getBody()).containsEntry("hasSecret", true).containsEntry("sealed", true).containsEntry("fingerprint", hash.substring(0, 8));
 
         // ③ 실제 발송: 아웃박스 → 릴레이 → WireMock. X-Webhook-Signature = sha256=HMAC(ts + "." + body, 회전된 비밀)
@@ -123,11 +123,11 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
         assertThat(legacy.get("signing_secret_hash")).isEqualTo(CryptoProviders.current().sha256Hex("legacy-raw-secret"));
         assertThat(signingSecrets.resolve((String) legacy.get("signing_secret_sealed"), (String) legacy.get("signing_secret_hash"))).isEqualTo("legacy-raw-secret");
 
-        // ⑤ 엔드포인트가 없는 기관의 회전은 404 E-IDO-126
+        // ⑤ 엔드포인트가 없는 기관의 회전은 404 E-HUB-126
         jdbcTemplate.update("DELETE FROM idem_hub.agency_webhook_config WHERE agency_code = ?", LEGACY);
-        ResponseEntity<String> none = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + LEGACY + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), String.class);
+        ResponseEntity<String> none = restTemplate.exchange(base() + "/api/v1/admin/services/" + LEGACY + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), String.class);
         assertThat(none.getStatusCode().value()).isEqualTo(404);
-        assertThat(none.getBody()).contains("E-IDO-126");
+        assertThat(none.getBody()).contains("E-HUB-126");
     }
 
     @Test
@@ -138,9 +138,9 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
                 {"agencyCode":"%s","officialName":"웹훅 기관","minAuthLevel":"L1","integrationType":"DIRECT",
                  "callbackWhitelist":["https://agency.example.org/cb"],"webhookEndpoint":"%s","webhookEnabled":true}
                 """.formatted(AG, hook);
-        ResponseEntity<String> reg = restTemplate.exchange(base() + "/api/v1/admin/agencies", HttpMethod.POST, new HttpEntity<>(body, admin()), String.class);
+        ResponseEntity<String> reg = restTemplate.exchange(base() + "/api/v1/admin/services", HttpMethod.POST, new HttpEntity<>(body, admin()), String.class);
         assertThat(reg.getStatusCode().value()).as(reg.getBody()).isIn(200, 201);
-        ResponseEntity<Map> rot = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + AG + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), Map.class);
+        ResponseEntity<Map> rot = restTemplate.exchange(base() + "/api/v1/admin/services/" + AG + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), Map.class);
         assertThat(rot.getStatusCode().value()).as(String.valueOf(rot.getBody())).isEqualTo(200);
 
         stubFor(post(urlPathEqualTo("/hook")).willReturn(aResponse().withStatus(200)));
@@ -153,6 +153,11 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
         }
         assertThat(reqs).as("릴레이가 10초 안에 발송").isNotEmpty();
         assertThat(reqs.get(0).getUrl()).isEqualTo("/hook?key=abc%3D%3D&next=%2Fa");
+        // 릴레이는 응답을 받은 뒤에 줄을 고친다 — 요청이 보인 직후에는 아직 PENDING 일 수 있다(아래 한글 본문 테스트와 같은 기다림)
+        for (int i = 0; i < 50; i++) {
+            if ("DISPATCHED".equals(jdbcTemplate.queryForObject("SELECT status FROM idem_hub.webhook_dispatch_outbox WHERE agency_code = ? AND correlation_id = 'cid-webhook-2'", String.class, AG))) break;
+            Thread.sleep(100);
+        }
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM idem_hub.webhook_dispatch_outbox WHERE agency_code = ? AND correlation_id = 'cid-webhook-2'",
                 String.class, AG)).isEqualTo("DISPATCHED");
     }
@@ -165,9 +170,9 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
                 {"agencyCode":"%s","officialName":"웹훅 기관","minAuthLevel":"L1","integrationType":"DIRECT",
                  "callbackWhitelist":["https://agency.example.org/cb"],"webhookEndpoint":"%s","webhookEnabled":true}
                 """.formatted(AG, hook);
-        ResponseEntity<String> reg = restTemplate.exchange(base() + "/api/v1/admin/agencies", HttpMethod.POST, new HttpEntity<>(body, admin()), String.class);
+        ResponseEntity<String> reg = restTemplate.exchange(base() + "/api/v1/admin/services", HttpMethod.POST, new HttpEntity<>(body, admin()), String.class);
         assertThat(reg.getStatusCode().value()).as(reg.getBody()).isIn(200, 201);
-        ResponseEntity<Map> rot = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + AG + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), Map.class);
+        ResponseEntity<Map> rot = restTemplate.exchange(base() + "/api/v1/admin/services/" + AG + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), Map.class);
         assertThat(rot.getStatusCode().value()).as(String.valueOf(rot.getBody())).isEqualTo(200);
         String secret = (String) rot.getBody().get("signingSecret");
 
@@ -208,7 +213,7 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
                 {"https://agency.example.org/cb", "https://agency.example.org/ho ok"},
                 {"agency.example.org/cb", "https://agency.example.org/hook"},
                 {"*.org", "https://agency.example.org/hook"}}) {
-            ResponseEntity<String> res = restTemplate.exchange(base() + "/api/v1/admin/agencies", HttpMethod.POST,
+            ResponseEntity<String> res = restTemplate.exchange(base() + "/api/v1/admin/services", HttpMethod.POST,
                     new HttpEntity<>(template.formatted(AG, bad[0], bad[1]), admin()), String.class);
             assertThat(res.getStatusCode().value()).as(res.getBody()).isEqualTo(400);
             assertThat(res.getBody()).contains("BAD_REQUEST");

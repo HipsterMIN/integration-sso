@@ -135,7 +135,7 @@ class OidcClientAdminServiceTest {
     }
 
     @Test
-    @DisplayName("발급: 표준 OIDC 가 아닌 서비스면 E-IDO-121 — 아무것도 저장하지 않고 감사도 남기지 않는다")
+    @DisplayName("발급: 표준 OIDC 가 아닌 서비스면 E-HUB-121 — 아무것도 저장하지 않고 감사도 남기지 않는다")
     void rotate_refusesNonOidcServices() {
         given(directory.find("AG3")).willReturn(Optional.empty());
 

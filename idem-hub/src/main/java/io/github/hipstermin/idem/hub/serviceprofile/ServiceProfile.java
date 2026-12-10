@@ -224,7 +224,7 @@ public record ServiceProfile(
 
     /**
      * S8-b 할당 정책. {@code required=true} 면 idem-authz 에 이 Service 할당이 있는 사용자만 발급받는다.
-     * 미할당은 {@code selfSignup=true} 일 때만 GUEST 로 통과(기관이 가입·연결 후 할당을 보고), 아니면 E-IDO-120 거부.
+     * 미할당은 {@code selfSignup=true} 일 때만 GUEST 로 통과(기관이 가입·연결 후 할당을 보고), 아니면 E-HUB-120 거부.
      * 블록이 없으면(기본) 할당을 보지 않는다 — 레거시 GUEST 의미(주체 식별자 없음) 유지.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)

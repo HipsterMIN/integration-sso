@@ -122,12 +122,12 @@ class HandoffLoginControllerTest {
     }
 
     @Test
-    @DisplayName("OIDC_RP 기관 → 400 E-IDO-121 (표준 OIDC 로 안내)")
+    @DisplayName("OIDC_RP 기관 → 400 E-HUB-121 (표준 OIDC 로 안내)")
     void entry_oidcRpAgency() {
         agency(IntegrationType.OIDC_RP, true);
         ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
         assertThat(r.getStatusCode().value()).isEqualTo(400);
-        assertThat(r.getBody()).contains("E-IDO-121");
+        assertThat(r.getBody()).contains("E-HUB-121");
     }
 
     @Test
@@ -268,7 +268,7 @@ class HandoffLoginControllerTest {
     }
 
     @Test
-    @DisplayName("정책 거부(E-IDO-120)는 콜백으로 error·error_description·state 를 실어 302 — 오류 화면이 아니다")
+    @DisplayName("정책 거부(E-HUB-120)는 콜백으로 error·error_description·state 를 실어 302 — 오류 화면이 아니다")
     void resume_policyDenialRedirectsWithError() {
         String req = startedRequest();
         VerifiedIdentity identity = new VerifiedIdentity("MOCK", "tx-1", "mock:abc", null, null, null, null,
@@ -281,7 +281,7 @@ class HandoffLoginControllerTest {
         ResponseEntity<String> r = sut.resume(req, Map.of("req", req), new MockHttpServletRequest(), new MockHttpServletResponse());
 
         assertThat(r.getStatusCode().value()).isEqualTo(302);
-        assertThat(location(r)).startsWith(CB + "?error=E-IDO-120&error_description=").endsWith("&state=st-9");
+        assertThat(location(r)).startsWith(CB + "?error=E-HUB-120&error_description=").endsWith("&state=st-9");
     }
 
     @Test
@@ -292,7 +292,7 @@ class HandoffLoginControllerTest {
                 .willThrow(new PlatformException(PlatformErrorCode.IDO_AUTH_VERIFICATION_FAILED, "cid"));
         ResponseEntity<String> r = sut.resume(req, Map.of("req", req), new MockHttpServletRequest(), new MockHttpServletResponse());
         assertThat(r.getStatusCode().value()).isEqualTo(400);
-        assertThat(r.getBody()).contains("E-IDO-110");
+        assertThat(r.getBody()).contains("E-HUB-110");
         verify(feSessionService, never()).create(any(), any(), any(), any());
         verify(handoffService, never()).issue(any());
     }
@@ -309,7 +309,7 @@ class HandoffLoginControllerTest {
         sut.start(req, "broker:mobile-id");
         ResponseEntity<String> r = sut.resume(req, Map.of("req", req), new MockHttpServletRequest(), new MockHttpServletResponse());
         assertThat(r.getStatusCode().value()).isEqualTo(401);
-        assertThat(r.getBody()).contains("E-IDO-107");
+        assertThat(r.getBody()).contains("E-HUB-107");
     }
 
     // ── 1.1 동의 카탈로그 (플랜 §5 #8) ─────────────────────────────────────────
@@ -444,7 +444,7 @@ class HandoffLoginControllerTest {
     }
 
     @Test
-    @DisplayName("동의 거부 → 상태 삭제, 감사 CONSENT_DECLINED, 302 callback?error=E-IDO-125&error_description&state")
+    @DisplayName("동의 거부 → 상태 삭제, 감사 CONSENT_DECLINED, 302 callback?error=E-HUB-125&error_description&state")
     void consent_declineRedirectsError() {
         agency(IntegrationType.DIRECT, true);
         consentProfile(true, null);
@@ -456,7 +456,7 @@ class HandoffLoginControllerTest {
         ResponseEntity<String> r = sut.consent(req, null, "1", withCookie());
 
         assertThat(r.getStatusCode().value()).isEqualTo(302);
-        assertThat(location(r)).startsWith(CB + "?error=E-IDO-125&error_description=").endsWith("&state=st-d");
+        assertThat(location(r)).startsWith(CB + "?error=E-HUB-125&error_description=").endsWith("&state=st-d");
         ArgumentCaptor<AuditLogPublisher.AuditEntry> audit = ArgumentCaptor.forClass(AuditLogPublisher.AuditEntry.class);
         verify(auditLogPublisher).publish(audit.capture());
         assertThat(audit.getValue().eventAction()).isEqualTo("CONSENT_DECLINED");
@@ -478,12 +478,12 @@ class HandoffLoginControllerTest {
         String req = mem.keySet().iterator().next();
         ResponseEntity<String> noCookie = sut.consent(req, List.of("v-terms"), null, new MockHttpServletRequest());
         assertThat(noCookie.getStatusCode().value()).isEqualTo(401);
-        assertThat(noCookie.getBody()).contains("E-IDO-107");
+        assertThat(noCookie.getBody()).contains("E-HUB-107");
 
         given(consentClient.missing(eq("u1"), eq(AG), anyString())).willThrow(new PlatformException(PlatformErrorCode.IDO_QIM_UNREACHABLE, "cid", "down"));
         ResponseEntity<String> down = sut.entry(AG, CB, null, null, null, withCookie());
         assertThat(down.getStatusCode().value()).isEqualTo(PlatformErrorCode.IDO_QIM_UNREACHABLE.getHttpStatus().value());
-        assertThat(down.getBody()).contains("E-IDO-106");
+        assertThat(down.getBody()).contains("E-HUB-106");
         assertThat(location(down)).isNull();
         verify(handoffService, never()).issue(any());
     }
@@ -554,7 +554,7 @@ class HandoffLoginControllerTest {
         ResponseEntity<String> r = sut.entry(AG, CB, null, null, "s+1 {x}", request);
 
         assertThat(r.getStatusCode().value()).isEqualTo(302);
-        assertThat(received(location(r), "error")).isEqualTo("E-IDO-120");
+        assertThat(received(location(r), "error")).isEqualTo("E-HUB-120");
         assertThat(received(location(r), "error_description")).isEqualTo(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED.getDefaultMessage());
         assertThat(received(location(r), "state")).isEqualTo("s+1 {x}");
     }

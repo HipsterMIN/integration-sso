@@ -17,9 +17,9 @@ public interface GuardianConsentService {
      * @param minorQimUserId    미성년자 회원 qim_user_id
      * @param guardianQimUserId 보호자 회원 qim_user_id (성인 검증 필요)
      * @param correlationId     트레이싱 ID
-     * @throws io.github.hipstermin.idem.common.exception.PlatformException E-IM-212 보호자 동의 필요
-     * @throws io.github.hipstermin.idem.common.exception.PlatformException E-IM-213 보호자 정보 없음
-     * @throws io.github.hipstermin.idem.common.exception.PlatformException E-IM-214 이미 완료됨
+     * @throws io.github.hipstermin.idem.common.exception.PlatformException E-REGISTRY-212 보호자 동의 필요
+     * @throws io.github.hipstermin.idem.common.exception.PlatformException E-REGISTRY-213 보호자 정보 없음
+     * @throws io.github.hipstermin.idem.common.exception.PlatformException E-REGISTRY-214 이미 완료됨
      */
     void grantConsent(String minorQimUserId, String guardianQimUserId, String correlationId);
 

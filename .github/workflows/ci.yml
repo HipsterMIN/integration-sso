@@ -512,7 +512,7 @@ jobs:
           [ -n "$kid" ] && [ "$kid" = "$(cat /tmp/idem/issuer-kid 2>/dev/null)" ] && echo "✅ 복구 뒤 서명 키가 같다 (kid ${kid:0:8}…)" || { echo "❌ 복구 뒤 서명 키가 다르다: 지금 ${kid:0:8} / 복구 전 $(cut -c1-8 /tmp/idem/issuer-kid 2>/dev/null)"; exit 1; }
           export HUB_URL=http://localhost:8083 IDEM_ADMIN_PASSWORD="$(cat /tmp/idem/admin-new-pw)" IDEM_ADMIN_TOTP_SECRET_FILE=/tmp/idem/admin-totp
           SID=$(scripts/lib/admin-login.sh) && echo "✅ 복구 뒤 기존 관리자 로그인(2단계)" || { echo "❌ 복구 뒤 관리자 로그인 실패"; exit 1; }
-          n=$(curl -sf "$HUB_URL/api/v1/admin/agencies?size=100" -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: ci-restore' | jq '.items | length')
+          n=$(curl -sf "$HUB_URL/api/v1/admin/services?size=100" -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: ci-restore' | jq '.items | length')
           [ "${n:-0}" -ge 1 ] && echo "✅ 복구된 기관 목록 $n" || { echo "❌ 복구된 기관 목록이 비어 있다"; exit 1; }
 
       - name: k6 설치 (GitHub 릴리스 tarball — 버전·체크섬 고정)

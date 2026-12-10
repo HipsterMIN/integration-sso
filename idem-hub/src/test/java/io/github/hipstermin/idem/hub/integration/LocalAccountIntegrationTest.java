@@ -72,16 +72,16 @@ class LocalAccountIntegrationTest extends IntegrationTestBase {
 
         ResponseEntity<String> again = call(HttpMethod.POST, "/api/v1/admin/local-accounts", "{\"username\":\"it-user-create\"}", admin);
         assertThat(again.getStatusCode().value()).isEqualTo(409);
-        assertThat(read(again.getBody()).path("code").asText()).isEqualTo("E-IDO-151");
+        assertThat(read(again.getBody()).path("code").asText()).isEqualTo("E-HUB-151");
         ResponseEntity<String> bad = call(HttpMethod.POST, "/api/v1/admin/local-accounts", "{\"username\":\"Not A Name\"}", admin);
         assertThat(bad.getStatusCode().value()).isEqualTo(400);
-        assertThat(read(bad.getBody()).path("code").asText()).isEqualTo("E-IDO-152");
+        assertThat(read(bad.getBody()).path("code").asText()).isEqualTo("E-HUB-152");
         assertThat(call(HttpMethod.GET, "/api/v1/admin/local-accounts/" + accountId, null, admin).getBody()).contains("it-user-create")
                 .doesNotContain((String) row.get("password_hash"));
         assertThat(call(HttpMethod.GET, "/api/v1/admin/local-accounts", null, admin).getBody()).contains("it-user-create");
         ResponseEntity<String> missing = call(HttpMethod.GET, "/api/v1/admin/local-accounts/no-such-account", null, admin);
         assertThat(missing.getStatusCode().value()).isEqualTo(404);
-        assertThat(read(missing.getBody()).path("code").asText()).isEqualTo("E-IDO-150");
+        assertThat(read(missing.getBody()).path("code").asText()).isEqualTo("E-HUB-150");
     }
 
     @Test

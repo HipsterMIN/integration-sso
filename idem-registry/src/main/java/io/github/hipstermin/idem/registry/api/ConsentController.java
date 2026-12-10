@@ -70,7 +70,7 @@ public class ConsentController {
      * 선택 동의 철회
      * DELETE /api/v1/internal/users/{qimUserId}/consents/{consentType}
      *
-     * <p>필수 동의(required=true)는 철회 불가 → IM_WITHDRAWAL_NOT_ALLOWED(E-IM-206) 반환.
+     * <p>필수 동의(required=true)는 철회 불가 → IM_WITHDRAWAL_NOT_ALLOWED(E-REGISTRY-206) 반환.
      */
     @DeleteMapping("/api/v1/internal/users/{qimUserId}/consents/{consentType}")
     public ResponseEntity<ConsentResult> withdraw(

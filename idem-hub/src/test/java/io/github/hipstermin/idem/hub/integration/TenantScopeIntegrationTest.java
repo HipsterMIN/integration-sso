@@ -84,18 +84,18 @@ class TenantScopeIntegrationTest extends IntegrationTestBase {
         // ── 범위 밖(DEFAULT) 은 403, 안(T2) 은 200 ──────────────────────────────────
         ResponseEntity<String> deniedProfile = call(HttpMethod.GET, "/api/v1/admin/services/" + SVC_DEF + "/profile", null, tenantAdmin);
         assertThat(deniedProfile.getStatusCode().value()).as("body=%s", deniedProfile.getBody()).isEqualTo(403);
-        assertThat(read(deniedProfile.getBody()).path("code").asText()).startsWith("E-IDO-13");
-        assertThat(call(HttpMethod.GET, "/api/v1/admin/agencies/" + SVC_DEF, null, tenantAdmin).getStatusCode().value()).isEqualTo(403);
+        assertThat(read(deniedProfile.getBody()).path("code").asText()).startsWith("E-HUB-13");
+        assertThat(call(HttpMethod.GET, "/api/v1/admin/services/" + SVC_DEF, null, tenantAdmin).getStatusCode().value()).isEqualTo(403);
 
         ResponseEntity<String> own = call(HttpMethod.GET, "/api/v1/admin/services/" + SVC_T2 + "/profile", null, tenantAdmin);
         assertThat(own.getStatusCode().value()).as("body=%s", own.getBody()).isEqualTo(200);
-        assertThat(call(HttpMethod.GET, "/api/v1/admin/agencies/" + SVC_T2, null, tenantAdmin).getStatusCode().value()).isEqualTo(200);
+        assertThat(call(HttpMethod.GET, "/api/v1/admin/services/" + SVC_T2, null, tenantAdmin).getStatusCode().value()).isEqualTo(200);
 
         // ── 목록은 DB 에서 걸러진다 ────────────────────────────────────────────────────
-        ResponseEntity<String> list = call(HttpMethod.GET, "/api/v1/admin/agencies?size=200", null, tenantAdmin);
+        ResponseEntity<String> list = call(HttpMethod.GET, "/api/v1/admin/services?size=200", null, tenantAdmin);
         assertThat(list.getStatusCode().value()).as("body=%s", list.getBody()).isEqualTo(200);
         assertThat(list.getBody()).contains(SVC_T2).doesNotContain(SVC_DEF);
-        ResponseEntity<String> all = call(HttpMethod.GET, "/api/v1/admin/agencies?size=200", null, admin);
+        ResponseEntity<String> all = call(HttpMethod.GET, "/api/v1/admin/services?size=200", null, admin);
         assertThat(all.getBody()).contains(SVC_T2).contains(SVC_DEF);
 
         // ── 본문 service.tenant 위장(DEFAULT 로 옮기기) 은 403, 다른 Tenant 의 Service 수정도 403 ─

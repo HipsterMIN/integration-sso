@@ -363,14 +363,14 @@ abstract class IssuerFlowContract {
     void hubDenialGoesToTheRpWithoutACode() throws Exception {
         String storedBefore = storedAuthorizations();
         Resp denied = signIn(new Browser(base()), authorizeUrl("svc-b", RP_B, "st 2", "nonce=n"),
-                LoginOutcome.error("access_denied", "E-IDO-120 인증 수준이 모자란다"));
+                LoginOutcome.error("access_denied", "E-HUB-120 인증 수준이 모자란다"));
         assertThat(denied.status()).isEqualTo(302);
         assertThat(denied.location()).startsWith(RP_B + "&");               // 등록된 주소의 매개변수는 그대로, 뒤에 붙인다
         assertThat(denied.query()).containsOnlyKeys("tenant", "error", "error_description", "state").containsEntry("tenant", "b")
-                .containsEntry("error", "access_denied").containsEntry("error_description", "E-IDO-120 인증 수준이 모자란다")
+                .containsEntry("error", "access_denied").containsEntry("error_description", "E-HUB-120 인증 수준이 모자란다")
                 .containsEntry("state", "st 2");
 
-        Resp odd = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, "st"), LoginOutcome.error("made_up_by_hub", "E-IDO-199 x"));
+        Resp odd = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, "st"), LoginOutcome.error("made_up_by_hub", "E-HUB-199 x"));
         assertThat(odd.query()).containsEntry("error", "server_error").doesNotContainKey("code");
         assertThat(storedAuthorizations()).isEqualTo(storedBefore);          // 인가 상태가 생기지 않았다
     }
@@ -382,7 +382,7 @@ abstract class IssuerFlowContract {
         String tx = startLogin(browser, authorizeUrl("svc-a", RP_A, "st", "prompt=none", "max_age=300", "acr_values=L2%20L3"));
         assertThat(hub().starts).singleElement().isEqualTo(new LoginStart(tx, "svc-a", Set.of("none"), 300L, List.of("L2", "L3")));
 
-        Resp noSession = finishLogin(browser, tx, LoginOutcome.error("login_required", "E-IDO-130 세션이 없다"));
+        Resp noSession = finishLogin(browser, tx, LoginOutcome.error("login_required", "E-HUB-130 세션이 없다"));
         assertThat(noSession.query()).containsEntry("error", "login_required").containsEntry("state", "st").doesNotContainKey("code");
 
         Resp withSession = signIn(browser, authorizeUrl("svc-a", RP_A, "st", "prompt=none"), LoginOutcome.success(kim("svc-a", "sid-1")));
@@ -634,7 +634,7 @@ abstract class IssuerFlowContract {
         hub().blocked.add("user-kim");
         Resp denied = refresh(refreshToken);
         assertThat(denied.status()).isEqualTo(400);
-        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-IDO-120");
+        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-HUB-120");
         assertThat(IssuerFlowSupport.get(base(), "/userinfo", access).status()).isEqualTo(401);
 
         hub().blocked.clear();                                               // 거절과 503 은 토큰을 쓰지 않았다
@@ -686,7 +686,7 @@ abstract class IssuerFlowContract {
         hub().blocked.add("user-kim");                     // 그사이 세션이 끝났다(또는 막혔다) — hub 가 거부한다
         Resp denied = exchange("svc-a", SECRET_A, code, RP_A);
         assertThat(denied.status()).isEqualTo(400);
-        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-IDO-120");
+        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-HUB-120");
 
         hub().blocked.clear();
         hub().down = true;                                 // hub 에 닿지 않는다 — 로그인이 끝났다고 답하지 않는다
@@ -993,7 +993,7 @@ abstract class IssuerFlowContract {
         hub().blocked.add("user-kim");
         Resp denied = refresh((String) tokens.get("refresh_token"));
         assertThat(denied.status()).isEqualTo(400);
-        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-IDO-120");
+        assertThat(denied.json()).containsEntry("error", "invalid_grant").containsEntry("error_description", "E-HUB-120");
 
         IssuerAuditEvent event = single(auditedInRequests());
         assertThat(event.action()).isEqualTo(IssuerAuditEvent.TOKEN_DENIED);
@@ -1003,7 +1003,7 @@ abstract class IssuerFlowContract {
         assertThat(event.clientId()).isEqualTo("svc-a");
         assertThat(event.resourceType()).isEqualTo("OIDC_AUTHORIZATION");
         assertThat(event.resourceId()).isNotBlank();
-        assertThat(event.detail()).isEqualTo("E-IDO-120");
+        assertThat(event.detail()).isEqualTo("E-HUB-120");
         assertThat(event.metadata()).containsEntry("sid", sid).containsEntry("deniedBy", "hub").containsEntry("error", "invalid_grant")
                 .containsEntry("grant", "refresh_token");
     }

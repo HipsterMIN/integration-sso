@@ -89,7 +89,7 @@ class AssignmentAdminControllerTest {
                 .willThrow(new PlatformException(PlatformErrorCode.IDO_AUTHZ_CONFLICT, "c", "authz 409 {\"error\":\"E-AUTHZ-409-DUP\"}"));
         mvc.perform(post("/api/v1/admin/services/AG1/assignments").contentType(MediaType.APPLICATION_JSON).content("{\"qimUserId\":\"u1\"}")
                         .requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, POLICY))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("E-IDO-128"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("E-HUB-128"));
         given(service.roles(eq("NOPE"), eq(POLICY), anyString()))
                 .willThrow(new PlatformException(PlatformErrorCode.AGENCY_NOT_FOUND, null, "없음"));
         mvc.perform(get("/api/v1/admin/services/NOPE/roles").requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, POLICY))

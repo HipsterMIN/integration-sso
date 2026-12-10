@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <pre>
  *   GET /agency/login          → 302 {hub}/api/v1/handoff/login?service={code}&amp;callback={public-url}/agency/callback&amp;state=…
  *   GET /agency/callback?ticketId=…&amp;state=…   → 서버 간 verify → 기관 세션(AGSID 쿠키) → 로그인 완료 화면
- *   GET /agency/callback?error=E-IDO-120&amp;error_description=…   → 거부 화면
+ *   GET /agency/callback?error=E-HUB-120&amp;error_description=…   → 거부 화면
  * </pre>
  * 종전 {@code POST /agency/entry} 는 기관 API 키가 필요한 서버 간 진입이라 브라우저가 직접 올 수 없었다. 이 컨트롤러는
  * 브라우저가 오는 쪽이고, verify 는 여전히 서버 간(X-Agency-Key) 이다. {@code state} 는 CSRF 방지용 — 세션에 없는 값은 거부.

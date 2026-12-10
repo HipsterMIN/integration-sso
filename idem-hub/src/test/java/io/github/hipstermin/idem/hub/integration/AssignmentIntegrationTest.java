@@ -33,7 +33,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * S8-b 할당 정책 끝-끝: 프로파일 {@code policy.assignment.required=true} + idem-authz(WireMock) 응답에 따라
- * 발급이 거부(E-IDO-120)되거나, 셀프 가입 허용이면 GUEST 로 verify 되고, 할당되면 APPROVED + roles 가 실린다.
+ * 발급이 거부(E-HUB-120)되거나, 셀프 가입 허용이면 GUEST 로 verify 되고, 할당되면 APPROVED + roles 가 실린다.
  *
  * <p>authz 는 WireMock 으로 대신한다 — 이 클래스만 {@code ido.q-authz.enabled=true} 로 켠다.
  */
@@ -108,13 +108,13 @@ class AssignmentIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("할당 필수 + 미할당 + 셀프 가입 없음 → issue 403 E-IDO-120")
+    @DisplayName("할당 필수 + 미할당 + 셀프 가입 없음 → issue 403 E-HUB-120")
     void required_unassigned_issueDenied() {
         putProfile(true, false);
         stubAccess(false, "[]");
         ResponseEntity<String> res = issue();
         assertThat(res.getStatusCode().value()).as("body=%s", res.getBody()).isEqualTo(403);
-        assertThat(res.getBody()).contains("E-IDO-120");
+        assertThat(res.getBody()).contains("E-HUB-120");
     }
 
     @Test
@@ -145,13 +145,13 @@ class AssignmentIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("authz 장애(5xx) → issue 503 E-IDO-117 (미할당·역할 없음으로 위장하지 않는다)")
+    @DisplayName("authz 장애(5xx) → issue 503 E-HUB-117 (미할당·역할 없음으로 위장하지 않는다)")
     void authzDown_issueDenied503() {
         putProfile(true, true);
         stubFor(get(urlPathMatching("/api/v1/internal/authz/users/.*/access")).willReturn(aResponse().withStatus(500)));
         ResponseEntity<String> res = issue();
         assertThat(res.getStatusCode().value()).as("body=%s", res.getBody()).isEqualTo(503);
-        assertThat(res.getBody()).contains("E-IDO-117");
+        assertThat(res.getBody()).contains("E-HUB-117");
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

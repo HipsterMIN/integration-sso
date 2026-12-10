@@ -67,7 +67,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ErrorResponse.builder()
-                        .code("E-IM-400")
+                        .code("E-REGISTRY-400")
                         .message(message)
                         .timestamp(java.time.Instant.now())
                         .build());
@@ -87,7 +87,7 @@ public class GlobalExceptionHandler {
         log.debug("[Q-IM] 없는 경로: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ErrorResponse.builder()
-                        .code("E-IM-404")
+                        .code("E-REGISTRY-404")
                         .message("요청한 경로가 없습니다.")
                         .timestamp(java.time.Instant.now())
                         .build());
@@ -98,7 +98,7 @@ public class GlobalExceptionHandler {
         log.error("[Q-IM] 미처리 예외 발생", ex);
         return ResponseEntity.internalServerError()
                 .body(ErrorResponse.builder()
-                        .code("E-QIM-500")
+                        .code("E-REGISTRY-500")
                         .message("내부 서버 오류가 발생했습니다.")
                         .timestamp(java.time.Instant.now())
                         .build());

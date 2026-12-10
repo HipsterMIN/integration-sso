@@ -120,7 +120,7 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
         assertThat(v1.getBody()).contains("\"state\":\"APPROVED\"").contains("di-login-front");
         ResponseEntity<String> v2 = verify(ticketId);
         assertThat(v2.getStatusCode().value()).isEqualTo(409);
-        assertThat(v2.getBody()).contains("E-IDO-102");
+        assertThat(v2.getBody()).contains("E-HUB-102");
 
         // ③′ 1.1.2 G2-8: 감사 이력·outbox — 제공자 txId("mock-"+UUID, 41자)가 handoff_audit.auth_result_id 에 들어가고(V32 100자),
         //    같은 트랜잭션의 HANDOFF_ISSUED outbox 행도 남는다. 종전에는 36자 INSERT 실패가 트랜잭션을 깨 둘 다 조용히 유실됐다(발급은 성공)
@@ -183,7 +183,7 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("화이트리스트 밖 콜백은 403 오류 화면 — 콜백으로 되돌리지 않는다; OIDC_RP 서비스는 400 E-IDO-121")
+    @DisplayName("화이트리스트 밖 콜백은 403 오류 화면 — 콜백으로 되돌리지 않는다; OIDC_RP 서비스는 400 E-HUB-121")
     void entryRejections() {
         ResponseEntity<String> bad = http.getForEntity(URI.create(base + "/api/v1/handoff/login?service=" + AGENCY
                 + "&callback=https%3A%2F%2Fevil.example.org%2Fcb"), String.class);
@@ -199,7 +199,7 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
         ResponseEntity<String> oidc = http.getForEntity(URI.create(base + "/api/v1/handoff/login?service=" + AGENCY
                 + "&callback=https%3A%2F%2Fagency.example.org%2Fcb"), String.class);
         assertThat(oidc.getStatusCode().value()).isEqualTo(400);
-        assertThat(oidc.getBody()).contains("E-IDO-121");
+        assertThat(oidc.getBody()).contains("E-HUB-121");
     }
 
     @Test
@@ -230,7 +230,7 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("1.1 동의 카탈로그(D-18): 프로파일 consent.enabled → 필수 미동의면 동의 화면(form-action 'self') → 제출 → registry 기록 → 콜백 ticketId; 거부는 callback?error=E-IDO-125; 감사 CONSENT_AGREED·DECLINED")
+    @DisplayName("1.1 동의 카탈로그(D-18): 프로파일 consent.enabled → 필수 미동의면 동의 화면(form-action 'self') → 제출 → registry 기록 → 콜백 ticketId; 거부는 callback?error=E-HUB-125; 감사 CONSENT_AGREED·DECLINED")
     void consentFlow() {
         // 프로파일에 consent 블록 — 관리 API PUT 으로 스키마 검증까지 지난다
         HttpHeaders ah = new HttpHeaders();
@@ -292,7 +292,7 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
         ResponseEntity<String> again = http.postForEntity(URI.create(base + "/api/v1/handoff/login/consent"), new HttpEntity<>(form, fh), String.class);
         assertThat(again.getStatusCode().value()).isEqualTo(410);
 
-        // ④ 거부: 같은 브라우저로 다시 진입(세션 경로, 스텁은 여전히 미동의) → 동의 화면 → 거부 → callback?error=E-IDO-125
+        // ④ 거부: 같은 브라우저로 다시 진입(세션 경로, 스텁은 여전히 미동의) → 동의 화면 → 거부 → callback?error=E-HUB-125
         HttpHeaders ch = new HttpHeaders();
         ch.add(HttpHeaders.COOKIE, cookie);
         ResponseEntity<String> r5 = http.exchange(URI.create(base + "/api/v1/handoff/login?service=" + AGENCY
@@ -303,7 +303,7 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
         decline.add("decline", "1");
         ResponseEntity<String> r6 = http.postForEntity(URI.create(base + "/api/v1/handoff/login/consent"), new HttpEntity<>(decline, fh), String.class);
         assertThat(r6.getStatusCode().value()).as("body=%s", r6.getBody()).isEqualTo(302);
-        assertThat(r6.getHeaders().getFirst(HttpHeaders.LOCATION)).startsWith(CB + "?error=E-IDO-125&error_description=").endsWith("&state=s3");
+        assertThat(r6.getHeaders().getFirst(HttpHeaders.LOCATION)).startsWith(CB + "?error=E-HUB-125&error_description=").endsWith("&state=s3");
 
         // ⑤ 감사(비동기): MEMBER/CONSENT_AGREED 1건·CONSENT_DECLINED 1건, actor = 사용자, source_ip 있음
         Integer n = 0;

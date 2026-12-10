@@ -50,7 +50,7 @@
 ## 4. 전환 스위치
 
 - 켜기/끄기: `IDEM_PLUGINS_ANYID_ENABLED`(`idem.plugins.anyid.enabled`, 기본 true — 현행 KR 배포 호환). 끄면 `DirectBrokerAdapter` 가 없어 AnyID 인증수단은 코어의 비OIDC 경로로 떨어지고 `/api/v1/anyid/*` 는 404
-- 운영기관 식별자 `ANYID_SRVC_NO`·`ANYID_AGENCY_CODE`·`ANYID_AGENCY_NAME` 이 비어 있으면 플러그인이 켜져 있어도 브로커 진입은 503(`E-IDO-112`)
+- 운영기관 식별자 `ANYID_SRVC_NO`·`ANYID_AGENCY_CODE`·`ANYID_AGENCY_NAME` 이 비어 있으면 플러그인이 켜져 있어도 브로커 진입은 503(`E-HUB-112`)
 - 코어 에디션은 `IDEM_PLUGINS_MOCK_AUTH_ENABLED=true` 만 켠다
 
 ## 5. 게이트

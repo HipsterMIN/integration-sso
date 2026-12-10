@@ -7,7 +7,7 @@ import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
  *
  * @param login            성공이면 로그인 사실. 오류면 null
  * @param error            오류면 OAuth 오류 코드({@code access_denied} · {@code login_required} …)
- * @param errorDescription 첫 낱말이 Idem 오류 코드다({@code E-IDO-120 …} — 1.2 와 같은 규칙)
+ * @param errorDescription 첫 낱말이 Idem 오류 코드다({@code E-HUB-120 …} — 1.2 와 같은 규칙)
  */
 public record LoginOutcome(UserLogin login, String error, String errorDescription) {
 

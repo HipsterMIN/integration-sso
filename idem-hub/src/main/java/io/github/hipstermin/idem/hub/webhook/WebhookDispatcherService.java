@@ -359,7 +359,7 @@ public class WebhookDispatcherService {
             } else {
                 throw new IllegalArgumentException(
                     "[F4.3 Guard] webhook rawSecret 누락 — 기관별 서명 비밀이 없다. " +
-                    "관리 API POST /api/v1/admin/agencies/{code}/webhook/rotate-secret 으로 발급(agency_webhook_config.signing_secret_sealed)."
+                    "관리 API POST /api/v1/admin/services/{code}/webhook/rotate-secret 으로 발급(agency_webhook_config.signing_secret_sealed)."
                 );
             }
         }

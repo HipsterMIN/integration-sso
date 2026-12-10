@@ -165,7 +165,7 @@ class OidcRpFlowTest {
                 .build().getQueryParams().getFirst("state");
         op.stubFor(WireMock.post(urlEqualTo("/realms/idem/protocol/openid-connect/token"))
                 .willReturn(aResponse().withStatus(403).withHeader("Content-Type", "application/json")
-                        .withBody("{\"error\":\"access_denied\",\"error_description\":\"E-IDO-120 미할당\"}")));
+                        .withBody("{\"error\":\"access_denied\",\"error_description\":\"E-HUB-120 미할당\"}")));
         mvc.perform(get("/agency/oidc/callback").param("code", "c1").param("state", state))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("TOKEN_EXCHANGE_FAILED"));
 

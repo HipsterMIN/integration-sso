@@ -91,7 +91,7 @@ public class OidcLoginController {
         try {
             login = rp.exchange(code, p);
         } catch (Exception e) {
-            // Idem 정책 거부는 토큰 교환에서 403 access_denied 로 온다 — error_description 첫 토큰이 E-IDO 코드
+            // Idem 정책 거부는 토큰 교환에서 403 access_denied 로 온다 — error_description 첫 토큰이 E-HUB 코드
             log.warn("[OIDC-RP] 토큰 교환 실패: cid={} err={}", cid, e.getMessage());
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "TOKEN_EXCHANGE_FAILED", "message", e.getMessage(), "correlationId", cid));
         }

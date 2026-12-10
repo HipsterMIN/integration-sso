@@ -30,12 +30,12 @@ class GlobalExceptionHandlerHttpTest {
     void methodNotAllowed405() throws Exception {
         mvc.perform(delete("/probe")).andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string("Allow", org.hamcrest.Matchers.containsString("POST")))
-                .andExpect(jsonPath("$.code").value("E-IDO-405"));
+                .andExpect(jsonPath("$.code").value("E-HUB-405"));
     }
 
     @Test
     void unsupportedMediaType415() throws Exception {
         mvc.perform(post("/probe").contentType(MediaType.TEXT_PLAIN).content("x")).andExpect(status().isUnsupportedMediaType())
-                .andExpect(jsonPath("$.code").value("E-IDO-415"));
+                .andExpect(jsonPath("$.code").value("E-HUB-415"));
     }
 }

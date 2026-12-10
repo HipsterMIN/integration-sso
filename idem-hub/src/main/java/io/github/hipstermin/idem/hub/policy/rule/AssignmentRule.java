@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
  *   <li>블록 없음/required=false → ALLOW (할당을 보지 않음)</li>
  *   <li>할당 있음 → ALLOW</li>
  *   <li>미할당 + selfSignup=true → ALLOW (페이로드 상태는 GUEST — {@code PolicyEngineImpl.buildHandoffPayload})</li>
- *   <li>미할당 + selfSignup=false → DENY {@code E-IDO-120}</li>
- *   <li>authz 비활성 설치(idem.hub.authz.enabled=false)인데 required → DENY {@code E-IDO-117} (평가 불가 = 거부, fail-secure)</li>
+ *   <li>미할당 + selfSignup=false → DENY {@code E-HUB-120}</li>
+ *   <li>authz 비활성 설치(idem.hub.authz.enabled=false)인데 required → DENY {@code E-HUB-117} (평가 불가 = 거부, fail-secure)</li>
  * </ul>
  * 규칙 파라미터 {@code required}/{@code selfSignup} 은 프로파일 블록을 <b>조이기만</b> 한다({@link AssignmentPolicyResolver}, 1.1).
  * 발급 경로의 상태 계산도 같은 해석기를 쓰므로 규칙과 상태가 어긋나지 않는다.

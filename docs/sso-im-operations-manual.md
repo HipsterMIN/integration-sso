@@ -197,7 +197,7 @@ openssl rand -hex 32      # IDEM_REGISTRY_DI_SECRET / IDEM_REGISTRY_INTERNAL_API
 
 prod/stage 에서 **반드시 true** 여야 하는 것: `IDEM_HUB_AUDIT_DB_ENABLED`, `IDEM_HUB_AUDIT_WAL_ENABLED`(1.1), `IDEM_HUB_SECURITY_HEADERS_ENABLED`, `IDEM_HUB_AUTH_RL_ENABLED`, `IDEM_HUB_RATE_LIMIT_ENABLED`, `IDEM_HUB_REDISSON_ENABLED`, `IDEM_HUB_AUTHZ_ENABLED`(1.1).
 
-**런타임 거부 코드** (`E-IDO-116` 의존 장애 · `E-IDO-117` authz 장애 · `E-IDO-118` 주체 미확인 · `E-IDO-119` 세션 저장소 장애 · `E-IDO-120` 서비스 미할당 — 403, 프로파일 `policy.assignment.required` 인 서비스에 할당되지 않은 사용자. 관리자 할당(authz `POST /api/v1/internal/authz/assignments`) 또는 프로파일 `selfSignup` 으로 대응 · `E-IDO-121` 연동 유형 불일치 — 400, OIDC_RP 기관에 Handoff 발급 요청 · `E-IDO-122` 는 2.0 에서 없어졌다(Keycloak client 프로비저닝 실패 — 표준 OIDC 의 client 는 프로파일 그 자체라 만들다 실패할 것이 없다) · `E-IDO-123` 표준 OIDC 서비스의 client 가 아님 — 403, 판정을 청한 `client_id` 의 프로파일이 OIDC_RP 가 아님 · **관리자 인증(S7, `docs/admin-auth.md`)**: `E-IDO-130` 401 관리자 세션 없음/만료 · `E-IDO-131` 403 권한 없음·`X-Requested-With` 없는 쓰기·테넌트 범위 밖 · `E-IDO-132` 401 로그인 실패 · `E-IDO-133` 423 계정 잠김(5회→15분, `POST /api/v1/admin/admins/{id}/unlock`)·비활성 · `E-IDO-134` 401 2단계 실패·대기 토큰 만료 · `E-IDO-135` 400 비밀번호 정책 위반 · `E-IDO-136` 409 마지막 SYSTEM_ADMIN 강등 불가 · `E-IDO-137` 403 첫 로그인 비밀번호 변경 필요 · `E-IDO-138` 404 관리자 없음 · `E-IDO-139` 409 사용자명 중복): 감사 로그(`idem_hub.audit_log`) 의 `RATE_LIMIT_BACKEND_UNAVAILABLE` 등 액션과 함께 §16 플레이북으로 대응한다. 인증 API 가 503 을 내면 먼저 Redis 를 본다.
+**런타임 거부 코드** (`E-HUB-116` 의존 장애 · `E-HUB-117` authz 장애 · `E-HUB-118` 주체 미확인 · `E-HUB-119` 세션 저장소 장애 · `E-HUB-120` 서비스 미할당 — 403, 프로파일 `policy.assignment.required` 인 서비스에 할당되지 않은 사용자. 관리자 할당(authz `POST /api/v1/internal/authz/assignments`) 또는 프로파일 `selfSignup` 으로 대응 · `E-HUB-121` 연동 유형 불일치 — 400, OIDC_RP 기관에 Handoff 발급 요청 · `E-HUB-122` 는 2.0 에서 없어졌다(Keycloak client 프로비저닝 실패 — 표준 OIDC 의 client 는 프로파일 그 자체라 만들다 실패할 것이 없다) · `E-HUB-123` 표준 OIDC 서비스의 client 가 아님 — 403, 판정을 청한 `client_id` 의 프로파일이 OIDC_RP 가 아님 · **관리자 인증(S7, `docs/admin-auth.md`)**: `E-HUB-130` 401 관리자 세션 없음/만료 · `E-HUB-131` 403 권한 없음·`X-Requested-With` 없는 쓰기·테넌트 범위 밖 · `E-HUB-132` 401 로그인 실패 · `E-HUB-133` 423 계정 잠김(5회→15분, `POST /api/v1/admin/admins/{id}/unlock`)·비활성 · `E-HUB-134` 401 2단계 실패·대기 토큰 만료 · `E-HUB-135` 400 비밀번호 정책 위반 · `E-HUB-136` 409 마지막 SYSTEM_ADMIN 강등 불가 · `E-HUB-137` 403 첫 로그인 비밀번호 변경 필요 · `E-HUB-138` 404 관리자 없음 · `E-HUB-139` 409 사용자명 중복): 감사 로그(`idem_hub.audit_log`) 의 `RATE_LIMIT_BACKEND_UNAVAILABLE` 등 액션과 함께 §16 플레이북으로 대응한다. 인증 API 가 503 을 내면 먼저 Redis 를 본다.
 
 **단일 로그아웃 (2.0)**: `POST /api/v1/slo/initiate` 는 FE 세션을 끝내고, hub 가 그 세션 종료를 gate 에 알린다(hub `[OidcSessionEnd] gate 에 알렸다`). gate 는 그 세션으로 내준 인가 상태를 폐기하고 등록된 RP 에 Back-Channel Logout 을 보낸다(gate `[issuer-session] 세션 종료 — 인가 상태 N건 폐기, RP 에 알릴 것 N건`). hub 로그에 `[OidcSessionEnd] gate 에 알리지 못했다` 가 이어지면 gate 가 내려가 있거나 내부 서명 비밀(`IDEM_HUB_INTERNAL_SIG_SECRET`)이 두 앱에서 다른 것이다 — 그동안 FE 세션은 끝났지만 gate 가 내준 토큰은 살아 있다(hub 가 정해 둔 횟수까지 간격을 늘려 가며 다시 알린다). Keycloak 은 부르지 않는다 — 1.2 의 `[KeycloakLogout]` · `[IdpLogout]` 로그와 `KEYCLOAK_SESSION_MANAGER_CLIENT_SECRET` 은 없어졌다.
 
@@ -512,19 +512,21 @@ CB 상태 메트릭:
 
 ## 10. 기관(Agency) 운영
 
+경로는 `/api/v1` 아래다. 2.0 에서 `/admin/agencies` 가 `/admin/services` 로 옮겨 왔다 — 프로파일 · 할당 · SCIM 과 같은 자리다(`docs/naming.md` §5.2). 웹훅 서명 비밀은 `GET …/{agencyCode}/webhook` · `POST …/{agencyCode}/webhook/rotate-secret` 이다.
+
 엔드포인트: `idem-hub/src/main/java/io/github/hipstermin/idem/idem-hub/admin/AgencyAdminController.java`
 
 | Method | Path | 설명 |
 |---|---|---|
-| POST | `/admin/agencies` | 기관 생성 |
-| GET | `/admin/agencies` | 기관 목록 (paging) |
-| GET | `/admin/agencies/{agencyCode}` | 단건 조회 |
-| PUT | `/admin/agencies/{agencyCode}` | 수정 |
-| POST | `/admin/agencies/{agencyCode}/activate` | 활성화 |
-| POST | `/admin/agencies/{agencyCode}/deactivate` | 비활성화 |
-| POST | `/admin/agencies/{agencyCode}/rotate-key` | API 키 로테이션 (PBKDF2 해시 저장) |
-| GET | `/admin/agencies/{agencyCode}/history` | 변경 이력 |
-| GET | `/admin/agencies/{agencyCode}/stats` | 통계 |
+| POST | `/admin/services` | 기관 생성 |
+| GET | `/admin/services` | 기관 목록 (paging) |
+| GET | `/admin/services/{agencyCode}` | 단건 조회 |
+| PUT | `/admin/services/{agencyCode}` | 수정 |
+| POST | `/admin/services/{agencyCode}/activate` | 활성화 |
+| POST | `/admin/services/{agencyCode}/deactivate` | 비활성화 |
+| POST | `/admin/services/{agencyCode}/rotate-key` | API 키 로테이션 (PBKDF2 해시 저장) |
+| GET | `/admin/services/{agencyCode}/history` | 변경 이력 |
+| GET | `/admin/services/{agencyCode}/stats` | 통계 |
 
 **개명 4b (S9, 2026-09-25)**: 설정 키·환경변수·앱 이름·Redis 접두·Kafka 이름이 `idem.*`/`IDEM_<모듈>_*`/`idem-*` 로 바뀌었다(`docs/naming.md` §3.1). 구 이름은 한 릴리스 동안 호환 계층이 받아 주며 기동 로그 `[Idem 개명] 구 이름 N개…` 로 확인한다. 업그레이드 절차: (1) `install.env`·외부 yml 의 이름을 표대로 옮긴다 (2) 앱을 내리고 Redis 를 비운다(`FLUSHALL` — 세션·레이트리밋·멱등 키, 사용자는 재로그인) (3) Kafka 를 쓰면 컨슈머 그룹이 `idem-*-consumer` 로 새로 시작하므로 남은 메시지를 먼저 비우거나 오프셋을 옮긴다 (4) Prometheus `job`·대시보드는 `infra/monitoring` 의 새 라벨로.
 
@@ -754,7 +756,7 @@ readiness probe FAIL 로 K8s가 자동으로 endpoint에서 제외한다. 단,
 
 ### 월간
 - [ ] AES/HMAC 키 회전 일정 점검 (90일)
-- [ ] 기관 API Key 회전 권고 (PBKDF2 해시 갱신: `/admin/agencies/{code}/rotate-key`)
+- [ ] 기관 API Key 회전 권고 (PBKDF2 해시 갱신: `/admin/services/{code}/rotate-key`)
 - [ ] Any-ID 인증서 만료일 확인
 - [ ] Docker 이미지 보안 패치 (postgres, redis, kafka, vault)
 

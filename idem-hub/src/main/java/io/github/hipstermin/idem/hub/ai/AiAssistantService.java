@@ -25,7 +25,7 @@ import tools.jackson.databind.node.ObjectNode;
  * <ul>
  *   <li><b>인증 경로에는 없다.</b> 관리 API 뒤에서만 돌고, 초안은 저장하지 않는다(관리자가 검토해 PUT 한다).</li>
  *   <li>LLM 에는 집계·표본·스키마만 간다 — 감사 원문 전부, IP, metadata, 비밀값은 보내지 않는다.</li>
- *   <li>꺼져 있으면 {@code E-IDO-140}(404). 엔드포인트가 공개 호스트면 {@code allowPublicEndpoint} 없이는 켜지지 않는다.</li>
+ *   <li>꺼져 있으면 {@code E-HUB-140}(404). 엔드포인트가 공개 호스트면 {@code allowPublicEndpoint} 없이는 켜지지 않는다.</li>
  *   <li>호출마다 감사({@code ADMIN / AI_*})를 남긴다 — 내용은 남기지 않고 모델·크기·위반 수만.</li>
  * </ul>
  */

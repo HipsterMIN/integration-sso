@@ -20,7 +20,7 @@
 | ☐ | "점검 시간에는 차단" | `policy.maintenance[]` | 시뮬레이션 `at` |
 | ☐ | "콜백은 우리 도메인만, mTLS, IP 제한" | `protocol.security` · `protocol.oidc.redirectUris` — **주의(2026-12-08)**: 콜백 주소의 대조는 된다. `protocol.security` 의 `ipAllowlist` · `mtlsRequired` 는 스키마에만 있고 본 코드에서 쓰이지 않는다(구현하거나 뺀다 — `status-report.md` §5) | 다른 redirect_uri 로 400 |
 | ☐ | "초당 50건 제한" | `limits.tps`, `limits.daily` | 넘기면 429 |
-| ☐ | "우리 기관 사용자만 / 특정 그룹만" | `policy.assignment.required=true` (+ `selfSignup`) → authz 할당 | 미할당 사용자 `E-IDO-120` |
+| ☐ | "우리 기관 사용자만 / 특정 그룹만" | `policy.assignment.required=true` (+ `selfSignup`) → authz 할당 | 미할당 사용자 `E-HUB-120` |
 | ☐ | "역할(관리자·심사자)을 SSO 가 내려줬으면" | authz 앱 역할 → 어설션/`idem_roles` 클레임 (S8-b) | 클레임 확인 |
 | ☐ | "로그아웃하면 우리 세션도 끊어 달라" | `protocol.oidc.backchannelLogoutUri` / Handoff 는 웹훅 | RP 백채널 수신 로그 |
 | ☐ | "로고·기관명 표시" | `ui.brandName`, `ui.logoUrl`, `ui.locale` — **주의(2026-12-08)**: 스키마에만 있고 본 코드에서 쓰이지 않는다(구현하거나 뺀다 — `status-report.md` §5) | 로그인 화면 |

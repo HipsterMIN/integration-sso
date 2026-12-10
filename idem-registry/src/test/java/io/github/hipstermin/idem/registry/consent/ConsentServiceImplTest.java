@@ -242,7 +242,7 @@ class ConsentServiceImplTest {
     }
 
     @org.junit.jupiter.api.Test
-    @org.junit.jupiter.api.DisplayName("1.1 publish — 같은 범위·유형의 ACTIVE 를 SUPERSEDED 로 바꾸고 새 ACTIVE 를 만든다; 형식 오류는 E-IM-208")
+    @org.junit.jupiter.api.DisplayName("1.1 publish — 같은 범위·유형의 ACTIVE 를 SUPERSEDED 로 바꾸고 새 ACTIVE 를 만든다; 형식 오류는 E-REGISTRY-208")
     void publishSupersedesSameScopeAndType() {
         ConsentVersionJpaEntity old = v("old", "AG1", "THIRD_PARTY_SHARE", true, "ACTIVE");
         org.mockito.BDDMockito.given(versionRepository.findByServiceCodeAndConsentTypeAndStatus("AG1", "THIRD_PARTY_SHARE", "ACTIVE")).willReturn(java.util.List.of(old));
@@ -256,7 +256,7 @@ class ConsentServiceImplTest {
         org.assertj.core.api.Assertions.assertThat(out.getVersionId()).isNotBlank();
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> sut.publish(new ConsentService.PublishRequest(null, "bad type", "v", "t", null, null, null, "c")))
                 .isInstanceOf(io.github.hipstermin.idem.common.error.PlatformException.class)
-                .satisfies(e -> org.assertj.core.api.Assertions.assertThat(((io.github.hipstermin.idem.common.error.PlatformException) e).getErrorCode().getCode()).isEqualTo("E-IM-208"));
+                .satisfies(e -> org.assertj.core.api.Assertions.assertThat(((io.github.hipstermin.idem.common.error.PlatformException) e).getErrorCode().getCode()).isEqualTo("E-REGISTRY-208"));
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> sut.publish(new ConsentService.PublishRequest(null, "MARKETING", "v", "t", "ftp://x", null, null, "c")))
                 .isInstanceOf(io.github.hipstermin.idem.common.error.PlatformException.class);
     }

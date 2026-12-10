@@ -355,21 +355,21 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
             ResponseEntity<String> res = rest.exchange(url("/api/v1/admin/services/" + CODE + "/oidc-client/secret" + query), HttpMethod.POST,
                     new HttpEntity<>(adminHeaders(rest, url(""))), String.class);
             assertThat(res.getStatusCode().value()).as(res.getBody()).isEqualTo(400);
-            assertThat(res.getBody()).contains("E-IDO-113").doesNotContain("clientSecret");
+            assertThat(res.getBody()).contains("E-HUB-113").doesNotContain("clientSecret");
         }
         assertThat(hashes()).containsExactly(sha256(secret));
         assertThat(rows(CODE)).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("발급: 표준 OIDC 가 아닌 서비스에는 secret 을 내주지 않는다(400 E-IDO-121) — 없는 서비스는 403 E-AGENCY-301")
+    @DisplayName("발급: 표준 OIDC 가 아닌 서비스에는 secret 을 내주지 않는다(400 E-HUB-121) — 없는 서비스는 403 E-AGENCY-301")
     void rotation_onlyForOidcServices() {
         putProfile(HANDOFF, directProfile());
 
         ResponseEntity<String> handoff = rest.exchange(url("/api/v1/admin/services/" + HANDOFF + "/oidc-client/secret"), HttpMethod.POST,
                 new HttpEntity<>(adminHeaders(rest, url(""))), String.class);
         assertThat(handoff.getStatusCode().value()).as(handoff.getBody()).isEqualTo(400);
-        assertThat(handoff.getBody()).contains("E-IDO-121").doesNotContain("clientSecret");
+        assertThat(handoff.getBody()).contains("E-HUB-121").doesNotContain("clientSecret");
         assertThat(rows(HANDOFF)).isZero();
 
         ResponseEntity<String> unknown = rest.exchange(url("/api/v1/admin/services/IT_2D1_NOPE/oidc-client/secret"), HttpMethod.POST,

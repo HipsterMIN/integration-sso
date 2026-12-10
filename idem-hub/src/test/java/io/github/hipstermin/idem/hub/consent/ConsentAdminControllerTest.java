@@ -72,16 +72,16 @@ class ConsentAdminControllerTest {
     }
 
     @Test
-    @DisplayName("서비스 범위 밖(다른 Tenant)은 403 E-IDO-131")
+    @DisplayName("서비스 범위 밖(다른 Tenant)은 403 E-HUB-131")
     void tenantScopeViolation() throws Exception {
         doThrow(new PlatformException(PlatformErrorCode.ADMIN_FORBIDDEN, null, "다른 Tenant")).when(tenantScope).checkService(TENANT, "AG2");
         mvc.perform(get("/api/v1/admin/services/AG2/consents").requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, TENANT))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("E-IDO-131"));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("E-HUB-131"));
         verify(client, never()).listVersions(any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
     }
 
     @Test
-    @DisplayName("서비스 발행: 유형은 대문자 정규화, 201, 감사 ADMIN/CONSENT_VERSION_PUBLISHED(agencyCode·scope SERVICE); consentType 없으면 409 E-IM-208")
+    @DisplayName("서비스 발행: 유형은 대문자 정규화, 201, 감사 ADMIN/CONSENT_VERSION_PUBLISHED(agencyCode·scope SERVICE); consentType 없으면 409 E-REGISTRY-208")
     void publishService() throws Exception {
         given(client.publish(eq("AG1"), eq("MARKETING"), eq("1"), eq("마케팅"), eq("https://a.example.org/m"), eq(false), eq(Instant.parse("2026-10-01T00:00:00Z")), anyString()))
                 .willReturn(V1);
@@ -99,15 +99,15 @@ class ConsentAdminControllerTest {
 
         mvc.perform(post("/api/v1/admin/services/AG1/consents").contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"x\"}")
                         .requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, TENANT))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("E-IM-208"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("E-REGISTRY-208"));
     }
 
     @Test
-    @DisplayName("서비스 종료: 그 서비스 범위의 버전만 — 아니면 404 E-IM-207 이고 registry 를 부르지 않는다")
+    @DisplayName("서비스 종료: 그 서비스 범위의 버전만 — 아니면 404 E-REGISTRY-207 이고 registry 를 부르지 않는다")
     void retireService() throws Exception {
         given(client.listVersions(eq("AG1"), eq(true), anyString())).willReturn(List.of(V1));
         mvc.perform(post("/api/v1/admin/services/AG1/consents/p1/retire").requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, GLOBAL))
-                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("E-IM-207"));
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("E-REGISTRY-207"));
         verify(client, never()).retire(any(), any());
 
         given(client.retire(eq("v1"), anyString())).willReturn(new ConsentItem("v1", "MARKETING", "AG1", "SUPERSEDED", "1", "마케팅", null, false, Instant.EPOCH));
@@ -122,7 +122,7 @@ class ConsentAdminControllerTest {
     @DisplayName("플랫폼 공통: 전역 관리자만 — 테넌트 관리자는 403; 전역은 serviceCode 없이 발행·목록·종료, 감사 agencyCode null·scope PLATFORM")
     void platformScope() throws Exception {
         mvc.perform(get("/api/v1/admin/consents").requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, TENANT))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("E-IDO-131"));
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("E-HUB-131"));
         mvc.perform(post("/api/v1/admin/consents").contentType(MediaType.APPLICATION_JSON).content("{\"consentType\":\"TERMS_OF_SERVICE\"}")
                         .requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, TENANT))
                 .andExpect(status().isForbidden());

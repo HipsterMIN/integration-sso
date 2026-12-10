@@ -64,7 +64,7 @@ class AdminAuthControllerTest {
 
     @Test
     void meRequiresPrincipal() throws Exception {
-        mvc.perform(get("/api/v1/admin/auth/me")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("E-IDO-130"));
+        mvc.perform(get("/api/v1/admin/auth/me")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("E-HUB-130"));
         mvc.perform(get("/api/v1/admin/auth/me").requestAttr(AdminAuthFilter.ATTR_PRINCIPAL,
                         new AdminPrincipal("a1", "admin", AdminRole.AUDITOR, "T1", "sid", false)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("AUDITOR")).andExpect(jsonPath("$.tenantCode").value("T1"));

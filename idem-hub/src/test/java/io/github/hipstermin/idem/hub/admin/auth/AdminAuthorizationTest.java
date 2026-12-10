@@ -55,7 +55,7 @@ class AdminAuthorizationTest {
     @Test
     void policyAdminManagesServicesNotAdmins() {
         assertThat(sut.allowed(policy, "PUT", "/api/v1/admin/services/A/profile")).isTrue();
-        assertThat(sut.allowed(policy, "POST", "/api/v1/admin/agencies/A/rotate-key")).isTrue();
+        assertThat(sut.allowed(policy, "POST", "/api/v1/admin/services/A/rotate-key")).isTrue();
         assertThat(sut.allowed(policy, "POST", "/api/v1/admin/services/A/assignments")).isTrue();
         assertThat(sut.allowed(policy, "DELETE", "/api/v1/admin/services/A/assignments/u1")).isTrue();
         assertThat(sut.allowed(policy, "DELETE", "/api/v1/handoff/t1")).isTrue();

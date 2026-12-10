@@ -95,7 +95,7 @@ export function ProfileForm({ initial, base, codeLocked, busy, onSubmit, aiEnabl
                 {f.type === 'BRIDGE' && <Field label="bridge 엔드포인트"><input value={f.bridge} onChange={(e) => up('bridge', e.target.value)} /></Field>}
                 {f.type === 'APACHE_GATE' && <Field label="apacheGate 엔드포인트"><input value={f.apacheGate} onChange={(e) => up('apacheGate', e.target.value)} /></Field>}
                 {f.type === 'INTERNAL_SSO' && <Field label="SSO 도메인"><input value={f.ssoDomain} onChange={(e) => up('ssoDomain', e.target.value)} /></Field>}
-                <Field label="SSO 진입점(CAST)" hint="기관 간 SSO 로 들어올 때의 URL. 없으면 CAST 발급 거부(E-IDO-113)"><input value={f.ssoEntry} onChange={(e) => up('ssoEntry', e.target.value)} /></Field>
+                <Field label="SSO 진입점(CAST)" hint="기관 간 SSO 로 들어올 때의 URL. 없으면 CAST 발급 거부(E-HUB-113)"><input value={f.ssoEntry} onChange={(e) => up('ssoEntry', e.target.value)} /></Field>
               </div>
             </div>
           )}

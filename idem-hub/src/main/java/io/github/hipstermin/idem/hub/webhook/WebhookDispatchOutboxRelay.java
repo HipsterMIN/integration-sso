@@ -181,7 +181,7 @@ public class WebhookDispatchOutboxRelay {
 
         if (signingSecret == null || signingSecret.isBlank()) {
             // 서명 비밀이 없는 기관(엔드포인트만 등록) — 재시도해도 달라지지 않으므로 바로 FAILED. 관리 API 로 비밀을 발급하면 다음 이벤트부터 나간다
-            log.warn("[WebhookRelay] 서명 비밀 없음 → FAILED: dispatchId={} agencyCode={} (POST /api/v1/admin/agencies/{}/webhook/rotate-secret)",
+            log.warn("[WebhookRelay] 서명 비밀 없음 → FAILED: dispatchId={} agencyCode={} (POST /api/v1/admin/services/{}/webhook/rotate-secret)",
                     dispatchId, agencyCode, agencyCode);
             markFailed(dispatchId, null, "no signing secret — rotate-secret first");
             publishAuditFailure(agencyCode, dispatchId, sourceEventId, eventType, correlationId, null, "NO_SIGNING_SECRET");

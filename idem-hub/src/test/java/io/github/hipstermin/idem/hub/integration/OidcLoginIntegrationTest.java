@@ -284,7 +284,7 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
 
         assertThat(result.has("login")).isFalse();
         assertThat(result.path("error").asString()).isEqualTo("access_denied");
-        assertThat(result.path("errorDescription").asString()).matches("^E-IDO-\\d{3} .+");
+        assertThat(result.path("errorDescription").asString()).matches("^E-HUB-\\d{3} .+");
         assertThat(auditCount("OIDC_LOGIN_DENIED", USER)).isEqualTo(1);
         assertThat(auditCount("OIDC_LOGIN_APPROVED", USER)).isZero();
     }
@@ -292,7 +292,7 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
     // ── 동의 ────────────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("동의: 필수 미동의면 동의 화면(CSP form-action 은 'self' 뿐) → 제출하면 중간 화면이 gate 로 넘긴다(302 가 아니다) · 거부는 access_denied(E-IDO-125) · prompt=none 은 consent_required")
+    @DisplayName("동의: 필수 미동의면 동의 화면(CSP form-action 은 'self' 뿐) → 제출하면 중간 화면이 gate 로 넘긴다(302 가 아니다) · 거부는 access_denied(E-HUB-125) · prompt=none 은 consent_required")
     void consent() throws Exception {
         service("L1", true, ",\"consent\":{\"enabled\":true}");
         stubFor(get(urlPathEqualTo("/api/v1/internal/users/" + USER + "/consents/missing")).willReturn(json(200,
@@ -327,7 +327,7 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
         assertThat(declined.getStatusCode().value()).isEqualTo(200);
         JsonNode refusal = om.readTree(exchange(tx2, callbackQuery(metaRefresh(declined.getBody())).get("code")).getBody());
         assertThat(refusal.path("error").asString()).isEqualTo("access_denied");
-        assertThat(refusal.path("errorDescription").asString()).startsWith("E-IDO-125 ");
+        assertThat(refusal.path("errorDescription").asString()).startsWith("E-HUB-125 ");
 
         // prompt=none 은 동의 화면을 보일 수 없다
         String tx3 = tx();
@@ -339,7 +339,7 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
     // ── 재판정 ──────────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("재판정: 세션이 살아 있으면 허용 + userinfo 값, 세션이 끝나면 거부(E-IDO-107) — 다른 사람의 것 · 모르는 sid · 꺼진 서비스도 거부")
+    @DisplayName("재판정: 세션이 살아 있으면 허용 + userinfo 값, 세션이 끝나면 거부(E-HUB-107) — 다른 사람의 것 · 모르는 sid · 꺼진 서비스도 거부")
     void recheck() throws Exception {
         Browser browser = new Browser();
         JsonNode login = login(browser, "[]", null, "[]");
@@ -359,9 +359,9 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
         JsonNode wrongUser = access(OTHER_USER, sid, false);
         assertThat(wrongUser.propertyNames()).containsExactlyInAnyOrder("allowed", "denyCode", "temporary");
         assertThat(wrongUser.path("allowed").asBoolean()).isFalse();
-        assertThat(wrongUser.path("denyCode").asString()).isEqualTo("E-IDO-107");
+        assertThat(wrongUser.path("denyCode").asString()).isEqualTo("E-HUB-107");
         assertThat(wrongUser.path("temporary").asBoolean()).isFalse();
-        assertThat(access(USER, "no-such-sid", false).path("denyCode").asString()).isEqualTo("E-IDO-107");
+        assertThat(access(USER, "no-such-sid", false).path("denyCode").asString()).isEqualTo("E-HUB-107");
 
         service("L1", false, "");         // 서비스를 껐다
         JsonNode off = access(USER, sid, false);
@@ -372,7 +372,7 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
         feSessionService.expire(browser.cookie.substring(FeSessionCookie.NAME.length() + 1));      // 로그아웃
         JsonNode ended = access(USER, sid, true);
         assertThat(ended.path("allowed").asBoolean()).as("세션이 끝나면 토큰도 끝난다").isFalse();
-        assertThat(ended.path("denyCode").asString()).isEqualTo("E-IDO-107");
+        assertThat(ended.path("denyCode").asString()).isEqualTo("E-HUB-107");
     }
 
     @Test

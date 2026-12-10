@@ -82,7 +82,7 @@ JSON
 code=$(curl -s -o "$OUT_DIR/.put-ho.json" -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/services/$PERF_SERVICE/profile" \
        -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
 { [ "$code" = "200" ] || [ "$code" = "201" ]; } && ok "프로파일 PUT $code" || fail "프로파일 PUT $code: $(cat "$OUT_DIR/.put-ho.json")"
-PERF_AGENCY_KEY=$(curl -sf -X POST "$HUB_URL/api/v1/admin/agencies/$PERF_SERVICE/rotate-key" "${adm[@]}" | jq -r '.newApiKey')
+PERF_AGENCY_KEY=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$PERF_SERVICE/rotate-key" "${adm[@]}" | jq -r '.newApiKey')
 [ -n "$PERF_AGENCY_KEY" ] && [ "$PERF_AGENCY_KEY" != "null" ] && ok "기관 API 키 회전" || fail "rotate-key 실패"
 export PERF_AGENCY_KEY PERF_SERVICE PERF_CALLBACK HUB_URL
 [ -n "${HUB_PUBLIC_URL:-}" ] && export HUB_PUBLIC_URL
