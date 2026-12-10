@@ -37,6 +37,8 @@ COPY settings.gradle.kts  .
 COPY build.gradle.kts     .
 # Lombok 설정도 빌드 입력이다 — @Jacksonized 가 Jackson 3 애너테이션을 만들게 한다(2.0 PR-2.0-1b-3)
 COPY lombok.config        .
+# 저장소의 일시 오류(Maven Central 429 등)에 Gradle 호출을 다시 시도한다 — 진짜 실패는 바로 끝난다(2.0 fix-7. DockerBuildInputsGuardTest 가 지킨다)
+COPY scripts/ci/gradle-retry.sh /usr/local/bin/gradle-retry.sh
 COPY idem-common/     idem-common/
 COPY idem-gate/              idem-gate/
 COPY idem-registry/                idem-registry/
@@ -45,7 +47,7 @@ COPY editions/idem-kr-portal/          editions/idem-kr-portal/
 COPY idem-tenant-sample/         idem-tenant-sample/
 
 RUN chmod +x gradlew && \
-    ./gradlew :idem-hub:bootJar -x test --no-daemon
+    sh /usr/local/bin/gradle-retry.sh ./gradlew :idem-hub:bootJar -x test --no-daemon
 
 # ── Stage 3: 런타임 ──────────────────────────────────────────────────────────
 FROM eclipse-temurin:21-jre-alpine AS runtime
