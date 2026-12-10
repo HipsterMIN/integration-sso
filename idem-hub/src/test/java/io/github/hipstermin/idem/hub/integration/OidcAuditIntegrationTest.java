@@ -116,7 +116,7 @@ class OidcAuditIntegrationTest extends IntegrationTestBase {
         issued.put("sourceIp", "203.0.113.7");
         issued.put("metadata", Map.of("sid", "sid-2e4-0001", "grant", "authorization_code", "scope", "openid profile"));
         Map<String, Object> denied = event(t2, "OIDC_TOKEN_DENIED", "FAILURE", "USER", "qim-2e4-0001", agency);
-        denied.put("detail", "hub 가 거부했다 — E-IDO-120");
+        denied.put("detail", "hub 가 거부했다 — E-HUB-120");
         denied.put("metadata", Map.of("deniedBy", "hub", "revoked", true, "count", 3));
 
         ResponseEntity<String> first = send(List.of(issued, denied));
@@ -135,7 +135,7 @@ class OidcAuditIntegrationTest extends IntegrationTestBase {
         assertThat(((Timestamp) row.get("occurred_at")).toInstant()).isEqualTo(t1);              // 받은 시각이 아니라 난 시각
         assertThat(om.readTree((String) row.get("metadata")).path("sid").asText()).isEqualTo("sid-2e4-0001");
         Map<String, Object> second = row(denied.get("id"));
-        assertThat(second).containsEntry("outcome", "FAILURE").containsEntry("outcome_detail", "hub 가 거부했다 — E-IDO-120");
+        assertThat(second).containsEntry("outcome", "FAILURE").containsEntry("outcome_detail", "hub 가 거부했다 — E-HUB-120");
         assertThat(om.readTree((String) second.get("metadata")).path("revoked").asBoolean()).isTrue();
         assertThat(om.readTree((String) second.get("metadata")).path("count").asInt()).isEqualTo(3);
 

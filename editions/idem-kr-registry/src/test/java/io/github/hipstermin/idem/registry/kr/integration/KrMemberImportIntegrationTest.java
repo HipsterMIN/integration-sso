@@ -31,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
  * <p>일회성 이관 도구 {@code scripts/kr-member-import/import_members.py} 가 registry 에 하는 호출을 <b>같은 순서·같은 본문·같은 헤더</b>로
  * KR 에디션 registry(실제 PostgreSQL, 코어 V1 + KR V1000 마이그레이션, Kafka 없음)에 보낸다 — 개인회원 {@code register-subject}(201 신규),
  * 기업회원 {@code register-subject} → {@code biz-members/convert}(201) → {@code biz_member} 행, 같은 CSV 재실행은 {@code register-subject} 200
- * (같은 qimUserId, existing) → {@code convert} 409 {@code E-IM-216} → {@code GET biz-members/{id}} 200 = 도구의 {@code exists} 판정,
+ * (같은 qimUserId, existing) → {@code convert} 409 {@code E-REGISTRY-216} → {@code GET biz-members/{id}} 200 = 도구의 {@code exists} 판정,
  * {@code --verify} 의 {@code GET /api/v1/internal/users/{id}}, 내부 API 키 없는 호출은 401. CSV 검사·본문 조립은
  * {@code scripts/kr-member-import/test_import_members.py}(Python unittest) 가 본다. 구 플랫폼 CSV 반출·파기는 리허설 몫(README).
  *
@@ -155,10 +155,10 @@ class KrMemberImportIntegrationTest {
         assertThat(r2b.getStatusCode().value()).as(r2b.getBody()).isEqualTo(200);
         assertThat(json(r2b).path("qimUserId").asText()).isEqualTo(user2);
 
-        // ── 2회차 convert: 409 E-IM-216 → 도구는 GET biz-members/{id} 200 이면 "exists" ──
+        // ── 2회차 convert: 409 E-REGISTRY-216 → 도구는 GET biz-members/{id} 200 이면 "exists" ──
         ResponseEntity<String> c2 = call(HttpMethod.POST, "/api/v1/internal/biz-members/convert", convertBody(user2, bizNo, "kr-import-" + run + "-4"), API_KEY, "kr-import-" + run + "-4");
         assertThat(c2.getStatusCode().value()).as(c2.getBody()).isEqualTo(409);
-        assertThat(c2.getBody()).contains("E-IM-216");
+        assertThat(c2.getBody()).contains("E-REGISTRY-216");
         ResponseEntity<String> g = call(HttpMethod.GET, "/api/v1/internal/biz-members/" + user2, null, API_KEY, "kr-import-" + run + "-4");
         assertThat(g.getStatusCode().value()).as(g.getBody()).isEqualTo(200);
         assertThat(json(g).path("qimUserId").asText()).isEqualTo(user2);

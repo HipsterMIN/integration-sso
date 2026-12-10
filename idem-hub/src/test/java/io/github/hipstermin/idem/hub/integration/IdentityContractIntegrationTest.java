@@ -176,7 +176,7 @@ class IdentityContractIntegrationTest extends IntegrationTestBase {
     // ── 시나리오 3: 스킴 불일치 → GUEST, required 속성 결핍 → 422 ─────────────
 
     @Test
-    @DisplayName("EMAIL 기관에 EXTERNAL_SUB 로 등록된 사용자가 오면 GUEST(agencySubjectId 없음); required 속성을 못 채우면 422 E-IDO-114 이고 티켓은 소비되지 않는다")
+    @DisplayName("EMAIL 기관에 EXTERNAL_SUB 로 등록된 사용자가 오면 GUEST(agencySubjectId 없음); required 속성을 못 채우면 422 E-HUB-114 이고 티켓은 소비되지 않는다")
     void schemeMismatch_guest_andRequiredMissing_rejects() throws Exception {
         // EXTERNAL_SUB 사용자 등록 (email 없이)
         JsonNode start = callJson("/api/v1/auth/providers/MOCK/initiate", "{\"params\":{\"name\":\"이외부\"}}", null);
@@ -211,7 +211,7 @@ class IdentityContractIntegrationTest extends IntegrationTestBase {
         String ticketId = issue(req, USER_EXT);
         ResponseEntity<String> rejected = call("/api/v1/handoff/verify", "{\"ticketId\":\"" + ticketId + "\"}", agencyHeaders(req));
         assertThat(rejected.getStatusCode().value()).as("body=%s", rejected.getBody()).isEqualTo(422);
-        assertThat(objectMapper.readTree(rejected.getBody()).at("/code").asText()).isEqualTo("E-IDO-114");
+        assertThat(objectMapper.readTree(rejected.getBody()).at("/code").asText()).isEqualTo("E-HUB-114");
         // 티켓은 ISSUED 그대로 — 기관이 프로파일을 고치면 재시도 가능 (consume 전에 거부되었으므로)
         ResponseEntity<String> again = call("/api/v1/handoff/verify", "{\"ticketId\":\"" + ticketId + "\"}", agencyHeaders(req));
         assertThat(again.getStatusCode().value()).isEqualTo(422);

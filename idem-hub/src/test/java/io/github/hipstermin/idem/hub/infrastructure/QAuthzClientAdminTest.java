@@ -133,7 +133,7 @@ class QAuthzClientAdminTest {
     }
 
     @Test
-    @DisplayName("authz 404 → E-IDO-127, 409 → E-IDO-128, 400 → E-IDO-129(본문 포함), 5xx → E-IDO-117, 비활성 → E-IDO-117")
+    @DisplayName("authz 404 → E-HUB-127, 409 → E-HUB-128, 400 → E-HUB-129(본문 포함), 5xx → E-HUB-117, 비활성 → E-HUB-117")
     void errorMapping() {
         server.expect(requestTo("http://authz.test/api/v1/internal/authz/roles?agencyCode=AG1"))
                 .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON).body("{\"error\":\"E-AUTHZ-404-ROLE\",\"message\":\"없음\"}"));

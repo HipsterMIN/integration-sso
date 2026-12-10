@@ -76,9 +76,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  *         · FE 세션 쿠키가 있으면(브로커 경로) 그대로, 없으면 SPI complete → registry 확정 → FE 세션 + 쿠키
  *     → (1.1 동의 카탈로그) 프로파일 consent.enabled 이고 registry 카탈로그에 <b>필수</b> 미동의 항목이 있으면 동의 화면 200    ③′
  *         · POST …/login/consent (req, agree=&lt;versionId&gt;…, decline) — 같은 경로로 form POST (CSP form-action 'self')
- *         · 동의 → registry 에 기록(감사 MEMBER/CONSENT_AGREED) 후 ④, 거부 → 302 callback?error=E-IDO-125 (감사 CONSENT_DECLINED)
+ *         · 동의 → registry 에 기록(감사 MEMBER/CONSENT_AGREED) 후 ④, 거부 → 302 callback?error=E-HUB-125 (감사 CONSENT_DECLINED)
  *     → 발급(HandoffService.issue — 정책·레이트리밋·화이트리스트·감사는 API 발급과 같다)                                     ④
- *     → 302 callback?ticketId=…[&amp;state=…]  /  정책 거부는 302 callback?error=E-IDO-120&amp;error_description=…[&amp;state=…]
+ *     → 302 callback?ticketId=…[&amp;state=…]  /  정책 거부는 302 callback?error=E-HUB-120&amp;error_description=…[&amp;state=…]
  * </pre>
  *
  * <p><b>2.0 (PR-2.0-2d-2) — 표준 OIDC 로그인도 이 프런트를 지난다.</b> 진입과 마지막 걸음만 다르다:
@@ -180,10 +180,10 @@ public class HandoffLoginController {
         }
         String requestedLevel = level == null || level.isBlank() ? "L1" : level.trim().toUpperCase(Locale.ROOT);
         if (!LEVELS.contains(requestedLevel)) {
-            return errorPage(HttpStatus.BAD_REQUEST, "E-IDO-400", "level 은 L1·L2·L3 중 하나여야 합니다.", cid);
+            return errorPage(HttpStatus.BAD_REQUEST, "E-HUB-400", "level 은 L1·L2·L3 중 하나여야 합니다.", cid);
         }
         if (state != null && state.length() > 512) {
-            return errorPage(HttpStatus.BAD_REQUEST, "E-IDO-400", "state 가 너무 깁니다(최대 512자).", cid);
+            return errorPage(HttpStatus.BAD_REQUEST, "E-HUB-400", "state 가 너무 깁니다(최대 512자).", cid);
         }
 
         HandoffLoginRequest req = HandoffLoginRequest.builder()
@@ -212,7 +212,7 @@ public class HandoffLoginController {
             return start(req, links.get(0).code(), cid);
         }
         if (links.isEmpty()) {
-            return errorPage(HttpStatus.SERVICE_UNAVAILABLE, "E-IDO-109",
+            return errorPage(HttpStatus.SERVICE_UNAVAILABLE, "E-HUB-109",
                     "이 설치본에 사용할 수 있는 인증 방법이 없습니다 (본인인증 제공자 플러그인 또는 브로커 설정).", cid);
         }
         return html(HttpStatus.OK, LoginPages.chooser(agency.get().getOfficialName(), links));
@@ -248,7 +248,7 @@ public class HandoffLoginController {
             return start(req, links.get(0).code(), cid);
         }
         if (links.isEmpty()) {
-            return errorPage(HttpStatus.SERVICE_UNAVAILABLE, "E-IDO-109",
+            return errorPage(HttpStatus.SERVICE_UNAVAILABLE, "E-HUB-109",
                     "이 설치본에 사용할 수 있는 인증 방법이 없습니다 (본인인증 제공자 플러그인).", cid);
         }
         String serviceName = agencyMetaRepository.findByCode(req.agencyCode()).map(AgencyMeta::getOfficialName).orElse(req.agencyCode());
@@ -275,11 +275,11 @@ public class HandoffLoginController {
         if (provider.startsWith(HandoffLoginRequest.BROKER_PREFIX)) {
             if (req.usesOidc()) {
                 // 2.0: 브로커(외부 IdP 중계)가 만든 세션에는 인증 수단이 남지 않는다 — 토큰의 amr 을 채울 수 없다(설계 문서 §6.7)
-                return errorPage(HttpStatus.BAD_REQUEST, "E-IDO-109", "표준 OIDC 로그인에는 브로커 인증 수단을 쓸 수 없습니다.", cid);
+                return errorPage(HttpStatus.BAD_REQUEST, "E-HUB-109", "표준 OIDC 로그인에는 브로커 인증 수단을 쓸 수 없습니다.", cid);
             }
             String name = provider.substring(HandoffLoginRequest.BROKER_PREFIX.length());
             if (!brokerProviders.contains(name)) {
-                return errorPage(HttpStatus.BAD_REQUEST, "E-IDO-109", "허용되지 않은 브로커 제공자입니다: " + name, cid);
+                return errorPage(HttpStatus.BAD_REQUEST, "E-HUB-109", "허용되지 않은 브로커 제공자입니다: " + name, cid);
             }
             store.save(req.toBuilder().providerCode(provider).build());
             String url = publicUrl + "/api/v1/broker/" + java.net.URLEncoder.encode(name, StandardCharsets.UTF_8) + "/authorize"
@@ -291,7 +291,7 @@ public class HandoffLoginController {
 
         Optional<IdentityVerificationProvider> spi = providerRegistry.find(provider);
         if (spi.isEmpty()) {
-            return errorPage(HttpStatus.BAD_REQUEST, "E-IDO-109", "등록되지 않은 인증 제공자입니다: " + provider, cid);
+            return errorPage(HttpStatus.BAD_REQUEST, "E-HUB-109", "등록되지 않은 인증 제공자입니다: " + provider, cid);
         }
         VerificationStart startResult;
         try {
@@ -305,7 +305,7 @@ public class HandoffLoginController {
         store.save(req.toBuilder().providerCode(spi.get().code()).txId(startResult.txId()).build());
         if (startResult.redirectUrl() == null || startResult.redirectUrl().isBlank()) {
             // 위젯형 제공자(브라우저 안에서 벤더 모듈을 띄우는 유형)는 코어 최소 프런트가 그리지 않는다 — 운영기관 프런트의 몫
-            return errorPage(HttpStatus.NOT_IMPLEMENTED, "E-IDO-109",
+            return errorPage(HttpStatus.NOT_IMPLEMENTED, "E-HUB-109",
                     "이 인증 제공자(" + spi.get().code() + ")는 리다이렉트형이 아니라 코어 로그인 프런트가 지원하지 않습니다.", cid);
         }
         log.info("[HandoffLogin] 제공자 시작: req={} provider={} tx={} cid={}", req.requestId(), spi.get().code(), startResult.txId(), cid);
@@ -337,7 +337,7 @@ public class HandoffLoginController {
                     "로그인이 완료되지 않았습니다. 처음부터 다시 시도하세요.", cid);
         }
         if (req.providerCode() == null || req.txId() == null) {
-            return errorPage(HttpStatus.BAD_REQUEST, "E-IDO-400", "인증이 시작되지 않은 요청입니다.", cid);
+            return errorPage(HttpStatus.BAD_REQUEST, "E-HUB-400", "인증이 시작되지 않은 요청입니다.", cid);
         }
         Map<String, String> params = new LinkedHashMap<>(allParams);
         params.remove(PARAM_REQ);
@@ -441,7 +441,7 @@ public class HandoffLoginController {
 
     /**
      * 프로파일 {@code consent.enabled} 인 서비스의 미동의 카탈로그 항목(플랫폼 공통 포함 여부는 {@code includePlatform}).
-     * 꺼져 있으면 빈 목록. registry 장애는 {@link PlatformException}(E-IDO-106) 으로 올라온다.
+     * 꺼져 있으면 빈 목록. registry 장애는 {@link PlatformException}(E-HUB-106) 으로 올라온다.
      */
     private List<ConsentItem> missingConsents(HandoffLoginRequest req, FeSession fe, String cid) {
         ServiceProfile.Consent consent = serviceProfileService.find(req.agencyCode()).map(ServiceProfile::consent).orElse(null);
@@ -561,7 +561,7 @@ public class HandoffLoginController {
             log.info("[HandoffLogin] 발급 → 콜백: req={} service={} ticket={} cid={}", req.requestId(), req.agencyCode(), ticket.getTicketId(), cid);
             return redirect(appendQuery(req.callbackUrl(), Map.of("ticketId", ticket.getTicketId()), req.state()));
         } catch (PlatformException e) {
-            // 정책 거부(E-IDO-120 등)는 기관이 처리할 수 있게 콜백으로 돌려준다 — 콜백은 화이트리스트 검증을 이미 지났다
+            // 정책 거부(E-HUB-120 등)는 기관이 처리할 수 있게 콜백으로 돌려준다 — 콜백은 화이트리스트 검증을 이미 지났다
             log.info("[HandoffLogin] 발급 거부 → 콜백: req={} service={} code={} cid={}", req.requestId(), req.agencyCode(), e.getErrorCode().getCode(), cid);
             Map<String, String> q = new LinkedHashMap<>();
             q.put("error", e.getErrorCode().getCode());
@@ -624,6 +624,6 @@ public class HandoffLoginController {
     }
 
     private static ResponseEntity<String> expiredPage(String cid) {
-        return errorPage(HttpStatus.GONE, "E-IDO-400", "로그인 요청이 만료됐거나 이미 처리됐습니다. 처음부터 다시 시도하세요.", cid);
+        return errorPage(HttpStatus.GONE, "E-HUB-400", "로그인 요청이 만료됐거나 이미 처리됐습니다. 처음부터 다시 시도하세요.", cid);
     }
 }

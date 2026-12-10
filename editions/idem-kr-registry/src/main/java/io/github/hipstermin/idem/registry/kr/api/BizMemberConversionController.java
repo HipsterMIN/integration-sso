@@ -49,9 +49,9 @@ public class BizMemberConversionController {
      *
      * <ul>
      *   <li>200 OK — 전환 완료</li>
-     *   <li>400 E-IM-215 — 사업자등록번호 형식 오류</li>
-     *   <li>404 E-IM-201 — 사용자 없음</li>
-     *   <li>409 E-IM-216 — 중복 사업자등록번호</li>
+     *   <li>400 E-REGISTRY-215 — 사업자등록번호 형식 오류</li>
+     *   <li>404 E-REGISTRY-201 — 사용자 없음</li>
+     *   <li>409 E-REGISTRY-216 — 중복 사업자등록번호</li>
      * </ul>
      */
     @PostMapping("/convert")
@@ -80,7 +80,7 @@ public class BizMemberConversionController {
      *
      * <ul>
      *   <li>200 OK — 조회 성공</li>
-     *   <li>404 E-IM-217 — 기업회원 정보 없음</li>
+     *   <li>404 E-REGISTRY-217 — 기업회원 정보 없음</li>
      * </ul>
      */
     @GetMapping("/{qimUserId}")

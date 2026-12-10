@@ -207,6 +207,6 @@ public class LogoutFrontController {
     }
 
     private static ResponseEntity<String> expiredPage() {
-        return html(HttpStatus.GONE, LoginPages.logoutError("E-IDO-400", "로그아웃 요청이 만료됐거나 이미 처리됐습니다. 서비스에서 다시 시도하세요.", null));
+        return html(HttpStatus.GONE, LoginPages.logoutError("E-HUB-400", "로그아웃 요청이 만료됐거나 이미 처리됐습니다. 서비스에서 다시 시도하세요.", null));
     }
 }

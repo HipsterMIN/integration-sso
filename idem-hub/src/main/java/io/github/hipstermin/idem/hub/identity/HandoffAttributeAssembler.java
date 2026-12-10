@@ -30,7 +30,7 @@ import org.springframework.stereotype.Component;
  *   <li>마스킹은 선택 항목의 {@code masking}, 없으면 카탈로그 기본값</li>
  *   <li>출력 키는 {@code attributeMapping}(정규 이름·선언 이름 어느 쪽으로든), 없으면 <b>선언한 이름 그대로</b> —
  *       별칭(camelCase)으로 선언한 기존 기관은 종전 페이로드 키를 그대로 받는다</li>
- *   <li>{@code required:true} 인데 값이 없으면 E-IDO-114 — Handoff 를 거부한다</li>
+ *   <li>{@code required:true} 인데 값이 없으면 E-HUB-114 — Handoff 를 거부한다</li>
  * </ul>
  */
 @Slf4j
@@ -56,7 +56,7 @@ public class HandoffAttributeAssembler {
             if (sel == null || sel.name() == null) continue;
             Optional<AttributeDefinition> found = AttributeCatalog.find(sel.name());
             if (found.isEmpty()) {
-                // 검증(E-IDO-113)이 막지만, 검증 전에 저장된 레거시 컬럼 값일 수 있다 — 조용히 넘기지 않고 경고
+                // 검증(E-HUB-113)이 막지만, 검증 전에 저장된 레거시 컬럼 값일 수 있다 — 조용히 넘기지 않고 경고
                 log.warn("[AttrAssembler] 카탈로그에 없는 속성 선언 무시: service={} name={}", ticket.getAgencyCode(), sel.name());
                 continue;
             }

@@ -94,10 +94,10 @@ class ConsentRegistryClientTest {
     }
 
     @Test
-    @DisplayName("registry 4xx(검증 오류)는 E-IM-208 + 응답 본문, 5xx·연결 실패는 E-IDO-106")
+    @DisplayName("registry 4xx(검증 오류)는 E-REGISTRY-208 + 응답 본문, 5xx·연결 실패는 E-HUB-106")
     void errorMapping() {
         server.expect(requestTo("http://registry.test/api/v1/internal/consent-versions"))
-                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON).body("{\"code\":\"E-IM-208\",\"message\":\"consentType 형식\"}"));
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON).body("{\"code\":\"E-REGISTRY-208\",\"message\":\"consentType 형식\"}"));
         server.expect(requestTo("http://registry.test/api/v1/internal/users/u1/consents/missing?serviceCode=AG1"))
                 .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
         server.expect(requestTo("http://registry.test/api/v1/internal/users/u1/consents/missing?serviceCode=AG1"))

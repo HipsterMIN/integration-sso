@@ -210,7 +210,7 @@ class TokenEndpointAuditTest {
     @DisplayName("거절: hub 가 거부한 것은 누구의 어느 세션인지 적는다 — 까닭은 hub 의 오류 코드")
     void denied_byHub() throws Exception {
         sut.denied(nextFailure).onAuthenticationFailure(tokenRequestAs("svc-a", "refresh_token"), response,
-                new AccessDeniedByHub(new OAuth2Error("invalid_grant", "E-IDO-120", null), KIM, "auth-1"));
+                new AccessDeniedByHub(new OAuth2Error("invalid_grant", "E-HUB-120", null), KIM, "auth-1"));
 
         IssuerAuditEvent event = only();
         assertThat(event.actorType()).isEqualTo("USER");
@@ -218,7 +218,7 @@ class TokenEndpointAuditTest {
         assertThat(event.clientId()).isEqualTo("svc-a");
         assertThat(event.resourceId()).isEqualTo("auth-1");
         assertThat(event.success()).isFalse();
-        assertThat(event.detail()).isEqualTo("E-IDO-120");
+        assertThat(event.detail()).isEqualTo("E-HUB-120");
         assertThat(event.metadata()).isEqualTo(Map.of("sid", "sid-1", "deniedBy", "hub", "error", "invalid_grant", "grant", "refresh_token"));
         assertThat(passedOn).hasValue(1);
     }

@@ -104,7 +104,7 @@ class HandoffAttributeAssemblerTest {
     }
 
     @Test
-    @DisplayName("required:true 인 속성을 얻지 못하면 E-IDO-114 로 거부한다")
+    @DisplayName("required:true 인 속성을 얻지 못하면 E-HUB-114 로 거부한다")
     void requiredMissing_rejects() {
         given(qimClient.getSubjectKey("u1", SubjectScheme.EMAIL, "c1")).willReturn(Optional.empty());
 

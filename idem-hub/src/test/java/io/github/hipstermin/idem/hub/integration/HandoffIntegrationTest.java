@@ -206,7 +206,7 @@ class HandoffIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("S3: 프로파일 allowedProviders 에 없는 제공자로 발급 요청 → 403 E-IDO-104 (정책 엔진이 프로파일을 읽는다)")
+    @DisplayName("S3: 프로파일 allowedProviders 에 없는 제공자로 발급 요청 → 403 E-HUB-104 (정책 엔진이 프로파일을 읽는다)")
     void issueHandoff_providerNotAllowedByProfile_returns403() {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
@@ -234,7 +234,7 @@ class HandoffIntegrationTest extends IntegrationTestBase {
         ResponseEntity<String> response = postJson("/api/v1/handoff/issue", body, UUID.randomUUID().toString());
 
         assertThat(response.getStatusCode().value()).as("body=%s", response.getBody()).isEqualTo(403);
-        assertThat(response.getBody()).contains("E-IDO-104");
+        assertThat(response.getBody()).contains("E-HUB-104");
     }
 
     // ── Idempotency 테스트 ──────────────────────────────────────────────────

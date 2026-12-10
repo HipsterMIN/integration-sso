@@ -3,7 +3,7 @@
 > 대상: 설치자·운영자·관리 콘솔 개발자. 설계 근거는 `wiki/adr/ADR-015-admin-auth.md`, 계획은 `docs/generalization-plan.md` S7.
 
 hub 의 관리 API(`/api/v1/admin/**`)와 actuator(`/actuator/**`, health·info·prometheus 제외), `DELETE /api/v1/handoff/{id}` 는
-**관리자 세션** 뒤에 있다. 종전 `X-Admin-Id` 헤더는 아무 효력이 없다(무인증 요청은 `401 E-IDO-130`).
+**관리자 세션** 뒤에 있다. 종전 `X-Admin-Id` 헤더는 아무 효력이 없다(무인증 요청은 `401 E-HUB-130`).
 
 ## 1. 모델
 
@@ -12,11 +12,11 @@ hub 의 관리 API(`/api/v1/admin/**`)와 actuator(`/actuator/**`, health·info�
 | 계정 | `idem_hub.admin_user` (V25). 사용자명·표시명·PBKDF2 비밀번호 해시·역할·테넌트·상태(ACTIVE/LOCKED/DISABLED)·봉인된 TOTP 비밀 |
 | 역할 | `SYSTEM_ADMIN`(전부) · `POLICY_ADMIN`(기관·프로파일·정책 쓰기, 관리자 관리 불가) · `AUDITOR`(읽기·감사 조회만) |
 | 테넌트 범위 | `tenant_code` 가 있으면 그 테넌트의 기관만 보고 만진다. `null` 이면 전역. 관리자 관리·테넌트 쓰기는 전역 `SYSTEM_ADMIN` 만 |
-| 2단계 | TOTP(RFC 6238, SHA-1·6자리·30초, ±1 스텝). 비밀은 `IDEM_HUB_ADMIN_SECRET_KEY` 로 AES-256-GCM 봉인해 저장. `idem.hub.admin.mfa.required=true`(기본)면 첫 로그인에서 등록을 요구한다. **1.0.1**: 같은 스텝의 코드는 한 번만 검증된다(RFC 6238 §5.2, Redis `idem:admin:totp:{adminId}:{step}`) — 30초 안에 다시 로그인하면 `E-IDO-134` "이미 사용한 2단계 인증 코드", 다음 코드로 재시도(실패 카운터는 오르지 않는다). 역할·테넌트를 바꾸면 그 관리자의 세션은 즉시 끝난다 |
+| 2단계 | TOTP(RFC 6238, SHA-1·6자리·30초, ±1 스텝). 비밀은 `IDEM_HUB_ADMIN_SECRET_KEY` 로 AES-256-GCM 봉인해 저장. `idem.hub.admin.mfa.required=true`(기본)면 첫 로그인에서 등록을 요구한다. **1.0.1**: 같은 스텝의 코드는 한 번만 검증된다(RFC 6238 §5.2, Redis `idem:admin:totp:{adminId}:{step}`) — 30초 안에 다시 로그인하면 `E-HUB-134` "이미 사용한 2단계 인증 코드", 다음 코드로 재시도(실패 카운터는 오르지 않는다). 역할·테넌트를 바꾸면 그 관리자의 세션은 즉시 끝난다 |
 | 세션 | Redis `idem:admin:session:{sid}` — 유휴 15분·절대 8시간·동시 1(새 로그인이 이전 세션을 끝낸다). 쿠키 `idemAdminSid` HttpOnly·Secure·SameSite=Strict |
-| CSRF | 모든 쓰기 요청(로그인 포함)에 `X-Requested-With` 헤더 필수 — 없으면 `403 E-IDO-131` (브라우저는 이 헤더를 교차 출처 단순 요청에 붙일 수 없다) |
-| 잠금 | 비밀번호·TOTP 실패 5회 → 15분 잠금(`423 E-IDO-133`). `SYSTEM_ADMIN` 이 `unlock` 으로 즉시 해제 |
-| 비밀번호 | 10자 이상, 대/소문자·숫자·특수문자 중 3종, 사용자명 포함 금지, 최근 3개 재사용 금지. 생성·재설정된 계정은 첫 로그인에서 변경 필수(`403 E-IDO-137` — 변경 전에는 `auth/**` 만 허용) |
+| CSRF | 모든 쓰기 요청(로그인 포함)에 `X-Requested-With` 헤더 필수 — 없으면 `403 E-HUB-131` (브라우저는 이 헤더를 교차 출처 단순 요청에 붙일 수 없다) |
+| 잠금 | 비밀번호·TOTP 실패 5회 → 15분 잠금(`423 E-HUB-133`). `SYSTEM_ADMIN` 이 `unlock` 으로 즉시 해제 |
+| 비밀번호 | 10자 이상, 대/소문자·숫자·특수문자 중 3종, 사용자명 포함 금지, 최근 3개 재사용 금지. 생성·재설정된 계정은 첫 로그인에서 변경 필수(`403 E-HUB-137` — 변경 전에는 `auth/**` 만 허용) |
 | 감사 | 로그인 성공/실패/잠금, 2단계 등록/실패, 로그아웃, 비밀번호 변경, 관리자 생성/수정/재설정/해제, **인가 거부** 가 `idem_hub.audit_log` 에 `event_category=ADMIN`·`actor_type=ADMIN` 으로 남는다. 관리 행위(프로파일·기관·테넌트) 는 기존 감사에 인증된 사용자명이 actor 로 실린다 |
 | 부트스트랩 | 관리자가 0명이고 `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` 가 있으면 첫 기동에서 `SYSTEM_ADMIN`(`IDEM_HUB_ADMIN_BOOTSTRAP_USERNAME`, 기본 `admin`) 을 만든다. `prod`/`stage` 에서 관리자가 없고 비밀번호도 비면 기동 거부 |
 
@@ -76,37 +76,39 @@ curl http://localhost:8083/api/v1/admin/agencies -H "Cookie: idemAdminSid=$SID" 
 | `/api/v1/admin/tenants/**` 읽기 | ✅ | ✅ | ✅ | 자기 테넌트만 |
 | `/api/v1/admin/tenants/**` 쓰기 | ✅ (전역만) | ❌ | ❌ | — |
 | `/api/v1/admin/audit/**` | ✅ | ✅ | ✅ | 테넌트 관리자는 `agencyCode` 필수(자기 기관) |
-| `/api/v1/admin/ai/**` (1.1, 선택) — `GET status·audit-summary·incident-summary` | ✅ | ✅ | ✅ | "그 외 GET" 규칙. 감사 요약은 감사 조회와 같은 테넌트 규칙, 장애 요약은 전역 관리자만(코드에서 `403`). 꺼진 설치본은 `status` 외 `404 E-IDO-140` |
+| `/api/v1/admin/ai/**` (1.1, 선택) — `GET status·audit-summary·incident-summary` | ✅ | ✅ | ✅ | "그 외 GET" 규칙. 감사 요약은 감사 조회와 같은 테넌트 규칙, 장애 요약은 전역 관리자만(코드에서 `403`). 꺼진 설치본은 `status` 외 `404 E-HUB-140` |
 | `POST /api/v1/admin/ai/profile-draft` | ✅ | ✅ | ❌ | "그 외 쓰기" 규칙(초안은 저장되지 않지만 쓰기 권한자만) |
 | `/api/v1/admin/anomalies/**` (1.1 관찰 모드) — 목록·통계 GET, 검토 `POST …/{flagId}/review` | ✅ | ✅ | ✅ | 검토는 감사자의 일이라 AUDITOR 도 쓴다(명시 행). 테넌트 관리자는 `agencyCode` 필수(자기 기관), 범위 밖 플래그 검토 `403` |
-| `/api/v1/admin/services/{code}/consents` (1.1 동의 카탈로그) — 목록 GET / 발행·종료 POST | ✅ / ✅ | ✅ / ✅ | ✅ / ❌ | "그 외" 규칙 + 자기 테넌트 기관만(`403`); 종료는 그 서비스 범위의 버전만(`404 E-IM-207`) |
-| `/api/v1/admin/consents` (플랫폼 공통 동의 항목) — 목록 GET / 발행·종료 POST | ✅ / ✅ (전역만) | ✅ / ✅ (전역만) | ✅ / ❌ (전역만) | 테넌트 관리자는 읽기도 `403 E-IDO-131`(컨트롤러) |
-| `/api/v1/admin/services/{code}/assignments` · `…/roles` · `…/assignments/{u}/roles` (1.1.1 할당 관리) — 목록 GET / 할당·해제·역할 생성·부여·회수 POST·DELETE | ✅ / ✅ | ✅ / ✅ | ✅ / ❌ | "그 외" 규칙 + 자기 테넌트 기관만(`403`), 없는 서비스 `404 E-AGENCY-307`. 상태는 idem-authz — 거부 `E-IDO-127/128/129`, 장애 `503 E-IDO-117`, 꺼진 설치본 `503 E-IDO-116` |
+| `/api/v1/admin/services/{code}/consents` (1.1 동의 카탈로그) — 목록 GET / 발행·종료 POST | ✅ / ✅ | ✅ / ✅ | ✅ / ❌ | "그 외" 규칙 + 자기 테넌트 기관만(`403`); 종료는 그 서비스 범위의 버전만(`404 E-REGISTRY-207`) |
+| `/api/v1/admin/consents` (플랫폼 공통 동의 항목) — 목록 GET / 발행·종료 POST | ✅ / ✅ (전역만) | ✅ / ✅ (전역만) | ✅ / ❌ (전역만) | 테넌트 관리자는 읽기도 `403 E-HUB-131`(컨트롤러) |
+| `/api/v1/admin/services/{code}/assignments` · `…/roles` · `…/assignments/{u}/roles` (1.1.1 할당 관리) — 목록 GET / 할당·해제·역할 생성·부여·회수 POST·DELETE | ✅ / ✅ | ✅ / ✅ | ✅ / ❌ | "그 외" 규칙 + 자기 테넌트 기관만(`403`), 없는 서비스 `404 E-AGENCY-307`. 상태는 idem-authz — 거부 `E-HUB-127/128/129`, 장애 `503 E-HUB-117`, 꺼진 설치본 `503 E-HUB-116` |
 | `/api/v1/admin/**` 그 밖의 GET | ✅ | ✅ | ✅ | 목록은 범위 밖 기관 제외, 단건은 `403` |
 | `/api/v1/admin/**` 그 밖의 쓰기 (프로파일 PUT·기관 활성화·키 회전·OIDC secret …) | ✅ | ✅ | ❌ | 범위 밖 기관 `403`; 새 프로파일의 `service.tenant` 도 범위 안이어야 한다 |
 | `DELETE /api/v1/handoff/{id}` | ✅ | ✅ | ❌ | — |
 | `/actuator/**` (health·info·prometheus 제외) | ✅ | ❌ | ❌ | — |
 
-거부는 `403 E-IDO-131` 이고 `ADMIN_ACCESS_DENIED` 로 감사된다. 비밀번호 변경이 필요한 세션은 `auth/**` 외 전부 `403 E-IDO-137`.
+거부는 `403 E-HUB-131` 이고 `ADMIN_ACCESS_DENIED` 로 감사된다. 비밀번호 변경이 필요한 세션은 `auth/**` 외 전부 `403 E-HUB-137`.
 
 ## 5. 오류 코드
 
+2.0 에서 접두가 `E-IDO` 에서 `E-HUB` 로 바뀌었다 — 번호는 같다([`naming.md`](naming.md) §5.1).
+
 | 코드 | HTTP | 뜻 |
 |---|---|---|
-| `E-IDO-130` | 401 | 관리자 세션 없음·만료 |
-| `E-IDO-131` | 403 | 권한 없음 · CSRF 헤더 없음 · 테넌트 범위 밖 |
-| `E-IDO-132` | 401 | 로그인 실패(사용자명·비밀번호·현재 비밀번호 불일치 — 어느 쪽인지 말하지 않는다) |
-| `E-IDO-133` | 423 | 계정 잠김(실패 5회 → 15분) 또는 비활성 |
-| `E-IDO-134` | 401 | 2단계 실패·대기 토큰 만료/재사용·같은 TOTP 스텝 재사용(1.0.1) |
-| `E-IDO-135` | 400 | 비밀번호 정책 위반(`detail` 에 사유) |
-| `E-IDO-136` | 409 | 마지막 SYSTEM_ADMIN 을 강등·비활성화할 수 없음 |
-| `E-IDO-137` | 403 | 첫 로그인 비밀번호 변경 필요 |
-| `E-IDO-138` | 404 | 관리자 없음 |
-| `E-IDO-139` | 409 | 사용자명 중복 |
-| `E-IDO-150` | 404 | 이용자 계정 없음 (2.0) |
-| `E-IDO-151` | 409 | 이용자 계정의 이름 중복 |
-| `E-IDO-152` | 400 | 이용자 계정 요청이 틀렸다 — 이름의 꼴(소문자 · 숫자 · `._-` 3~64자), 표시 이름의 길이, 받지 않는 상태(`detail` 에 사유) |
-| `E-IDO-153` | 400 | 이용자 계정의 비밀번호 정책 위반(`detail` 에 사유) |
+| `E-HUB-130` | 401 | 관리자 세션 없음·만료 |
+| `E-HUB-131` | 403 | 권한 없음 · CSRF 헤더 없음 · 테넌트 범위 밖 |
+| `E-HUB-132` | 401 | 로그인 실패(사용자명·비밀번호·현재 비밀번호 불일치 — 어느 쪽인지 말하지 않는다) |
+| `E-HUB-133` | 423 | 계정 잠김(실패 5회 → 15분) 또는 비활성 |
+| `E-HUB-134` | 401 | 2단계 실패·대기 토큰 만료/재사용·같은 TOTP 스텝 재사용(1.0.1) |
+| `E-HUB-135` | 400 | 비밀번호 정책 위반(`detail` 에 사유) |
+| `E-HUB-136` | 409 | 마지막 SYSTEM_ADMIN 을 강등·비활성화할 수 없음 |
+| `E-HUB-137` | 403 | 첫 로그인 비밀번호 변경 필요 |
+| `E-HUB-138` | 404 | 관리자 없음 |
+| `E-HUB-139` | 409 | 사용자명 중복 |
+| `E-HUB-150` | 404 | 이용자 계정 없음 (2.0) |
+| `E-HUB-151` | 409 | 이용자 계정의 이름 중복 |
+| `E-HUB-152` | 400 | 이용자 계정 요청이 틀렸다 — 이름의 꼴(소문자 · 숫자 · `._-` 3~64자), 표시 이름의 길이, 받지 않는 상태(`detail` 에 사유) |
+| `E-HUB-153` | 400 | 이용자 계정의 비밀번호 정책 위반(`detail` 에 사유) |
 
 ## 6. 운영
 

@@ -73,7 +73,7 @@ class AssignmentAdminIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("목록(페이지·총계) → 할당 → 역할 부여 → 회수 → 해제, authz 409 는 409 E-IDO-128, 감사 ADMIN/ASSIGNMENT_* · ROLE_*; 기관 목록 q·size")
+    @DisplayName("목록(페이지·총계) → 할당 → 역할 부여 → 회수 → 해제, authz 409 는 409 E-HUB-128, 감사 ADMIN/ASSIGNMENT_* · ROLE_*; 기관 목록 q·size")
     void assignmentLifecycle() {
         stubFor(get(urlPathEqualTo("/api/v1/internal/authz/agencies/" + AG + "/assignments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json").withHeader("X-Total-Count", "1").withHeader("X-Has-Next", "false")
@@ -103,7 +103,7 @@ class AssignmentAdminIntegrationTest extends IntegrationTestBase {
 
         ResponseEntity<String> dup = restTemplate.exchange(svc + "/assignments", HttpMethod.POST, new HttpEntity<>("{\"qimUserId\":\"u-dup\"}", admin()), String.class);
         assertThat(dup.getStatusCode().value()).isEqualTo(409);
-        assertThat(dup.getBody()).contains("E-IDO-128").contains("거부");   // authz 코드(E-AUTHZ-409-DUP)는 hub 로그에만 — 응답 계약(code·message·correlationId)은 그대로
+        assertThat(dup.getBody()).contains("E-HUB-128").contains("거부");   // authz 코드(E-AUTHZ-409-DUP)는 hub 로그에만 — 응답 계약(code·message·correlationId)은 그대로
 
         ResponseEntity<List> roles = restTemplate.exchange(svc + "/roles", HttpMethod.GET, new HttpEntity<>(admin()), List.class);
         assertThat(roles.getStatusCode().value()).isEqualTo(200);

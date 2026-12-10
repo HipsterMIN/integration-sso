@@ -273,7 +273,7 @@ public class QAuthzClient {
     }
 
     // ═══════════════════════════════════════════════════════════════════════
-    // 1.1.1 G1-3 — 관리 콘솔 할당 관리 (hub 관리 API → authz 내부 API). authz 4xx 는 상태 그대로(E-IDO-127/128/129), 장애는 E-IDO-117
+    // 1.1.1 G1-3 — 관리 콘솔 할당 관리 (hub 관리 API → authz 내부 API). authz 4xx 는 상태 그대로(E-HUB-127/128/129), 장애는 E-HUB-117
     // ═══════════════════════════════════════════════════════════════════════
 
     public record AssignmentRecord(String qimUserId, String agencyCode, String status, String source, String grantedAt, String grantedBy, String expiresAt) {}

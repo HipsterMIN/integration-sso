@@ -70,13 +70,13 @@ class OidcLoginResultStoreTest {
     @Test
     @DisplayName("거절도 결과다 — 오류와 설명이 그대로 돌아온다")
     void errorsAreOutcomesToo() {
-        String code = sut.put(OidcLoginOutcome.error(TX, "access_denied", "E-IDO-120 할당되지 않은 사용자"));
+        String code = sut.put(OidcLoginOutcome.error(TX, "access_denied", "E-HUB-120 할당되지 않은 사용자"));
 
         OidcLoginOutcome outcome = sut.take(TX, code).orElseThrow();
 
         assertThat(outcome.login()).isNull();
         assertThat(outcome.error()).isEqualTo("access_denied");
-        assertThat(outcome.errorDescription()).isEqualTo("E-IDO-120 할당되지 않은 사용자");
+        assertThat(outcome.errorDescription()).isEqualTo("E-HUB-120 할당되지 않은 사용자");
     }
 
     @Test

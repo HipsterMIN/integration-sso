@@ -17,7 +17,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
  * authz 글로벌 예외 핸들러 — 본문 {@code {error, message, timestamp}}.
  *
  * <p>1.0.1: 없는 경로·메서드·미디어 타입도 같은 본문으로 답한다(종전에는 Spring 기본 본문이 요청 경로를 반사했고 플랫폼 코드가 없어
- * registry 의 {@code E-IM-404} 와 계약이 달랐다).
+ * registry 의 {@code E-REGISTRY-404} 와 계약이 달랐다).
  */
 @Slf4j
 @RestControllerAdvice

@@ -196,7 +196,7 @@ ver=$(curl -s -o /tmp/smoke-verify.json -w '%{http_code}' -X POST "$HUB_URL/api/
 [ "$ver" = "200" ] && ok "verify 200 state=$(jq -r .state /tmp/smoke-verify.json)" || fail "verify $ver: $(cat /tmp/smoke-verify.json)"
 jq -e '.state | IN("APPROVED","GUEST")' /tmp/smoke-verify.json >/dev/null && ok "state 는 APPROVED/GUEST" || fail "state 이상: $(cat /tmp/smoke-verify.json)"
 ver2=$(curl -s -o /tmp/smoke-verify2.json -w '%{http_code}' -X POST "$HUB_URL/api/v1/handoff/verify" "${h[@]}" -H "X-Agency-Code: $HO_CODE" -H "X-Agency-Key: $agency_key" -d "{\"ticketId\":\"$ticket\"}")
-[ "$ver2" = "409" ] && grep -q 'E-IDO-102' /tmp/smoke-verify2.json && ok "재검증 409 E-IDO-102 (1회 소비, D-10)" || fail "재검증이 $ver2: $(cat /tmp/smoke-verify2.json)"
+[ "$ver2" = "409" ] && grep -q 'E-HUB-102' /tmp/smoke-verify2.json && ok "재검증 409 E-HUB-102 (1회 소비, D-10)" || fail "재검증이 $ver2: $(cat /tmp/smoke-verify2.json)"
 code=$(curl -s -o /tmp/smoke-login-bad -w '%{http_code}' "$HUB_URL/api/v1/handoff/login?service=$HO_CODE&callback=https%3A%2F%2Fevil.example.org%2Fcb")
 [ "$code" = "403" ] && ok "화이트리스트 밖 콜백은 403 오류 화면" || fail "화이트리스트 밖 콜백이 $code"
 rm -f "$jar"
@@ -251,7 +251,7 @@ echo "$lst" | jq -e --arg u "$AS_USER" '[.items[].qimUserId] | index($u)' >/dev/
 code=$(curl -s -o /tmp/smoke-role.json -w '%{http_code}' -X POST "$AS_SVC/roles" -H 'Content-Type: application/json' "${adm[@]}" -d '{"roleCode":"SMOKE_ROLE","name":"설치 스모크 역할","description":"install-smoke"}')
 case "$code" in
   201) ok "역할 생성 201 SMOKE_ROLE" ;;
-  409) grep -q 'E-IDO-128' /tmp/smoke-role.json && ok "역할 SMOKE_ROLE 은 이미 있음 (재실행, 409 E-IDO-128)" || fail "역할 생성 409 인데 코드 이상: $(cat /tmp/smoke-role.json)" ;;
+  409) grep -q 'E-HUB-128' /tmp/smoke-role.json && ok "역할 SMOKE_ROLE 은 이미 있음 (재실행, 409 E-HUB-128)" || fail "역할 생성 409 인데 코드 이상: $(cat /tmp/smoke-role.json)" ;;
   *) fail "역할 생성 $code: $(cat /tmp/smoke-role.json)" ;;
 esac
 roles=$(curl -sf "$AS_SVC/roles" "${adm[@]}") || fail "역할 카탈로그 조회 실패"

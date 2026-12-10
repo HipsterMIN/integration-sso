@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 등록된 {@link SubjectIdentifierScheme} 을 스킴별로 찾아 실행한다 (S4).
- * 프로파일이 지정한 스킴에 구현이 없으면 fail-closed(E-IDO-115) — 조용히 다른 스킴으로 대체하지 않는다.
+ * 프로파일이 지정한 스킴에 구현이 없으면 fail-closed(E-HUB-115) — 조용히 다른 스킴으로 대체하지 않는다.
  */
 @Slf4j
 @Component

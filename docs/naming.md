@@ -1,6 +1,6 @@
 # Idem 개명 대응표 (Naming)
 
-> **확정일** 2026-09-04 · **제품명** OnePass → **Idem**(아이뎀) · **상태** 2~5단계 완료(2026-09-25)
+> **확정일** 2026-09-04 · **제품명** OnePass → **Idem**(아이뎀) · **상태** 2~5단계 완료(2026-09-25) · 6단계(오류 코드 · API 경로)는 2.0 에서 — §5
 
 ## 1. 이름의 뜻과 원칙
 
@@ -106,3 +106,29 @@ Gradle 태스크 경로는 그대로 따라간다 (`:ido:bootJar` → `:idem-hub
 3. ~~모듈 디렉터리·Gradle·Dockerfile·CI·Helm·이미지명~~
 4. Java 패키지 이동(**4a 완료 2026-09-08** — `io.github.hipstermin.idem.*`, 동작 변화 없음) + 런타임 식별자(설정 키·헤더 값·Redis 접두·환경변수·k8s 이름·Prometheus 라벨) (**4b 완료 2026-09-25, S9 PR-1** — §3.1 대응표, `LegacyNames` 호환 계층 1 릴리스). agency→tenant **용어** 개명(API 경로·프로파일 키)은 1.0 API 동결과 함께 별도 판단
 5. ~~DB명·스키마명·Keycloak realm~~ (**완료 2026-09-25, S9 PR-2** — 업그레이드 절차는 `docs/sso-im-operations-manual.md` 개명 5단계, `scripts/upgrade/rename-db-1.0.sh`)
+6. 오류 코드 · API 경로 — **2.0**(§5). 오류 코드는 PR-2.0-3b(2026-12-10), API 경로는 PR-2.0-3c
+
+## 5. 6단계 — 오류 코드와 API 경로 (2.0)
+
+2.0 은 새 설치만 지원한다(`post-1.0-plan.md` §0.2) — 공개 계약의 이름을 호환 계층 없이 바꾼다. 규칙과 범위는 2026-12-09 에 확인받았다: **오류 코드는 옛 모듈 이름의 접두만 바꾸고 번호는 그대로 둔다**, **API 는 경로만 바꾼다**.
+
+### 5.1 오류 코드 (PR-2.0-3b, 2026-12-10)
+
+| 1.x | 2.0 | 개수 | 내는 곳 |
+|---|---|---|---|
+| `E-IDO-nnn` | `E-HUB-nnn` | 50 | hub — Handoff · 세션 · 정책 · 관리자 인증 · 이용자 계정 · AI 운영 보조 |
+| `E-QS-nnn` | `E-GATE-nnn` | 3 | gate — 인증 실패 · 잠금 · 외부 사업자 시간 초과 |
+| `E-IM-nnn` | `E-REGISTRY-nnn` | 16 | registry — 회원 · 동의 · 보호자 인증 · 기업회원 전환 |
+| `E-QIM-500` | `E-REGISTRY-500` | 1 | registry — 예상하지 못한 오류 |
+
+- **번호는 그대로다.** 1.x 의 105 번은 2.0 의 `E-HUB-105` 다 — 1.x 의 문서와 한 줄씩 대응한다. 옛 접두 `E-IM` 과 `E-QIM` 은 번호가 겹치지 않아(400 · 404 와 500) 하나로 합쳤다.
+- **바뀌지 않은 것(35개)**: `E-AUTHZ-…`(authz — 이미 모듈 이름이다)와 영역 접두 `E-IDP-…` · `E-AGENCY-…` · `E-SSO-CAST-…` · `E-PROV-…` · `E-CONV-…` · `E-OPS-…`.
+- **하나의 접두(`E-IDEM-…`)로 합치지 않았다.** 플랜이 처음에 예로 적은 형태다 — 400 · 404 · 405 처럼 번호가 겹치는 코드가 22개라 번호를 다시 매겨야 하고, 어느 모듈의 오류인지 코드만으로는 알 수 없게 된다.
+- **비워 둔 번호는 다시 쓰지 않는다**: hub 의 122(1.x 의 Keycloak client 프로비저닝 실패 — 2.0 에서 없어졌다)와 124.
+- **안쪽 이름은 그대로다**: Java 상수(`PlatformErrorCode.IDO_…` · `IM_…` · `QS_…`).
+- **지키는 것**: 옛 접두가 코드 · 설정 · 스크립트 · 콘솔에 돌아오면 `NamingGuardTest` 가, 운영 문서에 돌아오면 docs-lint 의 E 규칙이 막는다.
+- **옛 접두가 남아 있는 곳**: 이력(`CHANGELOG.md` · 플랜의 진행 기록 · `docs/internal` · `wiki`)과 2.0 동결 때 다시 만드는 문서(`docs/manuals/` · `docs/certification/`), 적용된 마이그레이션의 주석(authz `V3`). 동결 문서는 재작성 때 새 이름으로 고친다.
+
+### 5.2 API 경로 (PR-2.0-3c)
+
+다음 PR 이다. 관리 API 의 `/api/v1/admin/agencies/**` 를 `/api/v1/admin/services/**` 로 합치고 `/api/qim/sp/v1/**` 를 `/api/v1/sp/**` 로 옮긴다. 헤더(`X-Agency-Code` · `X-Agency-Key`), JSON 필드(`agencyCode` · `qimUserId`), 기관용 경로(`/api/v1/agency/**`)는 바꾸지 않는다.

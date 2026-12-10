@@ -227,7 +227,7 @@ public class AgencyAdminService {
 
     /**
      * 웹훅 서명 비밀 회전 — 32바이트 난수를 만들어 KMS 로 봉인해 저장하고(해시는 지문용) 원문은 이 응답에서만 한 번 돌려준다.
-     * 구 비밀은 즉시 무효(병행 기간 없음) — 기관 수신기에 먼저 신·구 둘 다 받게 해 두면 무중단. 엔드포인트가 없는 기관은 404(E-IDO-126).
+     * 구 비밀은 즉시 무효(병행 기간 없음) — 기관 수신기에 먼저 신·구 둘 다 받게 해 두면 무중단. 엔드포인트가 없는 기관은 404(E-HUB-126).
      */
     @Transactional
     public Map<String, Object> rotateWebhookSecret(String agencyCode, String adminId) {
@@ -418,7 +418,7 @@ public class AgencyAdminService {
         return CryptoProviders.current().sha256Hex(input);
     }
 
-    /** 연동 유형 검증 — 미지 값은 400(E-IDO-111). null 은 DEFAULT(DIRECT). */
+    /** 연동 유형 검증 — 미지 값은 400(E-HUB-111). null 은 DEFAULT(DIRECT). */
     private IntegrationType parseIntegrationType(String raw) {
         try {
             return IntegrationType.fromOrDefault(raw);

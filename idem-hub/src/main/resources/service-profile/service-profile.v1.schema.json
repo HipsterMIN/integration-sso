@@ -283,7 +283,7 @@
                   },
                   "required": {
                     "type": "boolean",
-                    "description": "true 면 사용자에게서 값을 얻지 못할 때 Handoff 를 거부한다(E-IDO-114)"
+                    "description": "true 면 사용자에게서 값을 얻지 못할 때 Handoff 를 거부한다(E-HUB-114)"
                   },
                   "masking": {
                     "type": "string",
@@ -414,7 +414,7 @@
         "assignment": {
           "type": "object",
           "additionalProperties": false,
-          "description": "S8-b 할당 정책: required=true 면 idem-authz 할당이 있는 사용자만 발급. 미할당은 selfSignup=true 일 때만 GUEST, 아니면 E-IDO-120",
+          "description": "S8-b 할당 정책: required=true 면 idem-authz 할당이 있는 사용자만 발급. 미할당은 selfSignup=true 일 때만 GUEST, 아니면 E-HUB-120",
           "properties": {
             "required": {
               "type": "boolean"

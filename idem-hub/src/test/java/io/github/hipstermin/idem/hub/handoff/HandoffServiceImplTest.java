@@ -206,7 +206,7 @@ class HandoffServiceImplTest {
         }
 
         @Test
-        @DisplayName("S6: OIDC_RP 기관에는 Handoff 티켓을 발급하지 않는다 — E-IDO-121")
+        @DisplayName("S6: OIDC_RP 기관에는 Handoff 티켓을 발급하지 않는다 — E-HUB-121")
         void issue_rejectsOidcRpAgency() {
             AgencyMeta oidcAgency = AgencyMeta.builder()
                     .agencyCode(AGENCY_CODE).active(true)

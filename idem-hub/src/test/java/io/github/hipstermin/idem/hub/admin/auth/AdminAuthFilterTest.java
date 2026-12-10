@@ -83,14 +83,14 @@ class AdminAuthFilterTest {
         assertThat(run("POST", "/api/v1/admin/auth/login", null, true).getHeader("X-Chain")).isEqualTo("passed");
         MockHttpServletResponse noCsrf = run("POST", "/api/v1/admin/auth/login", null, false);
         assertThat(noCsrf.getStatus()).isEqualTo(403);
-        assertThat(noCsrf.getContentAsString()).contains("E-IDO-131").contains("X-Requested-With");
+        assertThat(noCsrf.getContentAsString()).contains("E-HUB-131").contains("X-Requested-With");
     }
 
     @Test
     void noSession401_badSession401() throws Exception {
         MockHttpServletResponse r = run("GET", "/api/v1/admin/services/A/profile", null, false);
         assertThat(r.getStatus()).isEqualTo(401);
-        assertThat(r.getContentAsString()).contains("E-IDO-130");
+        assertThat(r.getContentAsString()).contains("E-HUB-130");
         assertThat(run("GET", "/api/v1/admin/services/A/profile", "nope", false).getStatus()).isEqualTo(401);
         assertThat(run("GET", "/actuator/features", null, false).getStatus()).isEqualTo(401);
     }
@@ -118,7 +118,7 @@ class AdminAuthFilterTest {
     void roleDenied403_andAudited() throws Exception {
         MockHttpServletResponse r = run("PUT", "/api/v1/admin/services/A/profile", "sid-2", true);
         assertThat(r.getStatus()).isEqualTo(403);
-        assertThat(r.getContentAsString()).contains("E-IDO-131");
+        assertThat(r.getContentAsString()).contains("E-HUB-131");
         verify(auditor).failure(eq("ADMIN_ACCESS_DENIED"), eq("aud"), eq("API"), eq("PUT /api/v1/admin/services/A/profile"), anyString(), anyString());
         assertThat(run("GET", "/api/v1/admin/services/A/profile", "sid-2", false).getHeader("X-Chain")).isEqualTo("passed");
     }
@@ -127,7 +127,7 @@ class AdminAuthFilterTest {
     void mustChangePasswordBlocksEverythingButAuth() throws Exception {
         MockHttpServletResponse r = run("GET", "/api/v1/admin/services/A/profile", "sid-3", false);
         assertThat(r.getStatus()).isEqualTo(403);
-        assertThat(r.getContentAsString()).contains("E-IDO-137");
+        assertThat(r.getContentAsString()).contains("E-HUB-137");
         assertThat(run("POST", "/api/v1/admin/auth/password", "sid-3", true).getHeader("X-Chain")).isEqualTo("passed");
         assertThat(run("GET", "/api/v1/admin/auth/me", "sid-3", false).getHeader("X-Chain")).isEqualTo("passed");
     }
@@ -140,7 +140,7 @@ class AdminAuthFilterTest {
             assertThat(sut.shouldNotFilter(new MockHttpServletRequest("GET", raw) {{ setRequestURI(raw); }})).as(raw).isFalse();
             MockHttpServletResponse anonymous = run("GET", raw, null, false);
             assertThat(anonymous.getStatus()).as(raw).isEqualTo(403);
-            assertThat(anonymous.getContentAsString()).contains("E-IDO-131");
+            assertThat(anonymous.getContentAsString()).contains("E-HUB-131");
             assertThat(anonymous.getHeader("X-Chain")).isNull();
             MockHttpServletResponse withSession = run("GET", raw, "sid-1", false);
             assertThat(withSession.getStatus()).as(raw).isEqualTo(403);

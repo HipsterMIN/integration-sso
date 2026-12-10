@@ -30,7 +30,7 @@ public interface IdentityVerificationProvider {
 
 - `VerifiedIdentity.subjectKey` 가 동일인 판정 키다. NICE 어댑터는 DI 를 넣는다(CI 를 FE 로 돌려주지 않는 기존 설계 유지). 범용 코어는 이메일·전화·외부 IdP `sub` 등을 넣을 수 있고, 판정 로직은 범용화 로드맵의 `IdentityResolver` 몫이다.
 - 개인정보 원문(CI 등)은 `attributes` 에 넣지 않는다.
-- 제공자 구현은 벤더 오류를 `IdentityVerificationException(providerCode, reasonCode, message)` 로 통일한다. 컨트롤러가 `E-IDO-110`(400) 으로 변환하고, 미등록 코드는 `E-IDO-109`(404) 다.
+- 제공자 구현은 벤더 오류를 `IdentityVerificationException(providerCode, reasonCode, message)` 로 통일한다. 컨트롤러가 `E-HUB-110`(400) 으로 변환하고, 미등록 코드는 `E-HUB-109`(404) 다.
 
 ## 3. 표준 엔드포인트
 

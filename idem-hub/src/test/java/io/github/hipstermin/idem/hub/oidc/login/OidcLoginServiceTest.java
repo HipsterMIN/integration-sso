@@ -275,13 +275,13 @@ class OidcLoginServiceTest {
         verify(results).put(outcome.capture());
         assertThat(outcome.getValue().login()).isNull();
         assertThat(outcome.getValue().error()).isEqualTo("access_denied");
-        assertThat(outcome.getValue().errorDescription()).startsWith("E-IDO-120 ");
+        assertThat(outcome.getValue().errorDescription()).startsWith("E-HUB-120 ");
         verify(sessionPolicy, never()).applyForService(anyString(), anyString(), anyString());
         verify(sessions, never()).markOidcLogin(anyString());    // 거부한 로그인으로는 sid 가 나가지 않는다
         ArgumentCaptor<AuditLogPublisher.AuditEntry> entry = ArgumentCaptor.forClass(AuditLogPublisher.AuditEntry.class);
         verify(audit).publish(entry.capture());
         assertThat(entry.getValue().eventAction()).isEqualTo("OIDC_LOGIN_DENIED");
-        assertThat(entry.getValue().outcomeDetail()).contains("E-IDO-120").contains("ASSIGNMENT");
+        assertThat(entry.getValue().outcomeDetail()).contains("E-HUB-120").contains("ASSIGNMENT");
     }
 
     @Test
@@ -295,7 +295,7 @@ class OidcLoginServiceTest {
         ArgumentCaptor<OidcLoginOutcome> outcome = ArgumentCaptor.forClass(OidcLoginOutcome.class);
         verify(results).put(outcome.capture());
         assertThat(outcome.getValue().error()).isEqualTo("temporarily_unavailable");
-        assertThat(outcome.getValue().errorDescription()).startsWith("E-IDO-117 ");
+        assertThat(outcome.getValue().errorDescription()).startsWith("E-HUB-117 ");
     }
 
     @Test
@@ -317,7 +317,7 @@ class OidcLoginServiceTest {
         ArgumentCaptor<OidcLoginOutcome> outcome = ArgumentCaptor.forClass(OidcLoginOutcome.class);
         verify(results).put(outcome.capture());
         assertThat(outcome.getValue()).isEqualTo(OidcLoginOutcome.error(TX, "access_denied",
-                "E-IDO-125 " + PlatformErrorCode.IDO_CONSENT_DECLINED.getDefaultMessage()));
+                "E-HUB-125 " + PlatformErrorCode.IDO_CONSENT_DECLINED.getDefaultMessage()));
         verify(requests).delete("req-1");
         verify(evaluator, never()).evaluate(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyString());
     }
@@ -360,18 +360,18 @@ class OidcLoginServiceTest {
     }
 
     @Test
-    @DisplayName("재판정: 세션이 끝났으면 거부한다(E-IDO-107) — 세션이 끝나면 토큰도 끝난다. 다른 사람의 sid 도 마찬가지다")
+    @DisplayName("재판정: 세션이 끝났으면 거부한다(E-HUB-107) — 세션이 끝나면 토큰도 끝난다. 다른 사람의 sid 도 마찬가지다")
     void recheckWithoutSession() {
         given(sessions.findBySid("sid-gone")).willReturn(Optional.empty());
         OidcLoginService.Recheck gone = sut.recheck(SVC, "qim-1", "sid-gone", true, "cid-1");
         assertThat(gone.allowed()).isFalse();
-        assertThat(gone.denyCode()).isEqualTo("E-IDO-107");
+        assertThat(gone.denyCode()).isEqualTo("E-HUB-107");
         assertThat(gone.temporary()).isFalse();
 
         given(sessions.findBySid("sid-1")).willReturn(Optional.of(session("L2", Instant.now())));
         OidcLoginService.Recheck another = sut.recheck(SVC, "qim-OTHER", "sid-1", true, "cid-1");
         assertThat(another.allowed()).isFalse();
-        assertThat(another.denyCode()).isEqualTo("E-IDO-107");
+        assertThat(another.denyCode()).isEqualTo("E-HUB-107");
         verify(evaluator, never()).evaluate(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyString());
         verify(sessions, never()).refresh(anyString());
     }
@@ -384,7 +384,7 @@ class OidcLoginServiceTest {
                 new OidcAccessEvaluator.Decision(false, PlatformErrorCode.IDO_POLICY_REJECTED, "정지된 사용자", "USER_STATUS", null, null, null, Map.of()));
         OidcLoginService.Recheck denied = sut.recheck(SVC, "qim-1", "sid-1", true, "cid-1");
         assertThat(denied.allowed()).isFalse();
-        assertThat(denied.denyCode()).isEqualTo("E-IDO-104");
+        assertThat(denied.denyCode()).isEqualTo("E-HUB-104");
         assertThat(denied.temporary()).isFalse();
 
         given(evaluator.evaluate(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyString())).willReturn(
@@ -404,7 +404,7 @@ class OidcLoginServiceTest {
         OidcLoginService.Recheck r = sut.recheck(SVC, "qim-1", "sid-1", true, "cid-1");
 
         assertThat(r.allowed()).isFalse();
-        assertThat(r.denyCode()).isEqualTo("E-IDO-107");
+        assertThat(r.denyCode()).isEqualTo("E-HUB-107");
     }
 
     @Test

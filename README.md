@@ -1044,7 +1044,7 @@ cd docker && docker compose down
 | **소셜 sub PII 비보관** | SHA-256 단방향 해시만 저장 | ✅ **v3.0.0** |
 | **CSRF 방어 (SSO)** | state + nonce Redis 1회 소비 | ✅ **v3.0.0** |
 | **GDPR V6 완전 준수** | `deletePii()` guardian 컬럼 NULL 처리 (Fix 2) | ✅ **v3.1.0** |
-| **GuardianConsent 입력 검증** | `@Valid @NotBlank` + `MethodArgumentNotValidException` E-IM-400 (Fix 3) | ✅ **v3.1.0** |
+| **GuardianConsent 입력 검증** | `@Valid @NotBlank` + `MethodArgumentNotValidException` E-REGISTRY-400 (Fix 3) | ✅ **v3.1.0** |
 | **기업회원 중복 전환 방지** | `existsById()` + `existsByBizRegNo()` 선행 체크 (Fix 4) | ✅ **v3.1.0** |
 | **correlationId 추적 정확성** | `getStatus()` 시그니처 수정 — qimUserId 혼용 버그 제거 (Fix 5) | ✅ **v3.1.0** |
 | **Open Redirect 방어 3-레이어 (B-1 수정)** | `Step8 isSafeRedirectUri()` 환경변수 기반 + 와일드카드 — `*.smes.go.kr` 하드코딩 제거 | ✅ **v0.8.9** |

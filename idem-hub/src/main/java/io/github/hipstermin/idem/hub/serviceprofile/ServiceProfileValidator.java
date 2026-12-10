@@ -276,7 +276,7 @@ public class ServiceProfileValidator {
         return false;
     }
 
-    /** 유효하지 않으면 400(E-IDO-113) — 메시지에 위반 항목을 담는다. */
+    /** 유효하지 않으면 400(E-HUB-113) — 메시지에 위반 항목을 담는다. */
     public void validateOrThrow(JsonNode profile, String correlationId) {
         List<String> errors = violations(profile);
         if (!errors.isEmpty()) {

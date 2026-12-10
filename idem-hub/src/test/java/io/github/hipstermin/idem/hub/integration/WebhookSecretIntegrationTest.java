@@ -123,11 +123,11 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
         assertThat(legacy.get("signing_secret_hash")).isEqualTo(CryptoProviders.current().sha256Hex("legacy-raw-secret"));
         assertThat(signingSecrets.resolve((String) legacy.get("signing_secret_sealed"), (String) legacy.get("signing_secret_hash"))).isEqualTo("legacy-raw-secret");
 
-        // ⑤ 엔드포인트가 없는 기관의 회전은 404 E-IDO-126
+        // ⑤ 엔드포인트가 없는 기관의 회전은 404 E-HUB-126
         jdbcTemplate.update("DELETE FROM idem_hub.agency_webhook_config WHERE agency_code = ?", LEGACY);
         ResponseEntity<String> none = restTemplate.exchange(base() + "/api/v1/admin/agencies/" + LEGACY + "/webhook/rotate-secret", HttpMethod.POST, new HttpEntity<>(admin()), String.class);
         assertThat(none.getStatusCode().value()).isEqualTo(404);
-        assertThat(none.getBody()).contains("E-IDO-126");
+        assertThat(none.getBody()).contains("E-HUB-126");
     }
 
     @Test

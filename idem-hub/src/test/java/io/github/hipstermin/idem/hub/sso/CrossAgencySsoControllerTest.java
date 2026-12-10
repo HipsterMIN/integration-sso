@@ -75,7 +75,7 @@ class CrossAgencySsoControllerTest {
     }
 
     @Test
-    @DisplayName("[D3] 대상 프로파일에 ssoEntry 가 없으면 CAST 를 발급하지 않는다 (E-IDO-113)")
+    @DisplayName("[D3] 대상 프로파일에 ssoEntry 가 없으면 CAST 를 발급하지 않는다 (E-HUB-113)")
     void issue_withoutSsoEntry_rejected() {
         given(castTokenService.issue(anyString(), anyString(), anyString())).willReturn(buildCastToken(FAKE_JWT));
         CrossAgencySsoController sut = newSut();

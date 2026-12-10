@@ -123,7 +123,7 @@ public class HubStub implements HubGateway {
     public AccessCheck checkAccess(String clientId, UserLogin login, boolean touch) {
         if (down) throw new HubUnavailableException("대역: hub 가 내려가 있다");
         checks.add(new Check(clientId, login.userId(), login.sid(), touch));
-        if (blocked.contains(login.userId())) return AccessCheck.denied("E-IDO-120");
+        if (blocked.contains(login.userId())) return AccessCheck.denied("E-HUB-120");
         return AccessCheck.allowed(Map.of("idem_service", login.serviceCode(), "idem_user_id", login.userId(),
                 "idem_roles", List.of("USER"), "sub", "hub-must-not-override-sub"));
     }

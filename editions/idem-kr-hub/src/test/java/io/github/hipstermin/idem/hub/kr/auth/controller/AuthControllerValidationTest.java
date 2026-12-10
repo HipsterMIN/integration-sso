@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
  * {@link AuthController} 요청 검증 계약 — k6 스모크({@code k6/scenarios/smoke.js})가 기대하는 응답을 고정한다.
  *
  * <p>빈 {@code ci} 는 {@code @Valid} 에서 걸려 {@link GlobalExceptionHandler} 가
- * 400 + {@code E-IDO-400} 을 돌려준다. 서비스의 {@code resultCode=4000} 분기는 HTTP 로는 도달하지 않는다.
+ * 400 + {@code E-HUB-400} 을 돌려준다. 서비스의 {@code resultCode=4000} 분기는 HTTP 로는 도달하지 않는다.
  */
 class AuthControllerValidationTest {
 
@@ -41,13 +41,13 @@ class AuthControllerValidationTest {
     }
 
     @Test
-    @DisplayName("POST /nice/ci-check — 빈 ci 는 Bean Validation 400 E-IDO-400 (서비스 미호출)")
+    @DisplayName("POST /nice/ci-check — 빈 ci 는 Bean Validation 400 E-HUB-400 (서비스 미호출)")
     void ciCheck_blankCi_400() throws Exception {
         mvc.perform(post("/api/v1/auth/nice/ci-check")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"ci\":\"\",\"mbrDvsnCd\":\"A101\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("E-IDO-400"))
+                .andExpect(jsonPath("$.code").value("E-HUB-400"))
                 .andExpect(jsonPath("$.message").value(startsWith("ci")));
         verify(authService, never()).checkNiceCi(any());
     }

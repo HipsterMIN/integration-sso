@@ -237,7 +237,7 @@ class ServiceProfileValidatorTest {
     }
 
     @Test
-    @DisplayName("validateOrThrow 는 400(E-IDO-113) 과 위반 내용을 담아 던진다")
+    @DisplayName("validateOrThrow 는 400(E-HUB-113) 과 위반 내용을 담아 던진다")
     void validateOrThrow_throwsPlatformException() throws Exception {
         JsonNode bad = json("{\"schemaVersion\":1,\"service\":{\"code\":\"AG\",\"name\":\"x\"},\"policy\":{\"minAuthLevel\":\"L9\"}}");
 

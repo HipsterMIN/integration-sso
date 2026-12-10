@@ -84,7 +84,7 @@ class TenantScopeIntegrationTest extends IntegrationTestBase {
         // ── 범위 밖(DEFAULT) 은 403, 안(T2) 은 200 ──────────────────────────────────
         ResponseEntity<String> deniedProfile = call(HttpMethod.GET, "/api/v1/admin/services/" + SVC_DEF + "/profile", null, tenantAdmin);
         assertThat(deniedProfile.getStatusCode().value()).as("body=%s", deniedProfile.getBody()).isEqualTo(403);
-        assertThat(read(deniedProfile.getBody()).path("code").asText()).startsWith("E-IDO-13");
+        assertThat(read(deniedProfile.getBody()).path("code").asText()).startsWith("E-HUB-13");
         assertThat(call(HttpMethod.GET, "/api/v1/admin/agencies/" + SVC_DEF, null, tenantAdmin).getStatusCode().value()).isEqualTo(403);
 
         ResponseEntity<String> own = call(HttpMethod.GET, "/api/v1/admin/services/" + SVC_T2 + "/profile", null, tenantAdmin);

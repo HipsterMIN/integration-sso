@@ -100,7 +100,7 @@ public class ServiceProfileAdminController {
 
     /**
      * client secret 발급(회전) — hub 가 새 secret 을 만든다(2.0 PR-2.0-2h-1). 새 secret 은 이 응답에서만 한 번 보이고 hub 에는 해시만 남는다.
-     * 프로파일을 저장한 뒤 한 번은 불러야 한다 — 발급 전의 client 는 토큰을 받지 못한다. 표준 OIDC 서비스가 아니면 400 {@code E-IDO-121}.
+     * 프로파일을 저장한 뒤 한 번은 불러야 한다 — 발급 전의 client 는 토큰을 받지 못한다. 표준 OIDC 서비스가 아니면 400 {@code E-HUB-121}.
      *
      * <p>{@code overlapHours} — 발급 엔진(gate)이 바로 앞의 secret 을 더 받을 시간(0~168). 기본은 0(바로 끝낸다)이다.
      */

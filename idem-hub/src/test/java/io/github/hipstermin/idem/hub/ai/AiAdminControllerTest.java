@@ -30,7 +30,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("AiAdminController — status 는 꺼져도 200, 나머지는 꺼지면 404 E-IDO-140, 초안 응답 모양")
+@DisplayName("AiAdminController — status 는 꺼져도 200, 나머지는 꺼지면 404 E-HUB-140, 초안 응답 모양")
 class AiAdminControllerTest {
 
     @Mock AiAssistantService service;
@@ -58,7 +58,7 @@ class AiAdminControllerTest {
     void disabledIs404WithDetail() throws Exception {
         given(service.summarizeIncident(any(), anyString())).willThrow(new PlatformException(PlatformErrorCode.AI_DISABLED, "c", "idem.hub.ai.enabled=false"));
         mvc.perform(get("/api/v1/admin/ai/incident-summary").requestAttr(AdminAuthFilter.ATTR_PRINCIPAL, ADMIN))
-                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("E-IDO-140")).andExpect(jsonPath("$.message").value("idem.hub.ai.enabled=false"));
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("E-HUB-140")).andExpect(jsonPath("$.message").value("idem.hub.ai.enabled=false"));
     }
 
     @Test

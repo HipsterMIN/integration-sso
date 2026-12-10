@@ -13,7 +13,7 @@ import java.time.Instant;
  * @param tx               gate 가 로그인 요청을 등록할 때 준 왕복 식별자 — 코드를 낼 때의 것과 같아야 한다
  * @param login            성공이면 로그인 사실, 오류면 null
  * @param error            오류면 OAuth 오류 코드({@code access_denied} · {@code login_required} …)
- * @param errorDescription 첫 낱말이 Idem 오류 코드다({@code E-IDO-120 …} — 1.2 와 같은 규칙)
+ * @param errorDescription 첫 낱말이 Idem 오류 코드다({@code E-HUB-120 …} — 1.2 와 같은 규칙)
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record OidcLoginOutcome(String tx, Login login, String error, String errorDescription) {

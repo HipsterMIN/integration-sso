@@ -102,7 +102,7 @@ class AdminAuthServiceTest {
     }
 
     @Test
-    @DisplayName("1.0.1: 같은 TOTP 스텝의 코드는 한 번만 — 두 번째 로그인은 거부(E-IDO-134, 실패 카운터는 그대로), 다음 스텝 코드는 통과")
+    @DisplayName("1.0.1: 같은 TOTP 스텝의 코드는 한 번만 — 두 번째 로그인은 거부(E-HUB-134, 실패 카운터는 그대로), 다음 스텝 코드는 통과")
     void totpStepConsumedOnce() {
         AdminAuthService.LoginResult r = sut.login("alice", "Correct-Horse-9", "ip");
         Instant now = Instant.now();
@@ -131,7 +131,7 @@ class AdminAuthServiceTest {
     }
 
     @Test
-    @DisplayName("틀린 비밀번호 5회 → LOCKED(15분), 잠긴 동안은 맞는 비밀번호도 E-IDO-133; 모르는 사용자는 같은 E-IDO-132")
+    @DisplayName("틀린 비밀번호 5회 → LOCKED(15분), 잠긴 동안은 맞는 비밀번호도 E-HUB-133; 모르는 사용자는 같은 E-HUB-132")
     void lockoutAfterFiveFailures() {
         for (int i = 0; i < 5; i++) {
             assertThatThrownBy(() -> sut.login("alice", "wrong", "ip"))

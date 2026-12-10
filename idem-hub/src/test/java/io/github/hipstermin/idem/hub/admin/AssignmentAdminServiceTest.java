@@ -74,7 +74,7 @@ class AssignmentAdminServiceTest {
     }
 
     @Test
-    @DisplayName("할당: 관리자 사용자명이 grantedBy, 감사 ADMIN/ASSIGNMENT_GRANTED(qimUserId·expiresAt·reason); 이상한 qimUserId 는 400 E-IDO-129")
+    @DisplayName("할당: 관리자 사용자명이 grantedBy, 감사 ADMIN/ASSIGNMENT_GRANTED(qimUserId·expiresAt·reason); 이상한 qimUserId 는 400 E-HUB-129")
     void assignAndAudit() {
         Instant exp = Instant.parse("2026-12-31T00:00:00Z");
         given(authz.assign("AG1", "u1", "pol", exp, "onboard", "c")).willReturn(new QAuthzClient.AssignmentRecord("u1", "AG1", "ACTIVE", "CONSOLE", null, "pol", exp.toString()));

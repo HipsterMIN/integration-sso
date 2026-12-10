@@ -46,7 +46,7 @@ abstract class IssuerAuditStoreContract {
     void whatIsWrittenComesBack() {
         IssuerAuditStore store = store();
         IssuerAuditEvent full = IssuerAuditEvent.of(IssuerAuditEvent.TOKEN_DENIED, at(1).plusMillis(123), KIM).authorization("auth-1")
-                .sourceIp("2001:db8::1").failure("hub 가 거부했다 — E-IDO-120").with("grant", "refresh_token").with("revoked", true)
+                .sourceIp("2001:db8::1").failure("hub 가 거부했다 — E-HUB-120").with("grant", "refresh_token").with("revoked", true)
                 .with("count", 3).build();
         IssuerAuditEvent bare = IssuerAuditEvent.ofSystem(IssuerAuditEvent.SESSION_TOKENS_REVOKED, at(2), null).build();
 

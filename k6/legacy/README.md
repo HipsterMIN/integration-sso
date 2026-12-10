@@ -6,7 +6,7 @@ Idem 1.1.x 실서버에는 **그대로 쓸 수 없다**:
 | 당시 전제 | 1.1.x |
 |---|---|
 | Handoff 발급이 `X-Internal-Api-Key` 헤더 + `agencySubjectId/returnUrl/authResult` 본문 | `X-Agency-Code`+`X-Agency-Key`(기관 키) + **FE 세션 쿠키**(로그인 사실) + `authResultId/authLevel/providerCode/callbackUrl` — `HandoffController` |
-| 응답 봉투 `resultCode=2000/4000` | `HandoffTicket`/`HandoffPayload` 그대로, 오류는 `E-IDO-*`/`E-AGENCY-*` 코드의 `ErrorResponse` |
+| 응답 봉투 `resultCode=2000/4000` | `HandoffTicket`/`HandoffPayload` 그대로, 오류는 `E-HUB-*`/`E-AGENCY-*` 코드의 `ErrorResponse` |
 | `/api/v1/auth/nice/ci-check`·`oacx/*` 로 부하 | KR 에디션 전용 — 코어 에디션은 404. 한 IP 에서 20 tps 넘으면 IP 레이트리밋(429) |
 | 기관 한도 TPS 200 은 Mock 에 없음 | `AgencyRateLimiter`(Redis) — 발급·OIDC 토큰 교환에 적용, 프로파일 `limits.tps` 우선 |
 

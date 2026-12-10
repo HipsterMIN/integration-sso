@@ -280,7 +280,7 @@ class LogoutFrontControllerTest {
 
         assertThat(again.getStatusCode().value()).isEqualTo(410);
         assertThat(reopened.getStatusCode().value()).isEqualTo(410);
-        assertThat(again.getBody()).contains("로그아웃을 진행할 수 없습니다").contains("E-IDO-400");
+        assertThat(again.getBody()).contains("로그아웃을 진행할 수 없습니다").contains("E-HUB-400");
         verify(feSessionService).expire(fe.getFeSessionId());
     }
 

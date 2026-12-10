@@ -52,7 +52,7 @@ class SubjectIdentifierResolverTest {
     }
 
     @Test
-    @DisplayName("구현이 없는 스킴은 fail-closed(E-IDO-115), 중복 구현은 기동 거부")
+    @DisplayName("구현이 없는 스킴은 fail-closed(E-HUB-115), 중복 구현은 기동 거부")
     void unsupported_failsClosed_duplicateRejected() {
         SubjectIdentifierResolver only = new SubjectIdentifierResolver(List.of(new CoreSubjectSchemes().platformIdSubjectScheme()));
         assertThatThrownBy(() -> only.resolve(SubjectScheme.EMAIL, ctx()))

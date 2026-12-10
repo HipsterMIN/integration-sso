@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 1.1.1 G1-3 — 할당 관리 API ({@code /api/v1/admin/services/{code}/assignments·roles}). 인가는 "그 외" 규칙(GET 전 역할, 쓰기 SYSTEM·POLICY)과
- * 테넌트 범위. 상태는 idem-authz 가 가진다 — authz 의 거부는 {@code E-IDO-127}(없음)·{@code 128}(중복·부여 불가)·{@code 129}(그 밖), 장애는 {@code E-IDO-117}.
+ * 테넌트 범위. 상태는 idem-authz 가 가진다 — authz 의 거부는 {@code E-HUB-127}(없음)·{@code 128}(중복·부여 불가)·{@code 129}(그 밖), 장애는 {@code E-HUB-117}.
  * <ul>
  *   <li>{@code GET  /assignments?page&size} — 할당 목록(items·page·size·total·hasNext)</li>
  *   <li>{@code POST /assignments} {qimUserId, expiresAt?, reason?} — 직접 할당(source=CONSOLE), 감사 {@code ADMIN/ASSIGNMENT_GRANTED}</li>

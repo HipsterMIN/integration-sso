@@ -220,7 +220,7 @@ idem.hub:
   # 연합 인가(Federated Authorization) — Q-Authz 연동
   # 토큰(CAST/Handoff) 발급 시 사용자×대상기관 유효 역할 조회 → roles[] 클레임 임베드.
   # GET /api/v1/internal/authz/users/{qimUserId}/effective-roles?agencyCode=...
-  # D2: 장애·비정상 응답은 거부(503 E-IDO-117). 1.1: prod/stage 에서 enabled=false 는 기동 거부(FailSecureBootGuard).
+  # D2: 장애·비정상 응답은 거부(503 E-HUB-117). 1.1: prod/stage 에서 enabled=false 는 기동 거부(FailSecureBootGuard).
   authz:
     # D2 fail-secure: authz 조회 실패 = 거부(503). authz 없는 SSO 단독 설치는 enabled=false 로 명시
     enabled: ${IDEM_HUB_AUTHZ_ENABLED:true}

@@ -359,14 +359,14 @@ class HubHttpGatewayTest {
                  "authTime":"2027-01-01T00:00:00.123456789Z","sid":"sid-1"}}
                 """)));
         hub.stubFor(post(urlEqualTo(LOGIN_RESULTS)).withRequestBody(equalToJson("{\"tx\":\"tx-denied\",\"code\":\"code-denied\"}"))
-                .willReturn(okJson("{\"error\":\"access_denied\",\"errorDescription\":\"E-IDO-120 이 서비스를 쓸 수 없다\"}")));
+                .willReturn(okJson("{\"error\":\"access_denied\",\"errorDescription\":\"E-HUB-120 이 서비스를 쓸 수 없다\"}")));
         hub.stubFor(post(urlEqualTo(LOGIN_RESULTS)).withRequestBody(equalToJson("{\"tx\":\"tx-silent\",\"code\":\"code-silent\"}"))
                 .willReturn(okJson("{\"error\":\"login_required\"}")));
         hub.stubFor(post(urlEqualTo(LOGIN_RESULTS)).withRequestBody(equalToJson("{\"tx\":\"tx-ok\",\"code\":\"used\"}"))
                 .willReturn(aResponse().withStatus(404)));
 
         assertThat(gateway.consumeLogin("tx-ok", "code-ok")).isEqualTo(LoginOutcome.success(KIM));
-        assertThat(gateway.consumeLogin("tx-denied", "code-denied")).isEqualTo(LoginOutcome.error("access_denied", "E-IDO-120 이 서비스를 쓸 수 없다"));
+        assertThat(gateway.consumeLogin("tx-denied", "code-denied")).isEqualTo(LoginOutcome.error("access_denied", "E-HUB-120 이 서비스를 쓸 수 없다"));
         assertThat(gateway.consumeLogin("tx-silent", "code-silent")).isEqualTo(LoginOutcome.error("login_required", null));
         assertThatThrownBy(() -> gateway.consumeLogin("tx-ok", "used")).isInstanceOf(UnknownLoginCodeException.class);
     }
@@ -407,7 +407,7 @@ class HubHttpGatewayTest {
                 """)));
         hub.stubFor(post(urlEqualTo(ACCESS)).withRequestBody(equalToJson(
                 "{\"clientId\":\"svc-a\",\"userId\":\"user-kim\",\"sid\":\"sid-1\",\"touch\":false}"))
-                .willReturn(okJson("{\"allowed\":false,\"denyCode\":\"E-IDO-107\",\"temporary\":false}")));
+                .willReturn(okJson("{\"allowed\":false,\"denyCode\":\"E-HUB-107\",\"temporary\":false}")));
 
         AccessCheck allowed = gateway.checkAccess("svc-a", KIM, true);
         AccessCheck denied = gateway.checkAccess("svc-a", KIM, false);
@@ -419,13 +419,13 @@ class HubHttpGatewayTest {
         assertThat(allowed.claims()).containsOnlyKeys("idem_service", "idem_state", "idem_roles", "idem_assigned", "idem_session_policy", "idem_user_id")
                 .containsEntry("idem_service", "svc-a").containsEntry("idem_roles", List.of("USER", "ADMIN")).containsEntry("idem_assigned", true)
                 .containsEntry("idem_session_policy", policy);
-        assertThat(denied).isEqualTo(AccessCheck.denied("E-IDO-107"));
+        assertThat(denied).isEqualTo(AccessCheck.denied("E-HUB-107"));
     }
 
     @Test
     @DisplayName("\"지금은 판정하지 못한다\"(temporary)는 거부가 아니다 — 로그인이 끝났다고 답하면 RP 가 세션을 버린다. 읽을 수 없는 답도 닫힌 쪽이다")
     void temporaryDenialIsNotADenial() {
-        for (String body : new String[] {"{\"allowed\":false,\"denyCode\":\"E-IDO-116\",\"temporary\":true}", "{}", "{\"allowed\":\"yes\"}",
+        for (String body : new String[] {"{\"allowed\":false,\"denyCode\":\"E-HUB-116\",\"temporary\":true}", "{}", "{\"allowed\":\"yes\"}",
                 "{\"allowed\":null}", "{\"allowed\":1}"}) {
             hub.stubFor(post(urlEqualTo(ACCESS)).willReturn(okJson(body)));
             assertThatThrownBy(() -> gateway.checkAccess("svc-a", KIM, true)).as(body).isInstanceOf(HubUnavailableException.class);

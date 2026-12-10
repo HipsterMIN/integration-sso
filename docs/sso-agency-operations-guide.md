@@ -1,6 +1,6 @@
 # Idem 자체 SSO 기관 연동 — 운영 가이드
 
-> **명칭 안내** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. API 경로·오류 코드(`E-IDO-1xx`, `E-AGENCY-3xx`)는 1.0 에서 **동결**됐고 개명은 2.0 이다(`CHANGELOG.md` [1.0.0]). 대응표: [docs/naming.md](naming.md) §3.
+> **명칭 안내** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. API 경로·오류 코드(`E-HUB-1xx`, `E-AGENCY-3xx`)는 1.0 에서 **동결**됐고 개명은 2.0 이다(`CHANGELOG.md` [1.0.0]). 대응표: [docs/naming.md](naming.md) §3.
 
 > **버전**: v2.0 (2026-09-27, Idem 1.0.1 기준 전면 재작성). v1.0(2026-05-17)의 회원 조회·매핑 API(lookup/link) 운영, `ci_hash`·`qim_user_id` 지표, Java Agent 배포 절차는 **0.x 설계**이며 1.0 에는 없다(Agent 는 §10).
 > **대상 독자**: 연동기관 운영 개발자·인프라·SRE. 운영기관(설치본 운영) 쪽 절차는 `docs/manuals/administrator-manual.md`·`docs/sso-im-operations-manual.md`.
@@ -92,7 +92,7 @@ idem:
 
 비밀 3종(API 키·client secret·웹훅 비밀)은 환경변수·Vault·Secrets Manager 로 주입하고 파일이면 600 권한. 소스·Git·메신저 금지.
 
-옵션 A(DIRECT) 의 브라우저 진입(1.1): 로그인 버튼은 `{hub-url}/api/v1/handoff/login?service={code}&callback={우리 콜백}&state=…` 로 보내고, 콜백 URL 은 운영기관 프로파일의 `callbackWhitelist` 에 등록돼 있어야 한다(밖이면 사용자에게 Idem 오류 화면 403 이 보이고 우리 콜백은 호출되지 않는다). 콜백은 `ticketId` 외에 `error=E-IDO-…` 로 올 수 있으니 거부 화면을 준비한다.
+옵션 A(DIRECT) 의 브라우저 진입(1.1): 로그인 버튼은 `{hub-url}/api/v1/handoff/login?service={code}&callback={우리 콜백}&state=…` 로 보내고, 콜백 URL 은 운영기관 프로파일의 `callbackWhitelist` 에 등록돼 있어야 한다(밖이면 사용자에게 Idem 오류 화면 403 이 보이고 우리 콜백은 호출되지 않는다). 콜백은 `ticketId` 외에 `error=E-HUB-…` 로 올 수 있으니 거부 화면을 준비한다.
 
 ### 2.2 배포 전 확인
 
@@ -143,7 +143,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://www.xxxx.go.kr/idem/web
 | verify 오류율 (5xx·타임아웃) | > 1% WARN / > 5% CRITICAL | 서킷브레이커 OPEN 여부, 운영기관 연락 |
 | verify 401 (`INVALID_AGENCY_CREDENTIALS`) | 1건이라도 | 키 회전 누락·기관 비활성 |
 | verify 409/410 비율 | 급증 | 재사용·중복 콜백 호출(프런트 이중 제출) 점검 |
-| OIDC 토큰 교환 403 `access_denied` 비율 | 급증 | `E-IDO-120` 미할당 · `E-AGENCY-305` 점검 · 사용자 상태 |
+| OIDC 토큰 교환 403 `access_denied` 비율 | 급증 | `E-HUB-120` 미할당 · `E-AGENCY-305` 점검 · 사용자 상태 |
 | 429 (`E-AGENCY-306` / `temporarily_unavailable`) | 발생 | 프로파일 `limits.tps/daily` 상향 협의 |
 | 웹훅 서명 실패·타임스탬프 편차 | 발생 | 비밀 불일치, 서버 시각 동기화(NTP) |
 | 웹훅 미수신 (`USER_LOGOUT` 등) | 로그아웃 뒤 세션 잔존 신고 | 운영기관 `webhookEndpoint`·아웃박스 상태 |
@@ -215,15 +215,15 @@ curl -sI https://idem-hub.example.go.kr/api/v1/agency/gateway/status/AGENCY_001 
 
 ### 5.2 verify 401 — `INVALID_AGENCY_CREDENTIALS`
 
-원인: API 키 회전 뒤 미반영, 기관 비활성(`deactivate`), 헤더 이름 오타(`X-Agency-Code`/`X-Agency-Key`). 조치: 운영기관에 기관 활성 상태와 마지막 회전 시각 확인 → 새 키 수령 → 재기동. `E-IDO-108`(티켓 서명 실패)은 키가 아니라 티켓 위변조·설치본 키 교체 직후이므로 운영기관에 알린다.
+원인: API 키 회전 뒤 미반영, 기관 비활성(`deactivate`), 헤더 이름 오타(`X-Agency-Code`/`X-Agency-Key`). 조치: 운영기관에 기관 활성 상태와 마지막 회전 시각 확인 → 새 키 수령 → 재기동. `E-HUB-108`(티켓 서명 실패)은 키가 아니라 티켓 위변조·설치본 키 교체 직후이므로 운영기관에 알린다.
 
 ### 5.3 특정 사용자만 로그인 실패
 
 | 증상 | 원인 | 조치 |
 |---|---|---|
-| OIDC `403 access_denied E-IDO-120` / Handoff `GUEST` | 이 서비스에 미할당 | 운영기관 할당 등록, 규칙 할당(1.1: 인증수준·제공자 조건 또는 다른 서비스의 역할 보유로 자동 할당 — authz `assignment-rules`) 또는 프로파일 `policy.assignment.selfSignup` |
-| 어제는 됐는데 오늘 `E-IDO-120` | 규칙 할당(`source=RULE`)이 재평가에서 불일치(예: 오늘은 L1 로 로그인) 또는 규칙 비활성화 → 회수됨. 기관에는 `ASSIGNMENT_CHANGED{UNASSIGNED}` 가 갔다 | 운영기관 감사(`AUTHZ`, `UNASSIGN` 사유 "규칙 재평가 불일치"/"규칙 비활성화")로 확인 |
-| `E-IDO-114` | 필수 속성 없음 | 사용자 프로필 보완 또는 프로파일 `identity.attributes.required` 조정 |
+| OIDC `403 access_denied E-HUB-120` / Handoff `GUEST` | 이 서비스에 미할당 | 운영기관 할당 등록, 규칙 할당(1.1: 인증수준·제공자 조건 또는 다른 서비스의 역할 보유로 자동 할당 — authz `assignment-rules`) 또는 프로파일 `policy.assignment.selfSignup` |
+| 어제는 됐는데 오늘 `E-HUB-120` | 규칙 할당(`source=RULE`)이 재평가에서 불일치(예: 오늘은 L1 로 로그인) 또는 규칙 비활성화 → 회수됨. 기관에는 `ASSIGNMENT_CHANGED{UNASSIGNED}` 가 갔다 | 운영기관 감사(`AUTHZ`, `UNASSIGN` 사유 "규칙 재평가 불일치"/"규칙 비활성화")로 확인 |
+| `E-HUB-114` | 필수 속성 없음 | 사용자 프로필 보완 또는 프로파일 `identity.attributes.required` 조정 |
 | `REJECTED` / `E-AGENCY-305` | 사용자 상태(정지·탈퇴) / 점검 시간 | 운영기관 확인 |
 | 인증수준 미달 | `policy.minAuthLevel` 보다 낮은 방법으로 로그인 | 사용자에게 L2 이상 방법 안내 |
 | 연결 실패(수동 연결 화면 반복) | 기관 DB 에 연결 속성 없음·중복 | §7 연결 기준 재검토 |
@@ -278,7 +278,7 @@ verify·OIDC 콜백은 무상태이므로 일반 롤링 배포로 충분하다. 
 | `sid`(ID Token·`logout_token`) | 새 로그인부터 **24자, UUID 가 아니다**(종전 36자 UUID) | UUID 형식 검사·`uuid` 컬럼·36자 고정 길이를 쓰고 있으면 고친다(문자열 128자 권장) |
 | client secret | 기존 값은 그대로 유효하다. **다음 회전부터 86자**(종전 32자) | 저장 컬럼·설정 항목의 길이를 확인한다 |
 | 표준 로그인 화면 | 모양이 바뀌고 한국어로 뜬다(제목 "Idem 통합인증") | 이용자 안내 자료에 화면 캡처가 있으면 바꾼다 |
-| 옵션 A(Handoff) | 창 동안 hub 가 1분쯤 응답하지 않는다. Idem 로그인 세션(FE 세션)은 유지된다 — 창 뒤의 진입은 재로그인 없이 티켓이 나온다. 창 직전에 받은 티켓(수명 60초)은 verify 가 410 `E-IDO-101` | §5.1 과 같다 — 410 은 종전대로 재진입으로 처리. 복구 뒤 서킷브레이커 CLOSED·웹훅 재수신 확인 |
+| 옵션 A(Handoff) | 창 동안 hub 가 1분쯤 응답하지 않는다. Idem 로그인 세션(FE 세션)은 유지된다 — 창 뒤의 진입은 재로그인 없이 티켓이 나온다. 창 직전에 받은 티켓(수명 60초)은 verify 가 410 `E-HUB-101` | §5.1 과 같다 — 410 은 종전대로 재진입으로 처리. 복구 뒤 서킷브레이커 CLOSED·웹훅 재수신 확인 |
 
 1.2 부터는 Idem 의 인증 서버만 재기동해도 로그인 세션이 남는다(세션을 DB 에 둔다) — 이런 초기화는 이번 업그레이드 한 번이다.
 
@@ -351,7 +351,7 @@ grep "\[WebhookInbound\]" app.log | grep -v "signatureValid=true"
 | hub 로그 태그 | 뜻 |
 |---|---|
 | `[HandoffAgencyKeyInterceptor] API Key 검증 실패` | 401 원인 |
-| `[HandoffServiceImpl]` / `E-IDO-10x` | 티켓 상태 |
+| `[HandoffServiceImpl]` / `E-HUB-10x` | 티켓 상태 |
 | hub `[OidcAccess]` / `[OidcClient]` | 로그인 · 토큰 교환 때의 판정 / client secret 발급 · 회전 |
 | `[WebhookDispatcher]` · `[WebhookRelay]` | 웹훅 적재·발송·재시도 |
 | gate `[issuer-session]` · hub `[OidcSessionEnd]` | 세션 종료(인가 상태 폐기 · RP 통지) · gate 에 알림 |
@@ -379,7 +379,7 @@ grep "\[WebhookInbound\]" app.log | grep -v "signatureValid=true"
 
 ```
 1. 사용자 오류 화면의 correlationId 수집
-2. 응답 코드 분류 — E-IDO-120 (미할당) / E-IDO-114 (속성) / REJECTED / 인증수준 / GUEST
+2. 응답 코드 분류 — E-HUB-120 (미할당) / E-HUB-114 (속성) / REJECTED / 인증수준 / GUEST
 3. 운영기관 감사 조회로 판정 사유 확인 → 할당·프로파일·사용자 상태 조치 (§5.3)
 4. 계정 연결 문제면 idem_subject_id 매핑 확인 — NULL 이면 연결 화면 재안내, 다른 값이면 운영기관과 스킴 변경 여부 확인
 ```

@@ -98,7 +98,7 @@ class ServiceProfileServiceTest {
     }
 
     @Test
-    @DisplayName("스키마 위반이면 저장하지 않고 400(E-IDO-113)")
+    @DisplayName("스키마 위반이면 저장하지 않고 400(E-HUB-113)")
     void put_invalid_rejected() throws Exception {
         JsonNode bad = om.readTree("{\"schemaVersion\":1,\"service\":{\"code\":\"AG\"}}");
 
@@ -174,7 +174,7 @@ class ServiceProfileServiceTest {
     }
 
     @Test
-    @DisplayName("S4b: service.tenant 가 등록되지 않은 Tenant 면 400(E-IDO-113) 으로 거부한다")
+    @DisplayName("S4b: service.tenant 가 등록되지 않은 Tenant 면 400(E-HUB-113) 으로 거부한다")
     void unknownTenant_rejected() throws Exception {
         given(tenantRepository.existsById("NOPE_T")).willReturn(false);
         JsonNode body = om.readTree("""

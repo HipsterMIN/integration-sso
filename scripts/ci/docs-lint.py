@@ -6,7 +6,8 @@
      현재 버전 문구(CLAUDE/AGENTS/README)·제품 설명서·GS 착수·설치 매뉴얼 tar 이름·연동 가이드 예시가 같은 값이어야 한다.
   T  시험 항목표 — 표의 행 수 = 제목의 "= N항목" = 집계 합계 = 집계 그룹 합 = 그룹별 ID 목록 길이; 집계 합계의 자동/CI/로컬 IT/수동 수가
      docs/README·gs-kickoff 의 문구와 같다; 집계에 적힌 ID 는 표에 있어야 한다.
-  E  오류 코드 — 운영 문서가 인용한 E-IDO/E-AGENCY/E-IM/E-QS/E-AUTHZ 코드는 코드(PlatformErrorCode·AuthzErrorCode·registry 핸들러)에 정의돼 있어야 한다.
+  E  오류 코드 — 운영 문서가 인용한 E-HUB/E-AGENCY/E-REGISTRY/E-GATE/E-AUTHZ 코드는 코드(PlatformErrorCode·AuthzErrorCode·registry 핸들러)에 정의돼 있어야 한다.
+     1.x 의 옛 접두(IDO · QS · IM · QIM — 2.0 PR-2.0-3b 에서 바뀌었다)는 이력 · 동결 문서만 쓸 수 있다.
   N  구 이름 — 운영 문서에 구 런타임 식별자(IDO_*·QSIGN_*·QIM_*·QAUTHZ_* 환경변수, 구 접두(ido·qsign·qim)의 설정 키)가 없어야 한다.
      (이 파일 자체도 NamingGuardTest 의 scripts/ 스캔 대상이라 금지 문자열을 통째로 적지 않고 조각으로 만든다.)
   L  링크 — 루트·docs 최상위·매뉴얼·인증 문서의 상대 링크가 실제 파일을 가리켜야 한다.
@@ -271,24 +272,35 @@ defined: set[str] = set()
 for src in ['idem-common/src/main/java', 'idem-authz/src/main/java', 'idem-registry/src/main/java', 'idem-gate/src/main/java', 'idem-hub/src/main/java']:
     for path in glob.glob(src + '/**/*.java', recursive=True):
         defined.update(re.findall(r'"(E-[A-Z]+-\d{3}(?:-[A-Z]+)?)"', read(path)))
-CODE_RE = re.compile(r'\bE-(?:IDO|AGENCY|IM|QS|AUTHZ)-\d{3}(?:-[A-Z]+)?\b')
-# 없어진 코드 — 이력(CHANGELOG)과 2.0 동결 때 다시 만드는 문서(매뉴얼 · 시험 항목표 · 인증 문서)만 인용할 수 있다. 다른 운영 문서가 인용하면 걸린다
+CODE_RE = re.compile(r'\bE-(?:HUB|GATE|REGISTRY|AGENCY|AUTHZ)-\d{3}(?:-[A-Z]+)?\b')
+# 1.x 의 옛 접두 — 2.0(PR-2.0-3b)에서 모듈 이름의 접두로 바뀌었고 번호는 그대로다(docs/naming.md §5).
+# 이력(CHANGELOG)과 2.0 동결 때 다시 만드는 문서(매뉴얼 · 시험 항목표 · 인증 문서)만 옛 접두로 인용할 수 있다. 다른 운영 문서가 인용하면 걸린다
+OLD_CODE_RE = re.compile(r'\bE-(IDO|QS|IM|QIM)-(\d{3})\b')
+E_RENAMED = {'IDO': 'HUB', 'QS': 'GATE', 'IM': 'REGISTRY', 'QIM': 'REGISTRY'}
+E_HISTORY_OK = ('CHANGELOG.md', 'docs/manuals/', 'docs/certification/')
+# 없어진 번호 — 다시 쓰지 않는다. 이력 · 동결 문서만 (옛 접두로) 인용할 수 있다
 E_RETIRED = {
-    'E-IDO-122': '2.0 PR-2.0-2h-1 — Keycloak client 프로비저닝 실패. 표준 OIDC 의 client 가 프로파일 그 자체가 되어 없어졌다',
+    'E-HUB-122': '2.0 PR-2.0-2h-1 — Keycloak client 프로비저닝 실패. 표준 OIDC 의 client 가 프로파일 그 자체가 되어 없어졌다',
 }
-E_RETIRED_OK = ('CHANGELOG.md', 'docs/manuals/', 'docs/certification/')
 for c in E_RETIRED:
     if c in defined:
-        err('scripts/ci/docs-lint.py', 1, f'[E] {c} 는 코드에 다시 생겼다 — E_RETIRED 에서 지운다')
+        err('scripts/ci/docs-lint.py', 1, f'[E] {c} 는 코드에 다시 생겼다 — 없어진 번호는 다시 쓰지 않는다(E_RETIRED)')
 for path in OPS_DOCS:
+    history = path.startswith(E_HISTORY_OK)
     for i, l in lines(path):
         for c in CODE_RE.findall(l):
-            if c in defined or (c in E_RETIRED and path.startswith(E_RETIRED_OK)):
+            if c in defined:
                 continue
             if c in E_RETIRED:
-                err(path, i, f'[E] 오류 코드 {c} 는 없어졌다({E_RETIRED[c]}) — 이력 · 동결 문서 밖에서는 인용하지 않는다')
+                err(path, i, f'[E] 오류 코드 {c} 는 없어졌다({E_RETIRED[c]})')
             else:
                 err(path, i, f'[E] 오류 코드 {c} 가 코드에 정의돼 있지 않음')
+        for old, num in OLD_CODE_RE.findall(l):
+            now = f'E-{E_RENAMED[old]}-{num}'
+            if not history:
+                err(path, i, f'[E] 옛 접두의 오류 코드 E-{old}-{num} — 2.0 에서 {now} 로 바뀌었다(docs/naming.md §5). 이력 · 동결 문서 밖에서는 새 이름으로 적는다')
+            elif now not in defined and now not in E_RETIRED:
+                err(path, i, f'[E] 오류 코드 E-{old}-{num}(지금의 {now})가 코드에 정의돼 있지 않음')
 
 # ── N. 구 이름 ─────────────────────────────────────────────────────────
 LEGACY = [

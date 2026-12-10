@@ -230,7 +230,7 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
                 {
                   "status": 503,
                   "error": "Service Unavailable",
-                  "code": "E-IDO-116",
+                  "code": "E-HUB-116",
                   "message": "요청 한도를 확인할 수 없어 인증 요청을 처리하지 않습니다. 잠시 후 다시 시도해 주세요."
                 }
                 """);
