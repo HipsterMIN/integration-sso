@@ -335,6 +335,58 @@ abstract class IssuerFlowContract {
     }
 
     @Test
+    @DisplayName("PKCE 를 끈 서비스 — code_challenge 없는 인가 코드 흐름이 끝까지 돈다. 그 서비스에서도 보낸 PKCE 는 검증하고, challenge 없는 verifier 와 plain 은 받지 않는다")
+    void pkceCanBeTurnedOffPerService() throws Exception {
+        hub().clients.put("svc-nopkce", new OidcClient("svc-nopkce", true, List.of(secretHash(SECRET_A)), Set.of(RP_A), OidcClient.BASIC,
+                null, Set.of(), false));
+        String withPkce = authorizeUrl("svc-nopkce", RP_A, "st", "nonce=n-1");
+        String noPkce = withPkce.replace("&code_challenge=" + s256(VERIFIER) + "&code_challenge_method=S256", "");
+        assertThat(noPkce).doesNotContain("code_challenge");
+        String wrong = "wrong-verifier-0123456789-0123456789-012345678";
+
+        // ① PKCE 없이 — 인가 요청이 hub 로 가고, verifier 없는 코드 교환이 토큰을 준다
+        String code = signIn(new Browser(base()), noPkce, LoginOutcome.success(kim("svc-nopkce", "sid-np-1"))).query().get("code");
+        assertThat(code).isNotBlank();
+        Resp tokens = post(base(), "/oauth2/token", "svc-nopkce", SECRET_A, Map.of("grant_type", "authorization_code", "code", code,
+                "redirect_uri", RP_A));
+        assertThat(tokens.status()).as(tokens.body()).isEqualTo(200);
+        assertThat(tokens.json()).containsKeys("id_token", "access_token", "refresh_token");
+
+        // ② challenge 없이 받은 코드에 verifier 를 붙이면 거절한다 — verifier 를 보내는 RP 가 PKCE 없는 흐름을 모르고 타지 않게
+        code = signIn(new Browser(base()), noPkce, LoginOutcome.success(kim("svc-nopkce", "sid-np-2"))).query().get("code");
+        Resp verifierOnly = exchange("svc-nopkce", SECRET_A, code, RP_A);
+        assertThat(verifierOnly.status()).as(verifierOnly.body()).isEqualTo(400);
+        assertThat(verifierOnly.json()).containsEntry("error", "invalid_grant");
+
+        // ③ 끈 서비스에서도 RP 가 PKCE 를 보냈으면 그대로 검증한다 — verifier 가 없거나 틀리면 거절, 맞으면 토큰
+        code = signIn(new Browser(base()), withPkce, LoginOutcome.success(kim("svc-nopkce", "sid-np-3"))).query().get("code");
+        Resp missing = post(base(), "/oauth2/token", "svc-nopkce", SECRET_A, Map.of("grant_type", "authorization_code", "code", code,
+                "redirect_uri", RP_A));
+        assertThat(missing.status()).as(missing.body()).isEqualTo(400);
+        assertThat(missing.json()).containsEntry("error", "invalid_grant");
+        Resp wrongVerifier = post(base(), "/oauth2/token", "svc-nopkce", SECRET_A, Map.of("grant_type", "authorization_code", "code", code,
+                "redirect_uri", RP_A, "code_verifier", wrong));
+        assertThat(wrongVerifier.status()).isEqualTo(400);
+        assertThat(wrongVerifier.json()).containsEntry("error", "invalid_grant");
+        Resp right = exchange("svc-nopkce", SECRET_A, code, RP_A);
+        assertThat(right.status()).as(right.body()).isEqualTo(200);
+
+        // ④ plain 은 끈 서비스에서도 받지 않는다 — hub 에 가지 않고 RP 로 오류가 돌아간다
+        int starts = hub().starts.size();
+        Resp plain = new Browser(base()).get(withPkce.replace("code_challenge_method=S256", "code_challenge_method=plain"));
+        assertThat(plain.status()).isEqualTo(302);
+        assertThat(plain.location()).startsWith(RP_A + "?");
+        assertThat(plain.query()).containsEntry("error", "invalid_request").doesNotContainKey("code");
+        assertThat(hub().starts).hasSize(starts);
+
+        // ⑤ 끄지 않은 서비스는 그대로다 — PKCE 없는 요청은 hub 에 가지 않는다
+        Resp required = new Browser(base()).get(authorizeUrl("svc-a", RP_A, "st")
+                .replace("&code_challenge=" + s256(VERIFIER) + "&code_challenge_method=S256", ""));
+        assertThat(required.query()).containsEntry("error", "invalid_request").doesNotContainKey("code");
+        assertThat(hub().starts).hasSize(starts);
+    }
+
+    @Test
     @DisplayName("쓴 코드는 다시 못 쓴다. 틀린 verifier · 다른 redirect_uri 로도 못 바꾼다")
     void codeIsSingleUseAndBoundToPkceAndRedirectUri() throws Exception {
         Browser browser = new Browser(base());

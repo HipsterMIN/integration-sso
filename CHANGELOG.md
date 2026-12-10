@@ -6,6 +6,16 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-2j — PKCE 를 서비스별로 끌 수 있다 (2026-12-10)
+
+- **프로파일 항목 `protocol.oidc.requirePkce`**(불 값, 기본 true). PKCE(S256)는 기본으로 필수 그대로다. `false` 로 적은 서비스는 `code_challenge` 없는 인가 요청도 받는다 — PKCE 를 보내지 못하는 RP 를 위한 것이다.
+- **끈 서비스에서도 낮추는 길은 없다.** RP 가 `code_challenge` 를 보냈으면 verifier 가 맞아야 토큰을 준다. challenge 없이 받은 code 에 verifier 를 붙인 교환은 `invalid_grant` 다. `plain` 은 어느 쪽에서도 받지 않는다.
+- **gate 는 hub 가 끈다고 말한 것만 끈다.** hub 가 주는 client 에 `requirePkce` 가 실린다. 값이 없거나 불 값이 아니면 gate 는 요구한다.
+- **콘솔**: 서비스 프로파일 폼의 OIDC 항목에 "PKCE 필수" 가 생겼다(기본 켜짐). 끈 것만 프로파일에 적힌다.
+- **적합성 프로브**: PKCE 를 끈 서비스를 하나 더 주면(`OIDC_NOPKCE_CLIENT_ID` · `OIDC_NOPKCE_CLIENT_SECRET`) 공식 Basic OP 모듈이 보내는 그대로(PKCE 없이) 흐름이 도는지와 그 서비스의 PKCE 검증을 본다(검사 5개). CI 의 스모크가 그렇게 돈다.
+- **결정**(2026-12-09): 서비스별 선택 · 모두 필수의 두 안 가운데 서비스별 선택, 기본은 필수. 설계 문서 §11 의 "공식 적합성 시험과 어긋나는 것" 1번이 이것으로 닫혔다 — 공식 시험은 PKCE 를 끈 서비스로 돌린다.
+- **확인하지 못한 것**: 공식 conformance suite 는 여전히 돌리지 못했다(이미지 저장소가 막혀 있다). 2.0 동결에 남는다.
+
 ### 2.0 · PR-2.0-3c — 개명 ②: API 경로 (2026-12-10)
 
 - **관리 API 의 기관 경로가 서비스 경로로 합쳐졌다.** `/api/v1/admin/agencies/**`(11개 — 등록 · 목록 · 단건 · 수정 · 활성화 · 비활성화 · API Key 회전 · 웹훅 상태 · 웹훅 서명 비밀 회전 · 변경 이력 · 통계) → `/api/v1/admin/services/**`. 하위 경로와 요청 · 응답 · 권한은 그대로다. 예: `POST /api/v1/admin/agencies/{code}/rotate-key` → `POST /api/v1/admin/services/{code}/rotate-key`.

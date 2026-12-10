@@ -22,6 +22,7 @@ export interface ProfileForm {
   postLogoutRedirectUris: string;
   backchannelLogoutUri: string;
   clientAuthMethod: string;
+  requirePkce: boolean;        // PKCE(S256) 필수 — 기본 true. 끈 것만 프로파일에 적는다(protocol.oidc.requirePkce=false)
   subjectScheme: string;
   attributes: string;          // 쉼표
   minAuthLevel: 'L1' | 'L2' | 'L3';
@@ -41,7 +42,7 @@ export function emptyForm(code = ''): ProfileForm {
   return {
     code, name: '', status: 'ACTIVE', tenant: '', type: 'OIDC_RP',
     callbackWhitelist: '', bridge: '', apacheGate: '', ssoDomain: '', ssoEntry: '',
-    redirectUris: '', postLogoutRedirectUris: '', backchannelLogoutUri: '', clientAuthMethod: '',
+    redirectUris: '', postLogoutRedirectUris: '', backchannelLogoutUri: '', clientAuthMethod: '', requirePkce: true,
     subjectScheme: '', attributes: '', minAuthLevel: 'L1', allowedProviders: '',
     idleMinutes: '', absoluteMinutes: '', concurrent: '', assignmentRequired: false, selfSignup: false,
     tps: '', daily: '',
@@ -82,6 +83,7 @@ export function toProfile(f: ProfileForm, base: Profile = {}): Profile {
       postLogoutRedirectUris: lines(f.postLogoutRedirectUris),
       backchannelLogoutUri: f.backchannelLogoutUri.trim() || undefined,
       clientAuthMethod: f.clientAuthMethod || undefined,
+      requirePkce: f.requirePkce ? undefined : false,
     })
     : undefined;
   const protocol: Record<string, unknown> = { ...baseProtocol, type: f.type };
@@ -131,7 +133,7 @@ export function fromProfile(p: Profile): ProfileForm {
     callbackWhitelist: arr(endpoints.callbackWhitelist).join('\n'),
     bridge: str(endpoints.bridge), apacheGate: str(endpoints.apacheGate), ssoDomain: str(endpoints.ssoDomain), ssoEntry: str(endpoints.ssoEntry),
     redirectUris: arr(oidc.redirectUris).join('\n'), postLogoutRedirectUris: arr(oidc.postLogoutRedirectUris).join('\n'),
-    backchannelLogoutUri: str(oidc.backchannelLogoutUri), clientAuthMethod: str(oidc.clientAuthMethod),
+    backchannelLogoutUri: str(oidc.backchannelLogoutUri), clientAuthMethod: str(oidc.clientAuthMethod), requirePkce: oidc.requirePkce !== false,
     subjectScheme: str(identity.subjectScheme), attributes: arr(identity.attributes).join(', '),
     minAuthLevel: level, allowedProviders: arr(policy.allowedProviders).join(', '),
     idleMinutes: str(session.idleMinutes), absoluteMinutes: str(session.absoluteMinutes), concurrent: str(session.concurrent),

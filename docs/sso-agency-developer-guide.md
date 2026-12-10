@@ -146,7 +146,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 |---|---|
 | issuer | `{IDEM_PUBLIC_URL_GATE}` (경로 없이). `client_id` 는 서비스 코드 |
 | scope | `openid`, `profile` 뿐이다 — 다른 값(`email` 등)은 `invalid_scope` |
-| 흐름 | Authorization Code + **PKCE S256 필수**. implicit·password·device 없음 |
+| 흐름 | Authorization Code + **PKCE S256**(기본으로 필수). implicit·password·device 없음. PKCE 를 보낼 수 없는 RP 는 운영기관이 서비스별로 끌 수 있다(프로파일 `protocol.oidc.requirePkce=false`) — 보낼 수 있으면 끄지 않는다. `plain` 은 받지 않는다 |
 | client 인증 | `client_secret_basic`(기본) 또는 `client_secret_post` (프로파일 `protocol.oidc.clientAuthMethod`). 실패는 `401 invalid_client` — Basic 으로 보냈으면 `WWW-Authenticate: Basic` 이 붙는다 |
 | 서명 | RS256, JWKS 는 Discovery 의 `jwks_uri` |
 | id_token 클레임 | `sub`, `amr`(인증 수단 — 예: `["MOCK"]`, `["LOCAL_PASSWORD"]`), `acr`(인증수준 L1~L3), `sid`, `azp`, `idem_service`, `nonce` |

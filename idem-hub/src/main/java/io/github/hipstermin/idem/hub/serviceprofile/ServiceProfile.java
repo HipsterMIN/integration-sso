@@ -78,19 +78,32 @@ public record ServiceProfile(
     }
 
     /**
-     * OIDC_RP 전용 설정 (S6) — 이 값이 곧 발급 엔진(gate)의 client 다(2.0). PKCE S256 은 플랫폼 규칙이라 항목이 없다.
+     * OIDC_RP 전용 설정 (S6) — 이 값이 곧 발급 엔진(gate)의 client 다(2.0).
      *
      * @param redirectUris           기관 RP 의 redirect_uri (정확 일치)
      * @param postLogoutRedirectUris RP-Initiated Logout 후 복귀 URI
      * @param backchannelLogoutUri   Back-Channel Logout 수신 URL (선택)
      * @param clientAuthMethod       token endpoint 인증 방식 — null 이면 CLIENT_SECRET_BASIC
+     * @param requirePkce            PKCE(S256)를 요구할지 — null 이면 true(기본). false 면 {@code code_challenge} 없는 인가 요청도 받는다.
+     *                               그 서비스에서도 RP 가 PKCE 를 보내면 그대로 검증한다. PKCE 를 못 보내는 RP 에만 끈다(2.0 PR-2.0-2j)
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Builder(toBuilder = true)
     public record Oidc(List<String> redirectUris, List<String> postLogoutRedirectUris,
-                       String backchannelLogoutUri, String clientAuthMethod) {
+                       String backchannelLogoutUri, String clientAuthMethod, Boolean requirePkce) {
         public static final String AUTH_BASIC = "CLIENT_SECRET_BASIC";
         public static final String AUTH_POST  = "CLIENT_SECRET_POST";
+
+        /** PKCE 를 따로 정하지 않은 프로파일 — 기본(필수)이다. */
+        public Oidc(List<String> redirectUris, List<String> postLogoutRedirectUris, String backchannelLogoutUri, String clientAuthMethod) {
+            this(redirectUris, postLogoutRedirectUris, backchannelLogoutUri, clientAuthMethod, null);
+        }
+
+        /** 정하지 않으면 필수다 — 끄는 것만 적는다. */
+        @JsonIgnore
+        public boolean requirePkceOrDefault() {
+            return requirePkce == null || requirePkce;
+        }
 
         @JsonIgnore
         public String clientAuthMethodOrDefault() {

@@ -226,7 +226,8 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
         assertThat(res.getHeaders().getCacheControl()).isEqualTo("no-store");
         JsonNode body = om.readTree(res.getBody());
         assertThat(body.propertyNames()).containsExactlyInAnyOrder("clientId", "serviceCode", "active", "clientAuthMethod",
-                "secretHashes", "redirectUris", "postLogoutRedirectUris", "backchannelLogoutUri", "sessionPolicy");
+                "secretHashes", "redirectUris", "postLogoutRedirectUris", "backchannelLogoutUri", "sessionPolicy", "requirePkce");
+        assertThat(body.path("requirePkce").asBoolean()).as("프로파일이 끄지 않았으면 PKCE 는 필수다").isTrue();
         assertThat(body.path("clientId").asString()).isEqualTo(CODE);
         assertThat(body.path("serviceCode").asString()).isEqualTo(CODE);
         assertThat(body.path("active").asBoolean()).isTrue();
