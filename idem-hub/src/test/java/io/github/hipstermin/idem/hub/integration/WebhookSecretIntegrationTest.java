@@ -153,6 +153,11 @@ class WebhookSecretIntegrationTest extends IntegrationTestBase {
         }
         assertThat(reqs).as("릴레이가 10초 안에 발송").isNotEmpty();
         assertThat(reqs.get(0).getUrl()).isEqualTo("/hook?key=abc%3D%3D&next=%2Fa");
+        // 릴레이는 응답을 받은 뒤에 줄을 고친다 — 요청이 보인 직후에는 아직 PENDING 일 수 있다(아래 한글 본문 테스트와 같은 기다림)
+        for (int i = 0; i < 50; i++) {
+            if ("DISPATCHED".equals(jdbcTemplate.queryForObject("SELECT status FROM idem_hub.webhook_dispatch_outbox WHERE agency_code = ? AND correlation_id = 'cid-webhook-2'", String.class, AG))) break;
+            Thread.sleep(100);
+        }
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM idem_hub.webhook_dispatch_outbox WHERE agency_code = ? AND correlation_id = 'cid-webhook-2'",
                 String.class, AG)).isEqualTo("DISPATCHED");
     }
