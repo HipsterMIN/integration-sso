@@ -16,16 +16,19 @@
 환경변수: GATE_URL(http://localhost:8081) HUB_URL(http://localhost:8083)
           OIDC_CLIENT_ID(SLO_RP) OIDC_CLIENT_SECRET(필수) OIDC_REDIRECT_URI(프로파일 redirectUris 중 하나)
           LOGIN_PROVIDER(MOCK | LOCAL_PASSWORD) — LOCAL_PASSWORD 면 OIDC_USER · OIDC_PASSWORD, 2단계를 등록한 계정이면 OIDC_TOTP_SECRET
+          OIDC_NOPKCE_CLIENT_ID · OIDC_NOPKCE_CLIENT_SECRET(선택) — PKCE 를 끈 서비스(protocol.oidc.requirePkce=false, redirectUris 는 위와 같게).
+          주면 공식 Basic OP 모듈이 보내는 그대로(PKCE 없이) 흐름이 도는지도 본다
 표준 라이브러리만 쓴다. 비밀 · 토큰은 출력하지 않는다. [FAIL] 이 없으면 종료 코드 0.
 """
 from __future__ import annotations
-import base64, hashlib, importlib.util, json, pathlib, secrets, sys, time, urllib.parse
+import base64, hashlib, importlib.util, json, os, pathlib, secrets, sys, time, urllib.parse
 
 _spec = importlib.util.spec_from_file_location("slo_probe", pathlib.Path(__file__).with_name("slo-probe.py"))
 m = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(m)
 
 CID, SEC, RU = m.CLIENT_ID, m.CLIENT_SECRET, m.REDIRECT_URI
+NOPKCE_CID, NOPKCE_SEC = os.environ.get("OIDC_NOPKCE_CLIENT_ID", ""), os.environ.get("OIDC_NOPKCE_CLIENT_SECRET", "")
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 results: list[tuple[str, bool]] = []
 notes: list[str] = []
@@ -167,6 +170,38 @@ def id_token_problems(tok: str, jwks: dict, nonce: str | None) -> list[str]:
     return bad
 
 
+def pkce_off_service(jwks: dict) -> None:
+    """PKCE 를 끈 서비스(protocol.oidc.requirePkce=false) — 공식 Basic OP 모듈이 보내는 그대로(PKCE 없이) 흐름이 도는가.
+
+    그 서비스에서도 RP 가 보낸 PKCE 는 검증하고, challenge 없이 받은 code 에 verifier 를 붙인 교환은 거절한다.
+    """
+    global CID, SEC
+    keep = (CID, SEC)
+    CID, SEC = NOPKCE_CID, NOPKCE_SEC
+    try:
+        m.cookies.clear()
+        a = Authz(with_pkce=False)
+        st, t, _ = a.tokens() if a.ok() else (0, {}, {})
+        ok = check("PKCE 를 끈 서비스: PKCE 없는 인가 코드 흐름이 토큰까지 간다 (oidcc-server 가 보내는 그대로)",
+                   a.ok() and st == 200 and bool(t.get("id_token")), a.why() if not a.ok() else f"token HTTP {st} {t.get('error', '')}")
+        if ok:
+            bad = id_token_problems(t["id_token"], jwks, a.nonce)
+            check("PKCE 를 끈 서비스: ID 토큰 — 서명 · iss · aud · nonce", not bad, "어긋난 것: " + ", ".join(bad) if bad else "")
+        a = Authz(with_pkce=False)
+        st, t, _ = token_request({"grant_type": "authorization_code", "code": a.code, "redirect_uri": RU, "code_verifier": pkce()[0]})
+        check("PKCE 를 끈 서비스: challenge 없이 받은 code 에 verifier 를 붙이면 invalid_grant", a.ok() and st == 400 and t.get("error") == "invalid_grant",
+              a.why() if not a.ok() else f"HTTP {st} {t.get('error', '')}")
+        a = Authz()
+        st, t, _ = token_request({"grant_type": "authorization_code", "code": a.code, "redirect_uri": RU})
+        check("PKCE 를 끈 서비스: RP 가 보낸 PKCE 는 검증한다 — verifier 없는 교환은 invalid_grant", a.ok() and st == 400 and t.get("error") == "invalid_grant",
+              a.why() if not a.ok() else f"HTTP {st} {t.get('error', '')}")
+        st, t, _ = a.tokens()
+        check("PKCE 를 끈 서비스: 맞는 verifier 로는 토큰을 준다", st == 200 and bool(t.get("id_token")), f"HTTP {st} {t.get('error', '')}")
+    finally:
+        CID, SEC = keep
+        m.cookies.clear()
+
+
 def main() -> int:
     global disc
     if not SEC:
@@ -300,8 +335,13 @@ def main() -> int:
     if not (a.returned and a.error == "request_uri_not_supported"):
         note(f"request_uri 는 오류 화면으로 거절한다({a.why()}) — RP 로 request_uri_not_supported 를 돌려보내지 않는다. Discovery 는 request_uri_parameter_supported=false 다")
     a = Authz(with_pkce=False, login=False)
-    if not a.ok():
-        note(f"PKCE 없는 인가 요청을 거절한다({a.why()}) — 모든 client 에 S256 이 필수다(설계). 공식 시험의 Basic OP 모듈은 PKCE 를 보내지 않는다 — 그대로는 그 시험을 통과하지 못한다")
+    if a.returned and a.error:
+        note(f"이 서비스는 PKCE 없는 인가 요청을 거절한다({a.why()}) — S256 이 기본으로 필수다(설계). 공식 시험의 Basic OP 모듈은 PKCE 를 보내지 않는다 — "
+             "그 시험은 PKCE 를 끈 서비스(protocol.oidc.requirePkce=false)로 돌린다")
+    else:
+        note("이 서비스는 PKCE 없는 인가 요청을 받는다 — 프로파일이 PKCE 를 껐다(protocol.oidc.requirePkce=false)")
+    if NOPKCE_CID and NOPKCE_SEC:
+        pkce_off_service(jwks)
 
     # ── Basic OP: 토큰 엔드포인트 ───────────────────────────────────────────
     print("토큰 엔드포인트 (Basic OP)")

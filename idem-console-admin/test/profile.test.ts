@@ -46,6 +46,21 @@ describe('profile form ↔ JSON', () => {
     expect(fromProfile(toProfile(f))).toEqual(f);
   });
 
+  it('2.0 PKCE: 기본은 필수라 프로파일에 적지 않고, 끈 것만 requirePkce=false 로 적는다; 왕복', () => {
+    const base = { ...emptyForm('AG_P'), name: 'P', type: 'OIDC_RP' as const, redirectUris: 'https://p/cb' };
+    const on = toProfile(base) as Record<string, any>;
+    expect(on.protocol.oidc).not.toHaveProperty('requirePkce');
+    expect(fromProfile(on).requirePkce).toBe(true);
+    const off = toProfile({ ...base, requirePkce: false }) as Record<string, any>;
+    expect(off.protocol.oidc.requirePkce).toBe(false);
+    expect(fromProfile(off).requirePkce).toBe(false);
+    // 끈 프로파일을 다시 켜면 항목이 사라진다 (기존 문서를 출발점으로 저장해도)
+    const again = toProfile({ ...fromProfile(off), requirePkce: true }, off) as Record<string, any>;
+    expect(again.protocol.oidc).not.toHaveProperty('requirePkce');
+    // 글자 "false" 같은 값은 끄는 말이 아니다
+    expect(fromProfile({ protocol: { type: 'OIDC_RP', oidc: { redirectUris: ['https://p/cb'], requirePkce: 'false' } } }).requirePkce).toBe(true);
+  });
+
   it('1.1 consent: 켜면 {enabled, includePlatform} 블록을 내고, 끄면 블록을 지운다; 왕복', () => {
     const on = toProfile({ ...emptyForm('AG_E'), name: 'E', type: 'DIRECT', consentEnabled: true, consentIncludePlatform: false }) as Record<string, any>;
     expect(on.consent).toEqual({ enabled: true, includePlatform: false });

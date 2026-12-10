@@ -91,6 +91,10 @@ class ServiceProfileValidatorTest {
                  "policy":{"minAuthLevel":"L1"}}
                 """;
         assertThat(validator.violations(json(ok))).isEmpty();
+        assertThat(validator.violations(json(ok.replace("\"clientAuthMethod\":\"CLIENT_SECRET_POST\"", "\"requirePkce\":false"))))
+                .as("PKCE 를 끄는 것은 불 값 하나다").isEmpty();
+        assertThat(validator.violations(json(ok.replace("\"clientAuthMethod\":\"CLIENT_SECRET_POST\"", "\"requirePkce\":\"no\""))))
+                .anySatisfy(m -> assertThat(m).contains("requirePkce"));
 
         List<String> missing = validator.violations(json(
                 "{\"schemaVersion\":1,\"service\":{\"code\":\"AG\",\"name\":\"x\"},\"protocol\":{\"type\":\"OIDC_RP\"},\"policy\":{\"minAuthLevel\":\"L1\"}}"));

@@ -42,7 +42,7 @@ public class OidcClientDirectory {
         return Optional.of(new OidcClientView(clientId, clientId, profile.isActive(), authMethod,
                 secrets.liveHashes(clientId, clock.instant()),
                 copy(oidc.redirectUris()), copy(oidc.postLogoutRedirectUris()), blankToNull(oidc.backchannelLogoutUri()),
-                sessionPolicy(profile)));
+                sessionPolicy(profile), oidc.requirePkceOrDefault()));
     }
 
     private static OidcClientView.SessionPolicy sessionPolicy(ServiceProfile profile) {

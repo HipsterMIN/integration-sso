@@ -13,9 +13,16 @@ import java.util.Set;
  * @param authMethod   {@code client_secret_basic} 또는 {@code client_secret_post} — 프로파일이 고른 하나
  * @param backchannelLogoutUri 세션이 끝난 것을 알릴 주소(Back-Channel Logout). 없으면 null — 그 client 에는 알리지 않는다
  * @param postLogoutRedirectUris 로그아웃 뒤 돌아갈 주소 — 로그아웃 요청의 {@code post_logout_redirect_uri} 와 글자까지 같아야 한다
+ * @param requirePkce  PKCE(S256)를 요구하는가. 프로파일이 끈 서비스만 false 다({@code protocol.oidc.requirePkce}) — 그때도 RP 가 보낸 PKCE 는 검증한다
  */
 public record OidcClient(String clientId, boolean active, List<String> secretHashes, Set<String> redirectUris, String authMethod,
-                         String backchannelLogoutUri, Set<String> postLogoutRedirectUris) {
+                         String backchannelLogoutUri, Set<String> postLogoutRedirectUris, boolean requirePkce) {
+
+    /** PKCE 를 요구하는 client(기본). */
+    public OidcClient(String clientId, boolean active, List<String> secretHashes, Set<String> redirectUris, String authMethod,
+                      String backchannelLogoutUri, Set<String> postLogoutRedirectUris) {
+        this(clientId, active, secretHashes, redirectUris, authMethod, backchannelLogoutUri, postLogoutRedirectUris, true);
+    }
 
     /** 로그아웃 뒤 돌아갈 곳이 없는 client. */
     public OidcClient(String clientId, boolean active, List<String> secretHashes, Set<String> redirectUris, String authMethod,

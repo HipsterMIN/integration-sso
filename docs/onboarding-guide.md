@@ -74,7 +74,7 @@ curl -sS -X PUT "https://hub.example.org/api/v1/admin/services/AGENCY01/profile"
 
 ## 3. 시험
 
-1. **기관 RP 설정**: issuer `{gate}`(경로 없이), `client_id` = 서비스 코드, secret, PKCE S256 필수. scope 는 `openid`(와 `profile`)만 받는다 — 다른 값(`email` 등)은 `invalid_scope` 로 돌아간다. 표준 라이브러리(Spring Security OAuth2 Client 등)면 그대로 된다. 참고 구현은 `idem-tenant-sample`(표준 RP). 1.2 의 issuer(`{gate}/realms/idem`)와 client_id(`idem-svc-{code}`)는 쓰지 않는다.
+1. **기관 RP 설정**: issuer `{gate}`(경로 없이), `client_id` = 서비스 코드, secret, PKCE S256 필수(기본). 기관의 RP 가 PKCE 를 보낼 수 없을 때만 프로파일에 `"requirePkce": false` 를 적는다(`protocol.oidc` — 그 서비스에서도 RP 가 보낸 PKCE 는 검증한다). scope 는 `openid`(와 `profile`)만 받는다 — 다른 값(`email` 등)은 `invalid_scope` 로 돌아간다. 표준 라이브러리(Spring Security OAuth2 Client 등)면 그대로 된다. 참고 구현은 `idem-tenant-sample`(표준 RP). 1.2 의 issuer(`{gate}/realms/idem`)와 client_id(`idem-svc-{code}`)는 쓰지 않는다.
 2. **시험 사용자**: 설치본 검증 단계처럼 Mock 본인확인 제공자(`IDEM_PLUGINS_MOCK_AUTH_ENABLED=true`, 시험 환경에서만)를 `policy.allowedProviders` 에 넣어 로그인한다. KR 에디션은 NICE 시험 계정.
 3. **확인 항목**
    - 로그인 → RP 가 받은 `sub`(`subjectScheme` 대로: 가명 / 이메일 / 외부 sub)와 `idem_*` 클레임(요청한 속성만, 마스킹 규칙대로)

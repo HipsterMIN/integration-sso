@@ -168,6 +168,24 @@ class HubHttpGatewayTest {
     }
 
     @Test
+    @DisplayName("client 의 PKCE — hub 가 false 라고 말한 것만 끈다. 값이 없거나 불 값이 아니면 요구한다(닫힌 쪽)")
+    void pkceIsRequiredUnlessHubSaysFalse() {
+        String[][] cases = {
+                {"svc-p1", "", "true"},                               // 값이 없다 (옛 hub)
+                {"svc-p2", ",\"requirePkce\":true", "true"},
+                {"svc-p3", ",\"requirePkce\":false", "false"},
+                {"svc-p4", ",\"requirePkce\":\"false\"", "true"},      // 글자 "false" 는 끄는 말이 아니다
+                {"svc-p5", ",\"requirePkce\":null", "true"},
+                {"svc-p6", ",\"requirePkce\":0", "true"},
+        };
+        for (String[] c : cases) {
+            hub.stubFor(get(urlEqualTo(CLIENT_PATH + c[0])).willReturn(okJson("{\"clientId\":\"" + c[0]
+                    + "\",\"active\":true,\"clientAuthMethod\":\"client_secret_basic\",\"secretHashes\":[],\"redirectUris\":[]" + c[1] + "}")));
+            assertThat(gateway.findClient(c[0]).orElseThrow().requirePkce()).as(c[0] + c[1]).isEqualTo(Boolean.parseBoolean(c[2]));
+        }
+    }
+
+    @Test
     @DisplayName("client — 세션 종료를 받을 주소(backchannelLogoutUri)를 옮긴다. 없거나 글자가 아니면 없는 것이다(그 client 에는 알리지 않는다)")
     void backchannelLogoutUriIsReadFromHub() {
         String base = "{\"clientId\":\"%s\",\"active\":true,\"clientAuthMethod\":\"client_secret_basic\",\"secretHashes\":[],\"redirectUris\":[]%s}";

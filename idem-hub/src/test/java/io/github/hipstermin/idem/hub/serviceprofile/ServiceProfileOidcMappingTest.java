@@ -30,6 +30,8 @@ class ServiceProfileOidcMappingTest {
                 """));
         assertThat(parsed.protocol().type()).isEqualTo(IntegrationType.OIDC_RP);
         assertThat(parsed.protocol().oidc().clientAuthMethodOrDefault()).isEqualTo("CLIENT_SECRET_POST");
+        assertThat(parsed.protocol().oidc().requirePkce()).as("적지 않은 프로파일에는 항목이 없다").isNull();
+        assertThat(parsed.protocol().oidc().requirePkceOrDefault()).as("적지 않으면 PKCE 는 필수다").isTrue();
 
         AgencyMetaJpaEntity entity = AgencyMetaJpaEntity.builder().agencyCode("AG_OIDC").build();
         mapper.applyToEntity(parsed, entity);

@@ -472,6 +472,7 @@ jobs:
       - name: "OIDC 적합성 프로브 (scripts/dev/oidc-conformance-probe.py — Basic OP · Config OP 프로필이 요구하는 요청을 실제 스택에 보낸다, 2.0 2i)"
         run: |
           # 공식 conformance suite 를 대신하지 않는다 — suite 의 시험 모듈(oidcc-*)이 보내는 요청과 기대하는 답을 대조하는 회귀 검사다(설계 문서 §10)
+          set -o pipefail   # 프로브의 종료 코드가 tee 에 가려지지 않게
           export HUB_URL=http://localhost:8083 IDEM_ADMIN_PASSWORD="$(cat /tmp/idem/admin-new-pw)" IDEM_ADMIN_TOTP_SECRET_FILE=/tmp/idem/admin-totp
           SID=$(scripts/lib/admin-login.sh)
           adm=(-H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: ci-conformance' -H 'Content-Type: application/json')
@@ -481,8 +482,17 @@ jobs:
           OIDC_CLIENT_SECRET=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/CONF_RP/oidc-client/secret" "${adm[@]}" | jq -r '.clientSecret')
           [ "${#OIDC_CLIENT_SECRET}" -ge 43 ] || { echo "❌ 프로브용 client secret 발급 실패"; exit 1; }
           echo "::add-mask::$OIDC_CLIENT_SECRET"
+          # 2.0 (2j): PKCE 를 끈 서비스 하나 더 — 공식 Basic OP 모듈이 보내는 그대로(PKCE 없이) 흐름이 도는지, 그 서비스에서도 보낸 PKCE 는 검증하는지 본다
+          st=$(curl -s -o /tmp/idem/conf-put2.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/services/CONF_RP_NOPKCE/profile" "${adm[@]}" \
+            -d '{"schemaVersion":1,"service":{"code":"CONF_RP_NOPKCE","name":"적합성 프로브 RP (PKCE 끔)","status":"ACTIVE"},"protocol":{"type":"OIDC_RP","oidc":{"redirectUris":["https://rp.example.org/callback"],"requirePkce":false}},"policy":{"minAuthLevel":"L1"}}')
+          [ "$st" = 200 ] || [ "$st" = 201 ] || { echo "❌ PKCE 를 끈 프로브용 서비스 프로파일 저장 $st"; head -c 400 /tmp/idem/conf-put2.json; exit 1; }
+          OIDC_NOPKCE_CLIENT_SECRET=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/CONF_RP_NOPKCE/oidc-client/secret" "${adm[@]}" | jq -r '.clientSecret')
+          [ "${#OIDC_NOPKCE_CLIENT_SECRET}" -ge 43 ] || { echo "❌ PKCE 를 끈 프로브용 client secret 발급 실패"; exit 1; }
+          echo "::add-mask::$OIDC_NOPKCE_CLIENT_SECRET"
           OIDC_CLIENT_ID=CONF_RP OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" OIDC_REDIRECT_URI=https://rp.example.org/callback LOGIN_PROVIDER=MOCK \
-            python3 -I scripts/dev/oidc-conformance-probe.py
+            OIDC_NOPKCE_CLIENT_ID=CONF_RP_NOPKCE OIDC_NOPKCE_CLIENT_SECRET="$OIDC_NOPKCE_CLIENT_SECRET" \
+            python3 -I scripts/dev/oidc-conformance-probe.py | tee /tmp/idem/conformance-probe.log
+          grep -q 'PKCE 를 끈 서비스: PKCE 없는 인가 코드 흐름이 토큰까지 간다' /tmp/idem/conformance-probe.log || { echo "❌ PKCE 를 끈 서비스의 검사가 돌지 않았다"; exit 1; }
 
       - name: "백업·복구 (scripts/ops — pg_dump → 새 DB 에 복구 → 표·행 수 대조; 시험 항목 G-5 의 자동 부분)"
         run: |

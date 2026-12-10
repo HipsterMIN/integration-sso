@@ -115,7 +115,7 @@
 
 - 기관은 **issuer · client_id · client_secret** 셋만 받는다. `{issuer}/.well-known/openid-configuration` 이 나머지를 알려 준다.
 - Spring Security(`spring-boot-starter-oauth2-client`)·Keycloak 어댑터·passport 등 표준 OIDC 라이브러리를 그대로 쓴다. 기관 코드 수정은 OIDC 설정뿐이다.
-- 허용 범위: `response_type=code`, PKCE `S256` 필수, `client_secret_basic|post`, `RS256`. implicit·password·device 는 없다.
+- 허용 범위: `response_type=code`, PKCE `S256`(기본으로 필수 — 보낼 수 없는 RP 에만 운영기관이 서비스별로 끈다), `client_secret_basic|post`, `RS256`. implicit·password·device 는 없다.
 - Idem 클레임: id_token/access_token 에 `identity_provider`(본인확인 경로)·`acr`(인증수준)·`idem_service`, userinfo 에 `idem_state(APPROVED|GUEST)`·`idem_subject`(프로파일 `identity.subjectScheme` 의 기관향 식별자, 기본 PAIRWISE)·`idem_subject_scheme`·`idem_roles`·`idem_assigned`·`idem_user_id`. 옵션 A 의 Handoff 어설션과 같은 어휘다.
 - 정책은 우회할 수 없다: 토큰 교환이 `403 access_denied` 로 끝나면 `error_description` 첫 토큰이 사유 코드다(`E-HUB-120` 미할당 등). 사용자 상태·할당이 뒤에 바뀌면 다음 userinfo 호출이 403 이 된다.
 - 로그아웃: RP-Initiated Logout(`end_session_endpoint`, `id_token_hint` 필수) 과 Back-Channel Logout(프로파일 `protocol.oidc.backchannelLogoutUri` 로 `logout_token` POST — `sid` 로 기관 세션을 끊으세요) 지원. Idem 쪽 세션 종료(관리자·다른 서비스의 로그아웃)도 같은 Back-Channel 로 옵니다.

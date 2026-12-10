@@ -49,6 +49,21 @@ class ProfileClientTest {
     }
 
     @Test
+    @DisplayName("PKCE — 프로파일이 끈 서비스만 요구하지 않는다. 나머지 규칙은 같다")
+    void pkceFollowsTheProfile() {
+        hub.clients.put("svc-nopkce", new OidcClient("svc-nopkce", true, List.of(hash("s1")), Set.of("https://rp.example.org/cb"), OidcClient.BASIC,
+                null, Set.of(), false));
+        hub.clients.put("svc-pkce", new OidcClient("svc-pkce", true, List.of(hash("s1")), Set.of("https://rp.example.org/cb"), OidcClient.BASIC,
+                null, Set.of(), true));
+
+        RegisteredClient off = clients.findByClientId("svc-nopkce");
+        assertThat(off.getClientSettings().isRequireProofKey()).isFalse();
+        assertThat(off.getClientSettings().isRequireAuthorizationConsent()).isFalse();
+        assertThat(off.getAuthorizationGrantTypes()).containsExactlyInAnyOrder(AuthorizationGrantType.AUTHORIZATION_CODE, AuthorizationGrantType.REFRESH_TOKEN);
+        assertThat(clients.findByClientId("svc-pkce").getClientSettings().isRequireProofKey()).isTrue();
+    }
+
+    @Test
     @DisplayName("없는 client 로 다루는 것 — 모르는 서비스, 꺼진 서비스, 주소나 secret 이 없는 프로파일, 빈 client_id")
     void treatedAsUnknown() {
         hub.clients.put("off", new OidcClient("off", false, List.of(hash("s")), Set.of("https://rp.example.org/cb"), OidcClient.BASIC));

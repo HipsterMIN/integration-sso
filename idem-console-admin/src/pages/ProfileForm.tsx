@@ -87,6 +87,7 @@ export function ProfileForm({ initial, base, codeLocked, busy, onSubmit, aiEnabl
               <Field label="post-logout redirect URIs (줄마다 하나)"><textarea value={f.postLogoutRedirectUris} onChange={(e) => up('postLogoutRedirectUris', e.target.value)} /></Field>
               <Field label="Back-Channel Logout URI"><input value={f.backchannelLogoutUri} onChange={(e) => up('backchannelLogoutUri', e.target.value)} /></Field>
               <Field label="client 인증 방식"><select value={f.clientAuthMethod} onChange={(e) => up('clientAuthMethod', e.target.value)}>{CLIENT_AUTH_METHODS.map((m) => <option key={m} value={m}>{m || '(기본 CLIENT_SECRET_BASIC)'}</option>)}</select></Field>
+              <Field label="PKCE" hint="기본은 필수(S256). PKCE 를 못 보내는 RP 에만 끈다 — 끈 서비스에서도 RP 가 보낸 PKCE 는 검증한다"><label><input type="checkbox" checked={f.requirePkce} onChange={(e) => up('requirePkce', e.target.checked)} /> PKCE 필수 (protocol.oidc.requirePkce)</label></Field>
             </div>
           ) : (
             <div className="grid2">

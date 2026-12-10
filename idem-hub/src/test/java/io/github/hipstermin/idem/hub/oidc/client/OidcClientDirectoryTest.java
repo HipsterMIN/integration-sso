@@ -64,6 +64,19 @@ class OidcClientDirectoryTest {
         assertThat(view.postLogoutRedirectUris()).containsExactly("https://rp.example.org/bye");
         assertThat(view.backchannelLogoutUri()).isEqualTo("https://rp.example.org/bc");
         assertThat(view.sessionPolicy()).isEqualTo(new OidcClientView.SessionPolicy(15, 240, null));
+        assertThat(view.requirePkce()).as("프로파일이 정하지 않으면 PKCE 는 필수다").isTrue();
+    }
+
+    @Test
+    @DisplayName("PKCE 는 프로파일이 끈 서비스에서만 꺼진다 — requirePkce=false 만 false 로 나간다")
+    void pkceIsRequiredUnlessTheProfileTurnsItOff() {
+        ServiceProfile.Oidc off = new ServiceProfile.Oidc(List.of("https://rp.example.org/cb"), null, null, null, false);
+        ServiceProfile.Oidc on = new ServiceProfile.Oidc(List.of("https://rp.example.org/cb"), null, null, null, true);
+        given(profiles.find("OFF")).willReturn(Optional.of(profile("OFF", IntegrationType.OIDC_RP, off, ServiceProfile.ServiceStatus.ACTIVE, null)));
+        given(profiles.find("ON")).willReturn(Optional.of(profile("ON", IntegrationType.OIDC_RP, on, ServiceProfile.ServiceStatus.ACTIVE, null)));
+
+        assertThat(directory.find("OFF").orElseThrow().requirePkce()).isFalse();
+        assertThat(directory.find("ON").orElseThrow().requirePkce()).isTrue();
     }
 
     @Test

@@ -15,11 +15,20 @@ import java.util.List;
  * @param postLogoutRedirectUris 로그아웃 뒤 돌아갈 주소
  * @param backchannelLogoutUri   Back-Channel Logout 을 받을 주소(없을 수 있다)
  * @param sessionPolicy          프로파일의 세션 정책({@code policy.session}). 정한 것이 없으면 null
+ * @param requirePkce            PKCE(S256)를 요구하는가 — 프로파일이 끄지 않았으면 true({@code protocol.oidc.requirePkce})
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record OidcClientView(String clientId, String serviceCode, boolean active, String clientAuthMethod,
                              List<String> secretHashes, List<String> redirectUris, List<String> postLogoutRedirectUris,
-                             String backchannelLogoutUri, SessionPolicy sessionPolicy) {
+                             String backchannelLogoutUri, SessionPolicy sessionPolicy, boolean requirePkce) {
+
+    /** PKCE 를 요구하는 client(기본). */
+    public OidcClientView(String clientId, String serviceCode, boolean active, String clientAuthMethod,
+                          List<String> secretHashes, List<String> redirectUris, List<String> postLogoutRedirectUris,
+                          String backchannelLogoutUri, SessionPolicy sessionPolicy) {
+        this(clientId, serviceCode, active, clientAuthMethod, secretHashes, redirectUris, postLogoutRedirectUris,
+                backchannelLogoutUri, sessionPolicy, true);
+    }
 
     public static final String AUTH_BASIC = "client_secret_basic";
     public static final String AUTH_POST = "client_secret_post";

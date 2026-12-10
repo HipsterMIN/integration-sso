@@ -103,9 +103,12 @@ public class HubHttpGateway implements HubGateway {
             throw new HubUnavailableException("client 조회: 물은 것과 다른 client 가 왔다");
         }
         JsonNode active = body.path("active");
+        // PKCE 는 hub 가 끈다고 말한 서비스에서만 꺼진다 — 값이 없거나 불 값이 아니면 요구한다(닫힌 쪽)
+        JsonNode pkce = body.path("requirePkce");
+        boolean requirePkce = !(pkce.isBoolean() && !pkce.booleanValue());
         return Optional.of(new OidcClient(clientId, active.isBoolean() && active.booleanValue(), texts(body.path("secretHashes")),
                 new LinkedHashSet<>(texts(body.path("redirectUris"))), text(body, "clientAuthMethod"), text(body, "backchannelLogoutUri"),
-                new LinkedHashSet<>(texts(body.path("postLogoutRedirectUris")))));
+                new LinkedHashSet<>(texts(body.path("postLogoutRedirectUris"))), requirePkce));
     }
 
     // ── 로그인 ──────────────────────────────────────────────────────────────────

@@ -136,6 +136,6 @@ python3 -I scripts/dev/oidc-conformance-probe.py        # LOGIN_PROVIDER=MOCK(�
 ```
 
 - 판정은 셋이다. `[OK]`, `[FAIL]`(프로필의 요구와 다르다 — 종료 코드 1), `[참고]`(일부러 다르게 한 것과 내놓지 않는 선택 기능 — 판정에 넣지 않는다). 참고의 여섯과 그 까닭은 `docs/oidc-issuer-design.md` §11 에 있다.
-- **공식 시험을 대신하지 않는다.** suite 는 화면 확인(캡처)과 더 많은 조합을 본다. 공식 시험은 2.0 동결 때 한다 — 그 시험은 PKCE 없는 요청을 보내므로 지금의 설정(PKCE 필수)으로는 통과하지 못한다.
+- **공식 시험을 대신하지 않는다.** suite 는 화면 확인(캡처)과 더 많은 조합을 본다. 공식 시험은 2.0 동결 때 한다 — 그 시험은 PKCE 없는 요청을 보내므로 PKCE 를 끈 서비스(`protocol.oidc.requirePkce=false`)로 돌린다. 프로브에 그런 서비스를 하나 더 주면(`OIDC_NOPKCE_CLIENT_ID` · `OIDC_NOPKCE_CLIENT_SECRET`, redirectUris 는 같게) PKCE 없는 흐름과 그 서비스의 PKCE 검증도 본다(검사 5개 — CI 가 그렇게 돈다).
 - CI 의 스모크 잡이 PR 마다 이 프로브를 Mock 본인확인으로 돈다(프로브용 서비스 `CONF_RP` 를 만들어 쓴다).
 - 2026-12-09 샌드박스: Mock 과 이용자 계정 둘 다 41/41, 참고 6건.

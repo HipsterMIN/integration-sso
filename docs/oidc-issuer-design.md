@@ -161,7 +161,7 @@ ID 토큰의 claim: `iss` `aud` `azp` `exp` `iat` `jti` `nonce` `sub`(§6.2) `si
 | 토큰 엔드포인트 | client 인증, 코드·refresh 교환, 회전 | claim(`sid`·`acr`·`amr`·`idem_service`), 코드 교환 · refresh 재판정 |
 | JWT | claim 조립, `auth_time` | **서명**(`JwtEncoder` 구현 — `CryptoProvider` 에 맡긴다), 키 레지스트리 |
 | JWKS | 엔드포인트 | 공개키만 내는 `JWKSource` |
-| client | `RegisteredClientRepository` 인터페이스 | 프로파일에서 읽는 구현. 고정 규칙(코드 + PKCE S256 만, 동의 화면 없음)은 기관이 못 바꾼다 |
+| client | `RegisteredClientRepository` 인터페이스 | 프로파일에서 읽는 구현. 고정 규칙(인가 코드만, 동의 화면 없음)은 기관이 못 바꾼다. PKCE(S256)는 기본으로 필수고 프로파일이 서비스별로 끌 수 있다(`protocol.oidc.requirePkce` — 2j, §11) |
 | 인가 상태 | `OAuth2AuthorizationService` 인터페이스 | PostgreSQL 구현(§6.1). 프레임워크의 JDBC 구현은 쓰지 않는다 |
 | userinfo | 엔드포인트, 액세스 토큰 검증 | 응답 내용(`idem_*`), 재판정 |
 | RP-Initiated Logout | 쓰지 않는다 — gate 에 세션이 있다고 보고, ID 토큰을 저장된 것과 글자로 대조한다 | 전부: 검증 · hub 로 넘기기(§3.5) |
@@ -414,7 +414,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **계약 테스트**(제품 테스트로 남긴다): Discovery 문서, 시제품의 흐름 9개, 미등록 `redirect_uri` 400, 기존 경로 무변화, 뺀 기능의 거부.
 - **통합 테스트**(Testcontainers): 저장소(해시 조회·회전·재사용 탐지·만료 정리), 키 레지스트리(봉인·회전 중 검증), hub 로그인 위임(로그인 → 동의 → 정책 → 결과).
 - **실스택**: 설치본 스모크·단일 로그아웃 프로브·tenant-sample RP 끝-끝을 새 issuer 로 다시 쓴다(2g). 2g 에서 했다 — 설치본 스모크의 ⑨(2g-1), 프로브 `scripts/dev/slo-probe.py` 와 기관 샘플 RP(2g-2). 샌드박스의 실제 스택에서 셋 다 통과했다.
-- **OpenID 적합성 시험**(conformance suite): **공식 suite 는 돌리지 못했다**(2i, 2026-12-09). 이 환경의 네트워크 정책이 suite 의 이미지 저장소(`registry.gitlab.com` 의 CDN)를 막고, 호스팅된 suite(certification.openid.net)는 공개 주소의 OP 가 있어야 한다. 소스에서 빌드하는 길은 값에 견줘 무거워 가지 않았다(2026-12-08 의 검증 지시). 대신 suite 가 Basic OP · Config OP · RP-Initiated Logout 프로필에서 돌리는 시험 모듈(`oidcc-*`)의 요청을 하나씩 보내 답을 견주는 프로브를 만들었다 — `scripts/dev/oidc-conformance-probe.py`(검사 41개. CI 의 스모크 잡이 PR 마다 돈다). 모듈의 목록과 기대하는 답은 suite 의 소스(`OIDCCBasicTestPlan` 등, 2026-12-09 의 master)에서 읽었다. 결과: 고칠 것이 하나 나왔고(토큰 엔드포인트의 401 에 `WWW-Authenticate` 가 없었다 — RFC 6749 §5.2. 고쳤다), 일부러 다르게 한 것과 내놓지 않는 선택 기능이 여섯이다(§11). Back-Channel Logout 은 `scripts/dev/slo-probe.py` 가 본다. **공식 시험은 2.0 동결(플랜 §6 #6)에 남는다** — 그때는 PKCE 필수를 풀 수 있어야 한다(§11).
+- **OpenID 적합성 시험**(conformance suite): **공식 suite 는 돌리지 못했다**(2i, 2026-12-09). 이 환경의 네트워크 정책이 suite 의 이미지 저장소(`registry.gitlab.com` 의 CDN)를 막고, 호스팅된 suite(certification.openid.net)는 공개 주소의 OP 가 있어야 한다. 소스에서 빌드하는 길은 값에 견줘 무거워 가지 않았다(2026-12-08 의 검증 지시). 대신 suite 가 Basic OP · Config OP · RP-Initiated Logout 프로필에서 돌리는 시험 모듈(`oidcc-*`)의 요청을 하나씩 보내 답을 견주는 프로브를 만들었다 — `scripts/dev/oidc-conformance-probe.py`(검사 41개, PKCE 를 끈 서비스를 하나 더 주면 46개. CI 의 스모크 잡이 PR 마다 돈다). 모듈의 목록과 기대하는 답은 suite 의 소스(`OIDCCBasicTestPlan` 등, 2026-12-09 의 master)에서 읽었다. 결과: 고칠 것이 하나 나왔고(토큰 엔드포인트의 401 에 `WWW-Authenticate` 가 없었다 — RFC 6749 §5.2. 고쳤다), 일부러 다르게 한 것과 내놓지 않는 선택 기능이 여섯이다(§11). Back-Channel Logout 은 `scripts/dev/slo-probe.py` 가 본다. **공식 시험은 2.0 동결(플랜 §6 #6)에 남는다** — PKCE 를 끈 서비스(`protocol.oidc.requirePkce=false`, 2j)로 돌린다(§11).
 - **4차 적대적 점검**: 2.0 동결 전(플랜 §6 #6).
 
 ## 11. 확인하지 못한 것 · 열린 질문
@@ -473,7 +473,7 @@ main 은 PR 마다 초록이어야 하고 설치본 스모크는 Keycloak 경로
 - **설치본에서 Keycloak 이 없어진 뒤**(2h-3): 컨테이너가 하나 줄고(7개) 설치 입력값이 여섯 준다. 1.x 설치본을 올리는 길은 만들지 않았다(D14) — 운영 매뉴얼 §2.4 의 보수 창 절차와 `keycloak-realm-1.2.sh` 도 없어졌다. hub 의 재시도 표(`slo_idp_logout_retry`) · registry 의 소셜 계정 내부 API · gate 의 resilience4j 의존성은 PR-2.0-3a 에서 지웠다. 남은 Keycloak 흔적은 셋이다: DB 마이그레이션의 파일 이름과 열(hub V3 · gate V6 — 그대로 둔다), 동결 문서(매뉴얼 · 시험 항목표 · GS 증적)와 옛 본문(`docs/internal` · `wiki` · README 의 기록 절 — 2.0 동결의 재작성 때), KR 포털의 로그인 화면(위 항목 — 결정 대기). docs-lint 의 K 규칙이 설치본에 Keycloak 이 돌아오는 것을 막는다.
 
 - **공식 적합성 시험과 어긋나는 것**(2i 의 프로브가 "참고"로 적는 여섯 — 일부러 그렇게 했거나 선택 기능이다. suite 의 소스에서 각 모듈이 어떻게 판정하는지 읽었다):
-  1. **PKCE(S256)가 모든 client 에 필수다.** suite 의 Basic OP 모듈은 하나(`oidcc-ensure-request-with-valid-pkce-succeeds`)를 빼고 PKCE 를 보내지 않는다 — 그대로는 공식 시험을 통과하지 못한다. 인증을 받으려면 서비스별로 PKCE 를 풀 수 있게 하거나(프로파일의 선택 항목) Basic OP 인증을 포기해야 한다. **결정이 필요하다.** PKCE 를 보내지 못하는 옛 RP 라이브러리를 쓰는 기관에도 같은 문제다.
+  1. **PKCE(S256)는 기본으로 필수다 — 서비스별로 끌 수 있다**(2j. 2026-12-09 결정: 서비스별 선택 · 모두 필수의 두 안 가운데 서비스별 선택, 기본은 필수). suite 의 Basic OP 모듈은 하나(`oidcc-ensure-request-with-valid-pkce-succeeds`)를 빼고 PKCE 를 보내지 않는다 — 공식 시험은 PKCE 를 끈 서비스(`protocol.oidc.requirePkce=false`)로 돌린다. PKCE 를 보내지 못하는 옛 RP 라이브러리를 쓰는 기관도 그렇게 붙는다. **끈 서비스에서도 낮추는 길은 없다**: RP 가 `code_challenge` 를 보냈으면 verifier 가 맞아야 하고, challenge 없이 받은 code 에 verifier 를 붙인 교환은 거절한다(프레임워크의 규칙 그대로 — 흐름 테스트가 본다). `plain` 은 어느 쪽에서도 받지 않는다. gate 는 hub 가 `requirePkce=false` 라고 말한 client 에서만 끈다 — 값이 없거나 불 값이 아니면 요구한다. 끄는 것은 프로파일의 변경이라 변경 이력에 남는다. 기본값은 그대로라 프로브는 기본 서비스에서 이것을 여전히 "참고"로 적는다.
   2. 내놓지 않는 scope(`email` 등)를 청하면 `invalid_scope` 로 거절한다. OIDC Core 3.1.2.1 은 모르는 scope 를 무시하라고 권한다(SHOULD). suite 의 scope 모듈은 `scopes_supported` 에 없는 것을 건너뛰므로 시험에는 걸리지 않는다. 흔한 RP 설정(`openid profile email`)이 그대로는 로그인되지 않는다 — 가이드에 적혀 있다.
   3. `request_uri` 는 RP 로 `request_uri_not_supported` 를 돌려보내지 않고 오류 화면(400)으로 거절한다 — 프레임워크가 그 파라미터를 PAR 의 것으로 읽는다. suite 는 `none` 서명의 요청 객체를 내놓지 않는 서버에서 그 모듈을 건너뛴다. `request` 는 `request_not_supported` 로 돌려보낸다.
   4. userinfo 는 본문에 실은 access token 을 받지 않는다(RFC 6750 §2.2 — 선택. suite 는 경고로 끝낸다).

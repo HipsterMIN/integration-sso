@@ -126,7 +126,7 @@
         "oidc": {
           "type": "object",
           "additionalProperties": false,
-          "description": "OIDC_RP 전용 — 이 값이 곧 표준 OIDC client 의 설정이다(client_id = 서비스 코드). PKCE S256 은 항상 필수",
+          "description": "OIDC_RP 전용 — 이 값이 곧 표준 OIDC client 의 설정이다(client_id = 서비스 코드). PKCE S256 은 기본으로 필수다(requirePkce)",
           "required": [
             "redirectUris"
           ],
@@ -164,6 +164,10 @@
                 "CLIENT_SECRET_POST"
               ],
               "description": "token endpoint 인증 방식 — 기본 CLIENT_SECRET_BASIC"
+            },
+            "requirePkce": {
+              "type": "boolean",
+              "description": "PKCE(S256)를 요구할지 — 기본 true. false 면 code_challenge 없는 인가 요청도 받는다(RP 가 보내면 그대로 검증한다). PKCE 를 못 보내는 RP 에만 끈다"
             }
           }
         },

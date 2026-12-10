@@ -16,9 +16,13 @@ import org.springframework.security.oauth2.server.authorization.settings.TokenSe
 /**
  * client = 서비스 프로파일. hub 가 준 것으로 프레임워크의 {@link RegisteredClient} 를 만든다.
  *
- * <p>기관이 정하는 것은 주소(redirect_uri)와 인증 방식 하나, secret 뿐이다. 나머지는 고정이다 —
- * 인가 코드 + PKCE(S256) 만, 동의 화면 없음(동의는 hub 로그인 프런트가 받는다), 수명(설계 문서 §6.3):
+ * <p>기관이 정하는 것은 주소(redirect_uri)와 인증 방식 하나, secret, PKCE 를 요구할지뿐이다. 나머지는 고정이다 —
+ * 인가 코드만, 동의 화면 없음(동의는 hub 로그인 프런트가 받는다), 수명(설계 문서 §6.3):
  * 코드 60초 · 액세스 토큰 5분 · refresh 토큰 8시간(쓸 때마다 바뀌고, 그때마다 hub 가 세션이 살아 있는지 본다).
+ *
+ * <p>PKCE(S256)는 기본으로 필수다. 프로파일이 끈 서비스({@code protocol.oidc.requirePkce=false})에서는 {@code code_challenge}
+ * 없는 인가 요청도 받는다 — 그때도 RP 가 보낸 PKCE 는 프레임워크가 그대로 검증한다(challenge 를 보냈으면 verifier 가 맞아야 하고,
+ * challenge 없이 verifier 만 보낸 코드 교환은 거절된다). {@code plain} 은 어느 쪽에서도 받지 않는다.
  *
  * <p>id 와 client_id 는 같은 값(서비스 코드)이다.
  */
@@ -65,7 +69,7 @@ public class ProfileRegisteredClientRepository implements RegisteredClientReposi
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
                 .scope(OidcScopes.OPENID).scope(OidcScopes.PROFILE)
-                .clientSettings(ClientSettings.builder().requireProofKey(true).requireAuthorizationConsent(false).build())
+                .clientSettings(ClientSettings.builder().requireProofKey(client.requirePkce()).requireAuthorizationConsent(false).build())
                 .tokenSettings(TokenSettings.builder().authorizationCodeTimeToLive(CODE_TTL).accessTokenTimeToLive(ACCESS_TOKEN_TTL)
                         .refreshTokenTimeToLive(REFRESH_TOKEN_TTL).reuseRefreshTokens(false).build());
         client.redirectUris().forEach(builder::redirectUri);
