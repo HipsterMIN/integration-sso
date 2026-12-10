@@ -13,28 +13,32 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * 기관 Admin REST API 컨트롤러
+ * 기관(Service) Admin REST API 컨트롤러 — 서비스의 등록 기록(이름 · 상태 · API Key · 웹훅)을 다룬다.
  *
- * <p><b>9개 엔드포인트 (설계서 §18.2)</b>:
+ * <p>2.0(PR-2.0-3c)에서 경로가 1.x 의 {@code …/admin/agencies} 에서 {@code /api/v1/admin/services} 로 옮겨 왔다 —
+ * 프로파일({@link ServiceProfileAdminController}) · 할당 · SCIM 과 같은 자리다. 요청 · 응답의 필드 이름({@code agencyCode} 등)은
+ * 그대로다(대응표 {@code docs/naming.md} §5.2).
+ *
+ * <p><b>엔드포인트 11개 (설계서 §18.2 + 1.1.1 의 웹훅 둘)</b>:
  * <ol>
- *   <li>POST   /api/v1/admin/agencies            — 기관 등록</li>
- *   <li>GET    /api/v1/admin/agencies?page&size&q — 기관 목록 조회 (1.1.1: 페이지 응답·검색)</li>
- *   <li>GET    /api/v1/admin/agencies/{code}     — 기관 단건 조회</li>
- *   <li>PUT    /api/v1/admin/agencies/{code}     — 기관 정보 수정</li>
- *   <li>POST   /api/v1/admin/agencies/{code}/activate   — 기관 활성화</li>
- *   <li>POST   /api/v1/admin/agencies/{code}/deactivate — 기관 비활성화</li>
- *   <li>POST   /api/v1/admin/agencies/{code}/rotate-key — API Key 로테이션</li>
- *   <li>POST   /api/v1/admin/agencies/{code}/webhook/rotate-secret — 웹훅 서명 비밀 회전 (1.1.1), GET …/webhook 상태</li>
- *   <li>GET    /api/v1/admin/agencies/{code}/history    — 변경 이력 조회</li>
- *   <li>GET    /api/v1/admin/agencies/{code}/stats      — 연동 통계 조회</li>
+ *   <li>POST   /api/v1/admin/services            — 기관 등록</li>
+ *   <li>GET    /api/v1/admin/services?page&size&q — 기관 목록 조회 (1.1.1: 페이지 응답·검색)</li>
+ *   <li>GET    /api/v1/admin/services/{code}     — 기관 단건 조회</li>
+ *   <li>PUT    /api/v1/admin/services/{code}     — 기관 정보 수정</li>
+ *   <li>POST   /api/v1/admin/services/{code}/activate   — 기관 활성화</li>
+ *   <li>POST   /api/v1/admin/services/{code}/deactivate — 기관 비활성화</li>
+ *   <li>POST   /api/v1/admin/services/{code}/rotate-key — API Key 로테이션</li>
+ *   <li>POST   /api/v1/admin/services/{code}/webhook/rotate-secret — 웹훅 서명 비밀 회전 (1.1.1), GET …/webhook 상태</li>
+ *   <li>GET    /api/v1/admin/services/{code}/history    — 변경 이력 조회</li>
+ *   <li>GET    /api/v1/admin/services/{code}/stats      — 연동 통계 조회</li>
  * </ol>
  *
- * <p><b>보안</b>: X-Admin-Token 헤더 검증 (AdminAuthInterceptor), 또는 내부망 전용 접근.
- * 운영 시 Admin API Gateway 또는 IP 화이트리스트 필수.
+ * <p><b>보안</b>: 관리자 세션({@code AdminAuthFilter})과 역할({@code AdminAuthorization} 의 "그 외" 규칙 — 읽기는 전 역할,
+ * 쓰기는 SYSTEM · POLICY), 테넌트 범위({@code AdminTenantScope}).
  */
 @Slf4j
 @RestController
-@RequestMapping("/api/v1/admin/agencies")
+@RequestMapping("/api/v1/admin/services")
 @RequiredArgsConstructor
 public class AgencyAdminController {
 
@@ -43,7 +47,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 1. 기관 등록
-    // POST /api/v1/admin/agencies
+    // POST /api/v1/admin/services
     // ────────────────────────────────────────────────────────────────────────
 
     @PostMapping
@@ -62,7 +66,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 2. 기관 목록 조회
-    // GET /api/v1/admin/agencies?page=0&size=20
+    // GET /api/v1/admin/services?page=0&size=20
     // ────────────────────────────────────────────────────────────────────────
 
     @GetMapping
@@ -78,7 +82,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 3. 기관 단건 조회
-    // GET /api/v1/admin/agencies/{agencyCode}
+    // GET /api/v1/admin/services/{agencyCode}
     // ────────────────────────────────────────────────────────────────────────
 
     @GetMapping("/{agencyCode}")
@@ -90,7 +94,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 4. 기관 정보 수정
-    // PUT /api/v1/admin/agencies/{agencyCode}
+    // PUT /api/v1/admin/services/{agencyCode}
     // ────────────────────────────────────────────────────────────────────────
 
     @PutMapping("/{agencyCode}")
@@ -106,7 +110,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 5. 기관 활성화
-    // POST /api/v1/admin/agencies/{agencyCode}/activate
+    // POST /api/v1/admin/services/{agencyCode}/activate
     // ────────────────────────────────────────────────────────────────────────
 
     @PostMapping("/{agencyCode}/activate")
@@ -121,7 +125,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 6. 기관 비활성화
-    // POST /api/v1/admin/agencies/{agencyCode}/deactivate
+    // POST /api/v1/admin/services/{agencyCode}/deactivate
     // ────────────────────────────────────────────────────────────────────────
 
     @PostMapping("/{agencyCode}/deactivate")
@@ -136,7 +140,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 7. API Key 로테이션 (1회성 — 반환된 키는 다시 조회 불가)
-    // POST /api/v1/admin/agencies/{agencyCode}/rotate-key
+    // POST /api/v1/admin/services/{agencyCode}/rotate-key
     // ────────────────────────────────────────────────────────────────────────
 
     @PostMapping("/{agencyCode}/rotate-key")
@@ -152,8 +156,8 @@ public class AgencyAdminController {
 
     // ──────────────────────────────────────────────────────
     // 7b. 웹훅 서명 비밀 회전 · 상태 (1.1.1 G1-4) — 비밀은 응답에서 1회만, 저장은 KMS 봉인
-    // POST /api/v1/admin/agencies/{agencyCode}/webhook/rotate-secret
-    // GET  /api/v1/admin/agencies/{agencyCode}/webhook
+    // POST /api/v1/admin/services/{agencyCode}/webhook/rotate-secret
+    // GET  /api/v1/admin/services/{agencyCode}/webhook
     // ──────────────────────────────────────────────────────
 
     @PostMapping("/{agencyCode}/webhook/rotate-secret")
@@ -176,7 +180,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 8. 변경 이력 조회
-    // GET /api/v1/admin/agencies/{agencyCode}/history
+    // GET /api/v1/admin/services/{agencyCode}/history
     // ────────────────────────────────────────────────────────────────────────
 
     @GetMapping("/{agencyCode}/history")
@@ -187,7 +191,7 @@ public class AgencyAdminController {
 
     // ────────────────────────────────────────────────────────────────────────
     // 9. 연동 통계 조회
-    // GET /api/v1/admin/agencies/{agencyCode}/stats
+    // GET /api/v1/admin/services/{agencyCode}/stats
     // ────────────────────────────────────────────────────────────────────────
 
     @GetMapping("/{agencyCode}/stats")

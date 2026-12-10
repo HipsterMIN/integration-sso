@@ -31,7 +31,7 @@ describe('api client', () => {
     stub(400, '{"code":"E-HUB-135","message":"비밀번호 정책 위반","detail":"10자 이상"}');
     await expect(api('POST', '/auth/password', {})).rejects.toMatchObject({ status: 400, code: 'E-HUB-135', message: '비밀번호 정책 위반 — 10자 이상' });
     stub(502, 'bad gateway');
-    const e = await api('GET', '/agencies').catch((x: unknown) => x) as ApiError;
+    const e = await api('GET', '/services').catch((x: unknown) => x) as ApiError;
     expect(e).toBeInstanceOf(ApiError);
     expect(e.code).toBe('HTTP-502');
   });
@@ -39,7 +39,7 @@ describe('api client', () => {
   it('401 이면 로그인·2단계 요청을 빼고 핸들러를 부른다', async () => {
     const h = vi.fn(); onUnauthorized(h);
     stub(401, '{"code":"E-HUB-130","message":"x"}');
-    await expect(api('GET', '/agencies')).rejects.toBeInstanceOf(ApiError);
+    await expect(api('GET', '/services')).rejects.toBeInstanceOf(ApiError);
     expect(h).toHaveBeenCalledTimes(1);
     stub(401, '{"code":"E-HUB-132","message":"x"}');
     await expect(api('POST', '/auth/login', {})).rejects.toBeInstanceOf(ApiError);

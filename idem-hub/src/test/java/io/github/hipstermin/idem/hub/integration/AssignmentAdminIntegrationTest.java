@@ -127,7 +127,7 @@ class AssignmentAdminIntegrationTest extends IntegrationTestBase {
         ResponseEntity<String> none = restTemplate.exchange(base() + "/api/v1/admin/services/NOPE_SVC/assignments", HttpMethod.GET, new HttpEntity<>(admin()), String.class);
         assertThat(none.getStatusCode().value()).isEqualTo(404);
         assertThat(none.getBody()).contains("E-AGENCY-307");
-        ResponseEntity<Map> page = restTemplate.exchange(base() + "/api/v1/admin/agencies?q=assign_admin&size=10", HttpMethod.GET, new HttpEntity<>(admin()), Map.class);
+        ResponseEntity<Map> page = restTemplate.exchange(base() + "/api/v1/admin/services?q=assign_admin&size=10", HttpMethod.GET, new HttpEntity<>(admin()), Map.class);
         assertThat(page.getStatusCode().value()).isEqualTo(200);
         assertThat(page.getBody()).containsEntry("size", 10).containsEntry("page", 0);
         assertThat(((Number) page.getBody().get("total")).intValue()).isGreaterThanOrEqualTo(1);

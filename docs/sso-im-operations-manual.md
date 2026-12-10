@@ -512,19 +512,21 @@ CB 상태 메트릭:
 
 ## 10. 기관(Agency) 운영
 
+경로는 `/api/v1` 아래다. 2.0 에서 `/admin/agencies` 가 `/admin/services` 로 옮겨 왔다 — 프로파일 · 할당 · SCIM 과 같은 자리다(`docs/naming.md` §5.2). 웹훅 서명 비밀은 `GET …/{agencyCode}/webhook` · `POST …/{agencyCode}/webhook/rotate-secret` 이다.
+
 엔드포인트: `idem-hub/src/main/java/io/github/hipstermin/idem/idem-hub/admin/AgencyAdminController.java`
 
 | Method | Path | 설명 |
 |---|---|---|
-| POST | `/admin/agencies` | 기관 생성 |
-| GET | `/admin/agencies` | 기관 목록 (paging) |
-| GET | `/admin/agencies/{agencyCode}` | 단건 조회 |
-| PUT | `/admin/agencies/{agencyCode}` | 수정 |
-| POST | `/admin/agencies/{agencyCode}/activate` | 활성화 |
-| POST | `/admin/agencies/{agencyCode}/deactivate` | 비활성화 |
-| POST | `/admin/agencies/{agencyCode}/rotate-key` | API 키 로테이션 (PBKDF2 해시 저장) |
-| GET | `/admin/agencies/{agencyCode}/history` | 변경 이력 |
-| GET | `/admin/agencies/{agencyCode}/stats` | 통계 |
+| POST | `/admin/services` | 기관 생성 |
+| GET | `/admin/services` | 기관 목록 (paging) |
+| GET | `/admin/services/{agencyCode}` | 단건 조회 |
+| PUT | `/admin/services/{agencyCode}` | 수정 |
+| POST | `/admin/services/{agencyCode}/activate` | 활성화 |
+| POST | `/admin/services/{agencyCode}/deactivate` | 비활성화 |
+| POST | `/admin/services/{agencyCode}/rotate-key` | API 키 로테이션 (PBKDF2 해시 저장) |
+| GET | `/admin/services/{agencyCode}/history` | 변경 이력 |
+| GET | `/admin/services/{agencyCode}/stats` | 통계 |
 
 **개명 4b (S9, 2026-09-25)**: 설정 키·환경변수·앱 이름·Redis 접두·Kafka 이름이 `idem.*`/`IDEM_<모듈>_*`/`idem-*` 로 바뀌었다(`docs/naming.md` §3.1). 구 이름은 한 릴리스 동안 호환 계층이 받아 주며 기동 로그 `[Idem 개명] 구 이름 N개…` 로 확인한다. 업그레이드 절차: (1) `install.env`·외부 yml 의 이름을 표대로 옮긴다 (2) 앱을 내리고 Redis 를 비운다(`FLUSHALL` — 세션·레이트리밋·멱등 키, 사용자는 재로그인) (3) Kafka 를 쓰면 컨슈머 그룹이 `idem-*-consumer` 로 새로 시작하므로 남은 메시지를 먼저 비우거나 오프셋을 옮긴다 (4) Prometheus `job`·대시보드는 `infra/monitoring` 의 새 라벨로.
 
@@ -754,7 +756,7 @@ readiness probe FAIL 로 K8s가 자동으로 endpoint에서 제외한다. 단,
 
 ### 월간
 - [ ] AES/HMAC 키 회전 일정 점검 (90일)
-- [ ] 기관 API Key 회전 권고 (PBKDF2 해시 갱신: `/admin/agencies/{code}/rotate-key`)
+- [ ] 기관 API Key 회전 권고 (PBKDF2 해시 갱신: `/admin/services/{code}/rotate-key`)
 - [ ] Any-ID 인증서 만료일 확인
 - [ ] Docker 이미지 보안 패치 (postgres, redis, kafka, vault)
 

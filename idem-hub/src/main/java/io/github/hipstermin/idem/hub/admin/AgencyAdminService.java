@@ -236,7 +236,7 @@ public class AgencyAdminService {
                 "SELECT count(*) FROM idem_hub.agency_webhook_config WHERE agency_code = ?", Integer.class, agencyCode);
         if (configured == null || configured == 0) {
             throw new PlatformException(PlatformErrorCode.IDO_WEBHOOK_NOT_CONFIGURED, null,
-                    "webhookEndpoint 를 먼저 등록하세요 (PUT /api/v1/admin/agencies/" + agencyCode + "): " + agencyCode);
+                    "webhookEndpoint 를 먼저 등록하세요 (PUT /api/v1/admin/services/" + agencyCode + "): " + agencyCode);
         }
         String rawSecret = CryptoProviders.current().randomToken(32);
         String sealed    = webhookSigningSecrets.seal(rawSecret);

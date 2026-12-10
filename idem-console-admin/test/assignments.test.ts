@@ -59,9 +59,9 @@ describe('할당 관리 (1.1.1 G1-3)', () => {
   });
 
   it('기관 목록: 서버 페이징·검색 쿼리 (빈 검색어는 붙이지 않는다)', () => {
-    expect(agenciesQuery(0, '')).toBe('/agencies?page=0&size=50');
-    expect(agenciesQuery(3, ' 보건 ')).toBe('/agencies?page=3&size=50&q=%EB%B3%B4%EA%B1%B4');
-    expect(agenciesQuery(-2, '', 10)).toBe('/agencies?page=0&size=10');
+    expect(agenciesQuery(0, '')).toBe('/services?page=0&size=50');
+    expect(agenciesQuery(3, ' 보건 ')).toBe('/services?page=3&size=50&q=%EB%B3%B4%EA%B1%B4');
+    expect(agenciesQuery(-2, '', 10)).toBe('/services?page=0&size=10');
     expect(agencyPages(0)).toBe(1);
     expect(agencyPages(101)).toBe(3);
   });

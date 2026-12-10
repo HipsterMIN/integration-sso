@@ -47,7 +47,8 @@ import tools.jackson.databind.JsonNode;
  * PUT /api/v1/admin/services/{code}/profile          전체 치환. 기관이 없으면 생성 (프로파일만으로 온보딩)
  * </pre>
  *
- * <p>기존 {@code /api/v1/admin/agencies} 는 유지된다(컬럼 단위 수정). 두 경로 모두 저장 시 프로파일과 컬럼을 일치시킨다.
+ * <p>같은 경로 아래에 등록 기록 API({@link AgencyAdminController} — 1.x 의 {@code …/admin/agencies}, 컬럼 단위 수정)가 나란히 있다.
+ * 두 쪽 모두 저장 시 프로파일과 컬럼을 일치시킨다.
  * 관리자 인증은 S7 — 세션 쿠키({@code AdminAuthFilter})와 역할·테넌트 범위. 종전 {@code X-Admin-Id} 헤더는 없다.
  */
 @Slf4j

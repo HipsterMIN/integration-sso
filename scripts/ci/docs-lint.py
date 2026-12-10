@@ -9,6 +9,7 @@
   E  오류 코드 — 운영 문서가 인용한 E-HUB/E-AGENCY/E-REGISTRY/E-GATE/E-AUTHZ 코드는 코드(PlatformErrorCode·AuthzErrorCode·registry 핸들러)에 정의돼 있어야 한다.
      1.x 의 옛 접두(IDO · QS · IM · QIM — 2.0 PR-2.0-3b 에서 바뀌었다)는 이력 · 동결 문서만 쓸 수 있다.
   N  구 이름 — 운영 문서에 구 런타임 식별자(IDO_*·QSIGN_*·QIM_*·QAUTHZ_* 환경변수, 구 접두(ido·qsign·qim)의 설정 키)가 없어야 한다.
+     2.0 에서 옮긴 API 경로(PR-2.0-3c — 관리 API 의 기관 경로 · SP 수신 API)의 옛 경로도 이력 · 동결 문서 밖에서는 막는다.
      (이 파일 자체도 NamingGuardTest 의 scripts/ 스캔 대상이라 금지 문자열을 통째로 적지 않고 조각으로 만든다.)
   L  링크 — 루트·docs 최상위·매뉴얼·인증 문서의 상대 링크가 실제 파일을 가리켜야 한다.
   C  CHANGELOG — 첫 버전 헤더 `## [X.Y.Z]` 가 빌드 버전과 같아야 한다.
@@ -315,6 +316,20 @@ for path in OPS_DOCS:
             m = rx.search(l)
             if m:
                 err(path, i, f'[N] {what}: {m.group(0)}')
+
+# 2.0 (PR-2.0-3c) 에서 옮긴 API 경로 — 이력과 2.0 동결 때 다시 만드는 문서만 옛 경로로 적을 수 있다 (E 규칙의 E_HISTORY_OK 와 같은 문서)
+OLD_PATHS = [
+    (re.compile('/api/v1/admin/' + 'agencies'), '/api/v1/admin/services'),
+    (re.compile('/api/' + 'qim/sp'), '/api/v1/sp'),
+]
+for path in OPS_DOCS:
+    if path.startswith(E_HISTORY_OK):
+        continue
+    for i, l in lines(path):
+        for rx, now in OLD_PATHS:
+            m = rx.search(l)
+            if m:
+                err(path, i, f'[N] 옛 API 경로 {m.group(0)} — 2.0 에서 {now} 로 옮겼다(docs/naming.md §5.2)')
 
 # ── L. 상대 링크 ───────────────────────────────────────────────────────
 LINK_DOCS = sorted(set(glob.glob('docs/*.md') + glob.glob('docs/manuals/*.md') + glob.glob('docs/certification/*.md')

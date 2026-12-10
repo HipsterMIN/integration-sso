@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 /**
  * 개명 4b 가드 (S9) — 코드·설정·설치본은 새 런타임 식별자만 쓴다. 구 이름은 적용된 마이그레이션에만 남는다
  * (1.x 의 호환 계층 {@code LegacyNames} 는 2.0 PR-2.0-3a 에서 없어졌다 — 구 이름의 설정은 이제 읽히지 않는다).
- * 대응표: {@code docs/naming.md} §3. 오류 코드의 옛 접두(2.0 PR-2.0-3b)도 여기서 막는다 — 대응표는 §5.
+ * 대응표: {@code docs/naming.md} §3. 오류 코드의 옛 접두(2.0 PR-2.0-3b)와 옮긴 API 경로(PR-2.0-3c)도 여기서 막는다 — 대응표는 §5.
  */
 @DisplayName("개명 가드 — 구 런타임 식별자 금지 (설정 키·환경변수·Redis 접두·앱 이름)")
 class NamingGuardTest {
@@ -44,7 +44,9 @@ class NamingGuardTest {
             // 1.0.1 (3차 점검 LOW): FE·스크립트 잔재 — 구 헤더·Keycloak realm/client 이름
             Pattern.compile("X-IDO-API-Key|\\bIDO_(API_KEY|API_ENDPOINT|BASE_URL)\\b|'ucube-qsign'|'onepassCli'|\\bQSIGN_(REALM|CLIENT_ID)\\b"),
             // 2.0 PR-2.0-3b: 오류 코드의 옛 모듈 접두 — 모듈 이름의 접두(HUB · GATE · REGISTRY)로 바뀌었고 번호는 그대로다 (docs/naming.md §5)
-            Pattern.compile("\\bE-(IDO|QS|IM|QIM)-[0-9]")
+            Pattern.compile("\\bE-(IDO|QS|IM|QIM)-[0-9]"),
+            // 2.0 PR-2.0-3c: 옮긴 API 경로 — 관리 API 의 기관 경로는 /api/v1/admin/services 로, SP 수신 API 는 /api/v1/sp 로 (docs/naming.md §5.2)
+            Pattern.compile("/api/v1/admin/agencies|/api/qim/sp")
     );
 
     /** Java 밖(yml·sh·compose·Helm·CI)에서는 환경변수 이름 자체를 금지한다 */

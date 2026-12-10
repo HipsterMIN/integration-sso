@@ -1,6 +1,6 @@
 # Idem 자체 SSO 기관 연동 — 개발자 레퍼런스
 
-> **명칭 안내** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. API 경로·오류 코드(`E-HUB-1xx`, `E-AGENCY-3xx`, `/api/v1/admin/agencies` 등)는 1.0 에서 **동결**됐고 개명은 2.0 이다(`CHANGELOG.md` [1.0.0]). 대응표: [docs/naming.md](naming.md) §3.
+> **명칭 안내** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. **2.0 에서 오류 코드의 접두와 관리 API 의 경로가 바뀌었다** — `E-IDO-…` · `E-QS-…` · `E-IM-…` 은 `E-HUB-…` · `E-GATE-…` · `E-REGISTRY-…` 로(번호는 같다), 관리 API 의 `/admin/agencies` 는 `/admin/services` 로. 헤더 `X-Agency-Code` · `X-Agency-Key`, JSON 필드 `agencyCode` · `qimUserId`, 기관용 경로 `/api/v1/agency/**` 는 그대로다 — agency 는 서비스(Service)의 굳은 이름이다. 대응표: [docs/naming.md](naming.md) §3 · §5.
 
 > **버전**: v2.0 (2026-09-27, Idem 1.0.1 기준 전면 재작성). v1.0(2026-05-17)의 회원 조회·매핑 API(`/api/v1/members/lookup`·`/link`), `ci_hash`·`qim_user_id` 컬럼, `identifierHash`(SHA-256(CI)) 기반 회원 전환은 **0.x 설계**이며 범용화 S4b(2026-09-10)에서 제거됐다. 이 문서에는 더 이상 없다.
 > **대상 독자**: 연동기관 백엔드 개발자, 운영기관의 연동 담당 개발자
@@ -103,7 +103,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 |---|---|---|---|
 | 기관 코드 (`X-Agency-Code`) | 전부 | 프로파일 `service.code` | 대문자·숫자·밑줄 |
 | OIDC issuer · client_id · client_secret | C | 프로파일이 곧 client 다 — `client_id` 는 서비스 코드. secret 은 운영기관이 `POST …/{code}/oidc-client/secret` 으로 발급하고 응답에 **한 번만** 나온다 | Discovery `{issuer}/.well-known/openid-configuration` |
-| 기관 API 키 (`X-Agency-Key`) | A·B, 이벤트 피드, SDK | `POST /api/v1/admin/agencies/{code}/rotate-key` 응답에 **한 번만** 노출(서버는 해시만 저장) | Handoff verify·issue, `/api/v1/agency/**` 전부에 필요 |
+| 기관 API 키 (`X-Agency-Key`) | A·B, 이벤트 피드, SDK | `POST /api/v1/admin/services/{code}/rotate-key` 응답에 **한 번만** 노출(서버는 해시만 저장) | Handoff verify·issue, `/api/v1/agency/**` 전부에 필요 |
 | 웹훅 서명 비밀 | 웹훅 수신 시 | 운영기관 | `X-Webhook-Signature` 검증용 |
 | HMAC 서명 비밀 (`X-Internal-Sig`) | 게이트웨이 API 사용 시 | 운영기관 | `IDEM_HUB_HMAC_SIG_REQUIRED=true` 인 설치본에서만 필수 |
 | CAST 공개키 | 기관 간 SSO 상대만 | `GET /api/v1/agency/cast/public-key` | Ed25519 |
@@ -116,7 +116,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 | Back-Channel Logout URI | C | `protocol.oidc.backchannelLogoutUri` — **공개 http(s) 호스트만** 허용(내부 IP·localhost 거부) |
 | 콜백 화이트리스트 | A | `protocol.endpoints.callbackWhitelist` — 여기 없는 `returnUrl` 은 400 `INVALID_RETURN_URL` / `E-AGENCY-304` |
 | 브리지·아파치게이트·SSO 진입 | A·B | `protocol.endpoints.bridge` · `apacheGate` · `ssoDomain` · `ssoEntry` |
-| 웹훅 수신 URL | 선택 | 기관 등록 API `webhookEndpoint`(`POST/PUT /api/v1/admin/agencies`) |
+| 웹훅 수신 URL | 선택 | 기관 등록 API `webhookEndpoint`(`POST/PUT /api/v1/admin/services`) |
 | 필요한 속성 | 전부 | `identity.attributes[]`(이메일·마스킹 성명 등). 요청하지 않은 속성은 오지 않는다 |
 | 허용 IP·mTLS | 선택 | `protocol.security.ipAllowlist`, `mtlsRequired` |
 
@@ -391,7 +391,7 @@ Idem 은 로그아웃·탈퇴·티켓 취소 같은 변화를 기관에 **밀어
 
 ### 8.1 웹훅 (Idem → 기관)
 
-운영기관이 기관 등록에 `webhookEndpoint` 를 넣으면 hub 가 HTTPS POST 한다. 서명 비밀(`signingSecret`)은 운영기관이 관리 콘솔(기관 상세 "웹훅 서명 비밀" 카드) 또는 `POST /api/v1/admin/agencies/{code}/webhook/rotate-secret` 으로 발급해 기관에 전달한다(1.1.1 — 서버에는 KMS 봉인값만 남고 원문은 응답에 한 번). 비밀이 없는 기관에는 발송되지 않는다. 회전하면 구 비밀은 즉시 무효이므로 수신기가 잠시 두 비밀을 받게 해 두면 무중단이다.
+운영기관이 기관 등록에 `webhookEndpoint` 를 넣으면 hub 가 HTTPS POST 한다. 서명 비밀(`signingSecret`)은 운영기관이 관리 콘솔(기관 상세 "웹훅 서명 비밀" 카드) 또는 `POST /api/v1/admin/services/{code}/webhook/rotate-secret` 으로 발급해 기관에 전달한다(1.1.1 — 서버에는 KMS 봉인값만 남고 원문은 응답에 한 번). 비밀이 없는 기관에는 발송되지 않는다. 회전하면 구 비밀은 즉시 무효이므로 수신기가 잠시 두 비밀을 받게 해 두면 무중단이다.
 
 ```
 POST {webhookEndpoint}

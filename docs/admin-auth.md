@@ -63,7 +63,7 @@ curl 로 (설치 확인·CI 스모크·개발 시드가 쓰는 `scripts/lib/admi
 
 ```bash
 SID=$(IDEM_ADMIN_PASSWORD='…' IDEM_ADMIN_NEW_PASSWORD='…' scripts/lib/admin-login.sh)   # 첫 로그인: 2단계 등록 + 비밀번호 변경
-curl http://localhost:8083/api/v1/admin/agencies -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: cli'
+curl http://localhost:8083/api/v1/admin/services -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: cli'
 ```
 
 ## 4. 인가 매트릭스 (`AdminAuthorization`)

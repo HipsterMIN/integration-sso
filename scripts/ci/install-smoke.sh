@@ -71,7 +71,7 @@ for p in '/realms/idem/.well-known/openid-configuration' '/realms/idem/protocol/
 done
 
 echo "②′ 관리자 로그인 (S7 — 관리 API 는 세션 + 2단계 뒤에 있다)"
-code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/api/v1/admin/agencies" -H 'X-Admin-Id: install-smoke')
+code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/api/v1/admin/services" -H 'X-Admin-Id: install-smoke')
 [ "$code" = "401" ] && ok "무인증(종전 X-Admin-Id) 관리 API 는 401" || fail "무인증 관리 API 가 $code"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/actuator/flyway")
 if [ "$HUB_MGMT_URL" = "$HUB_URL" ]; then
@@ -174,7 +174,7 @@ JSON
 )
 code=$(curl -s -o /tmp/smoke-put-ho.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/services/$HO_CODE/profile" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
 [ "$code" = "200" ] || [ "$code" = "201" ] && ok "Handoff 프로파일 PUT $code" || fail "Handoff 프로파일 PUT $code: $(cat /tmp/smoke-put-ho.json)"
-agency_key=$(curl -sf -X POST "$HUB_URL/api/v1/admin/agencies/$HO_CODE/rotate-key" "${adm[@]}" | jq -r '.newApiKey')
+agency_key=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$HO_CODE/rotate-key" "${adm[@]}" | jq -r '.newApiKey')
 [ -n "$agency_key" ] && [ "$agency_key" != "null" ] && ok "기관 API 키 발급" || fail "rotate-key 실패"
 jar=$(mktemp)
 loc="$HUB_URL/api/v1/handoff/login?service=$HO_CODE&callback=https%3A%2F%2Fagency.example.org%2Fcb&provider=MOCK&state=smoke-state"
@@ -217,30 +217,30 @@ body=$(cat <<JSON
  "callbackWhitelist":["https://wh.example.org/cb"],"webhookEndpoint":"https://wh.example.org/hook","webhookEnabled":true}
 JSON
 )
-code=$(curl -s -o /tmp/smoke-wh.json -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/agencies" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
+code=$(curl -s -o /tmp/smoke-wh.json -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/services" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
 case "$code" in
   200|201) ok "웹훅 기관 등록 $code" ;;
-  *) code=$(curl -s -o /tmp/smoke-wh.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/agencies/$WH_CODE" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
+  *) code=$(curl -s -o /tmp/smoke-wh.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/services/$WH_CODE" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
      [ "$code" = "200" ] && ok "웹훅 기관 갱신(재실행) $code" || fail "웹훅 기관 등록·갱신 실패 $code: $(cat /tmp/smoke-wh.json)" ;;
 esac
-st=$(curl -sf "$HUB_URL/api/v1/admin/agencies/$WH_CODE/webhook" "${adm[@]}") || fail "웹훅 상태 조회 실패"
+st=$(curl -sf "$HUB_URL/api/v1/admin/services/$WH_CODE/webhook" "${adm[@]}") || fail "웹훅 상태 조회 실패"
 [ "$(echo "$st" | jq -r .configured)" = "true" ] && [ "$(echo "$st" | jq -r .webhookEnabled)" = "true" ] && ok "웹훅 설정 있음 (endpoint=$(echo "$st" | jq -r .endpointUrl))" || fail "웹훅 설정 없음: $st"
-rot=$(curl -sf -X POST "$HUB_URL/api/v1/admin/agencies/$WH_CODE/webhook/rotate-secret" "${adm[@]}") || fail "서명 비밀 회전 실패"
+rot=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$WH_CODE/webhook/rotate-secret" "${adm[@]}") || fail "서명 비밀 회전 실패"
 sec=$(echo "$rot" | jq -r .signingSecret); fp=$(echo "$rot" | jq -r .fingerprint)
 [ ${#sec} -ge 32 ] && [ ${#fp} -eq 8 ] && ok "서명 비밀 회전 (길이 ${#sec}, 지문 $fp)" || fail "회전 응답 이상: $rot"
 exp=$(printf '%s' "$sec" | sha256sum | cut -c1-8)
 [ "$fp" = "$exp" ] && ok "지문 = SHA-256(비밀) 앞 8자" || fail "지문 불일치: $fp != $exp"
-st=$(curl -sf "$HUB_URL/api/v1/admin/agencies/$WH_CODE/webhook" "${adm[@]}") || fail "웹훅 상태 조회 실패"
+st=$(curl -sf "$HUB_URL/api/v1/admin/services/$WH_CODE/webhook" "${adm[@]}") || fail "웹훅 상태 조회 실패"
 [ "$(echo "$st" | jq -r .sealed)" = "true" ] && [ "$(echo "$st" | jq -r .fingerprint)" = "$fp" ] && ok "상태: 봉인됨 · 지문 일치 · 회전 시각 $(echo "$st" | jq -r .secretRotatedAt)" || fail "상태 이상: $st"
 echo "$st" | grep -q "$sec" && fail "상태 응답에 비밀 원문이 있다" || ok "상태 응답에 원문 없음"
 unset sec
 
 echo "⑧c 할당 관리·기관 목록 페이징 (1.1.1 G1-3 — hub 관리 API → idem-authz, 테넌트 범위·감사)"
-lst=$(curl -sf "$HUB_URL/api/v1/admin/agencies?page=0&size=1" "${adm[@]}") || fail "기관 목록(페이징) 조회 실패"
+lst=$(curl -sf "$HUB_URL/api/v1/admin/services?page=0&size=1" "${adm[@]}") || fail "기관 목록(페이징) 조회 실패"
 [ "$(echo "$lst" | jq -r .size)" = "1" ] && [ "$(echo "$lst" | jq '.items|length')" = "1" ] && [ "$(echo "$lst" | jq -r .total)" -ge 2 ] \
   && ok "기관 목록 봉투 {items,page,size,total} (총 $(echo "$lst" | jq -r .total), size=1 → 1건)" || fail "기관 목록 봉투 이상: $lst"
 q=$(printf '%s' "$HO_CODE" | tr 'A-Z' 'a-z')   # 대소문자 무시 부분 일치
-lst=$(curl -sf "$HUB_URL/api/v1/admin/agencies?q=$q&size=10" "${adm[@]}") || fail "기관 검색 실패"
+lst=$(curl -sf "$HUB_URL/api/v1/admin/services?q=$q&size=10" "${adm[@]}") || fail "기관 검색 실패"
 echo "$lst" | jq -e --arg c "$HO_CODE" '[.items[].agencyCode] | index($c)' >/dev/null && ok "기관 검색 q=$q → $HO_CODE" || fail "기관 검색 결과에 $HO_CODE 없음: $(echo "$lst" | jq -c '[.items[].agencyCode]')"
 AS_SVC="$HUB_URL/api/v1/admin/services/$HO_CODE"
 AS_USER="smoke-user-$(date +%s)"

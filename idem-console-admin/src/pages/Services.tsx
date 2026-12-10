@@ -6,7 +6,7 @@ import { canWrite, useAuth } from '../auth';
 import { href, navigate } from '../router';
 import { ErrorBox, Section, fmt } from '../ui';
 
-/** 1.1.1 G1-3 — 서버 페이징·검색(GET /agencies?page&size&q). 한 페이지 50, 검색은 코드·이름 부분 일치(대소문자 무시) */
+/** 1.1.1 G1-3 — 서버 페이징·검색(GET /services?page&size&q). 한 페이지 50, 검색은 코드·이름 부분 일치(대소문자 무시) */
 export function Services() {
   const { me } = useAuth();
   const [data, setData] = useState<AgencyPage | null>(null);

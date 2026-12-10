@@ -3,7 +3,7 @@
 # 관리자 로그인 (S7) — hub 관리 API 는 관리자 세션 + 2단계(TOTP) 뒤에 있다. 이 스크립트가 로그인해 세션 쿠키 값을 stdout 에 낸다.
 #
 #   SID=$(scripts/lib/admin-login.sh)
-#   curl "$HUB_URL/api/v1/admin/agencies" -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: cli'
+#   curl "$HUB_URL/api/v1/admin/services" -H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: cli'
 #
 #   HUB_URL                     hub 주소 (기본 http://localhost:8083)
 #   IDEM_ADMIN_USERNAME         기본 admin
