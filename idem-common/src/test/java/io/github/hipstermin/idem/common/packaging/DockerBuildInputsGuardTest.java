@@ -65,6 +65,30 @@ class DockerBuildInputsGuardTest {
     }
 
     @Test
+    @DisplayName("gradlew 는 재시도 스크립트로 감싸 부른다 — 저장소의 일시 오류(Maven Central 429)에 이미지 빌드가 죽지 않는다")
+    void gradleCallsGoThroughTheRetryScript() throws IOException {
+        assertThat(Files.isRegularFile(ROOT.resolve(RETRY_SCRIPT))).as("%s 가 없다", RETRY_SCRIPT).isTrue();
+        List<String> problems = new ArrayList<>();
+        for (Path f : gradleDockerfiles()) {
+            String name = ROOT.relativize(f).toString().replace('\\', '/');
+            String text = Files.readString(f, StandardCharsets.UTF_8);
+            if (!copies(text, RETRY_SCRIPT)) problems.add(name + " — COPY " + RETRY_SCRIPT + " 가 없다");
+            for (String bare : bareGradleCalls(text)) problems.add(name + " — 재시도 없이 부른다: " + bare);
+        }
+        assertThat(problems).as("이미지 빌드의 Gradle 호출이 재시도 없이 돈다(2.0 fix-7):\n" + String.join("\n", problems)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("가드가 실제로 본다 — 재시도 없는 호출을 가른다")
+    void retryGuardIsNotVacuous() {
+        assertThat(bareGradleCalls("RUN ./gradlew :a:bootJar\n")).hasSize(1);
+        assertThat(bareGradleCalls("RUN x && \\\n    ./gradlew :a:bootJar \\\n")).hasSize(1);
+        assertThat(bareGradleCalls("    sh /usr/local/bin/gradle-retry.sh ./gradlew :a:bootJar \\\n")).isEmpty();
+        assertThat(bareGradleCalls("#   ./gradlew :a:bootJar -x test\n")).isEmpty();                                  // 주석
+        assertThat(bareGradleCalls("COPY gradlew .\nRUN chmod +x gradlew\n")).isEmpty();                              // 부르는 것이 아니다
+    }
+
+    @Test
     @DisplayName("가드가 실제로 본다 — COPY 판정이 예시 문장을 가른다")
     void guardIsNotVacuous() {
         assertThat(copies("COPY gradlew .\nCOPY lombok.config .\n", "lombok.config")).isTrue();
@@ -73,6 +97,20 @@ class DockerBuildInputsGuardTest {
         assertThat(copies("# COPY lombok.config .\nCOPY build.gradle.kts .\n", "lombok.config")).isFalse();   // 주석은 아니다
         assertThat(copies("COPY idem-common/build.gradle.kts idem-common/\n", "build.gradle.kts")).isFalse();    // 모듈의 것은 아니다
         assertThat(copies("COPY --from=builder /workspace/lombok.config ./\n", "lombok.config")).isFalse();       // 다른 단계에서 가져오는 것은 아니다
+    }
+
+    /** Gradle 호출을 감싸는 재시도 스크립트 — 빌드 컨텍스트 루트에서 본 경로. */
+    private static final String RETRY_SCRIPT = "scripts/ci/gradle-retry.sh";
+
+    /** 주석이 아닌 줄의 {@code ./gradlew} 호출 가운데 재시도 스크립트를 거치지 않는 것. */
+    private static List<String> bareGradleCalls(String dockerfile) {
+        List<String> bare = new ArrayList<>();
+        for (String line : dockerfile.split("\\R")) {
+            String t = line.strip();
+            if (t.startsWith("#") || !t.contains("./gradlew ")) continue;
+            if (!t.contains("gradle-retry.sh ./gradlew ")) bare.add(t);
+        }
+        return bare;
     }
 
     /** 줄 머리의 {@code COPY <input> ...} — 빌드 컨텍스트 루트에서 그 파일을 복사한다. */

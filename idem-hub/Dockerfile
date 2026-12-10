@@ -49,6 +49,8 @@ COPY build.gradle.kts .
 # Lombok 설정도 빌드 입력이다 — @Jacksonized 가 Jackson 3(tools.jackson) 애너테이션을 만들게 한다.
 # 빠지면 Lombok 이 Jackson 2 의 것을 만들어 컴파일이 깨진다(2.0 PR-2.0-1b-3. DockerBuildInputsGuardTest 가 지킨다).
 COPY lombok.config .
+# 저장소의 일시 오류(Maven Central 429 등)에 Gradle 호출을 다시 시도한다 — 진짜 실패는 바로 끝난다(2.0 fix-7. DockerBuildInputsGuardTest 가 지킨다)
+COPY scripts/ci/gradle-retry.sh /usr/local/bin/gradle-retry.sh
 # settings.gradle.kts include() 한 모든 모듈의 빌드 스크립트 — Gradle 설정 평가에 필요.
 # (목표 모듈 외의 src 는 Stage 2 에서 복사하지 않으므로 컨텍스트 크기는 최소화됨.)
 COPY idem-common/build.gradle.kts idem-common/
@@ -71,7 +73,7 @@ COPY editions/idem-kr-registry/build.gradle.kts editions/idem-kr-registry/
 # BuildKit 캐시 마운트: ~/.gradle 재사용으로 빌드 시간 단축
 RUN --mount=type=cache,target=/root/.gradle \
     chmod +x gradlew && \
-    ./gradlew :idem-hub:dependencies --no-daemon --quiet || true
+    sh /usr/local/bin/gradle-retry.sh ./gradlew :idem-hub:dependencies --no-daemon --quiet || true
 
 # ── Stage 2: Build ────────────────────────────────────────────────────────────
 FROM deps AS builder
@@ -94,7 +96,7 @@ COPY --from=vendor-libs / /workspace/vendor-libs/
 RUN --mount=type=cache,target=/root/.gradle \
     if [ "$IDEM_EDITION" = "kr" ]; then MODULE=idem-kr-hub; MODULE_DIR=editions/idem-kr-hub; else MODULE=idem-hub; MODULE_DIR=idem-hub; fi && \
     echo "IDEM_EDITION=$IDEM_EDITION -> :$MODULE:bootJar (vendor-libs: $(ls /workspace/vendor-libs | grep -c '\.jar$' || true) jar)" && \
-    ./gradlew :$MODULE:bootJar \
+    sh /usr/local/bin/gradle-retry.sh ./gradlew :$MODULE:bootJar \
         -PvendorLibsDir=/workspace/vendor-libs \
         -x test \
         --no-daemon \

@@ -6,6 +6,14 @@
 
 _(1.2.0 뒤의 변경은 여기에 — 2.0 개발: `docs/post-1.0-plan.md` §6)_
 
+### 2.0 · PR-2.0-fix-7 — 이미지 빌드가 저장소의 일시 오류에 다시 시도한다 (2026-12-10)
+
+- **이미지 빌드의 Gradle 호출이 일시 오류에 다시 시도한다.** 의존성을 받는 저장소(Maven Central · Gradle 플러그인 포털)가 429(요청 과다) · 5xx · 시간 초과 · 연결 끊김으로 답하면 쉬었다가 다시 한다 — 네 번까지, 20초부터 두 배씩. 받은 것은 Gradle 캐시에 남아 이어서 받는다. 컴파일 오류 같은 진짜 실패는 다시 하지 않고 바로 끝낸다.
+- **어디에**: Gradle 을 부르는 Dockerfile 일곱(gate · hub · registry · authz · relay · tenant-sample · KR 포털 optionA)이 `scripts/ci/gradle-retry.sh` 로 감싸 부른다. `compose --build` 로 이미지를 빌드하는 설치에도 같은 보호가 간다.
+- **왜**: CI 의 `Docker Build Check` 가 Maven Central 의 429 로 네 번 실패했다. 실패한 잡만 재실행하면 초록이었다.
+- **가드**: `DockerBuildInputsGuardTest` 가 감싸지 않은 Gradle 호출과 스크립트를 복사하지 않는 Dockerfile 을 막는다.
+- 제품 코드 · 설정 · API · DB 변경 없음.
+
 ### 2.0 · PR-2.0-2j — PKCE 를 서비스별로 끌 수 있다 (2026-12-10)
 
 - **프로파일 항목 `protocol.oidc.requirePkce`**(불 값, 기본 true). PKCE(S256)는 기본으로 필수 그대로다. `false` 로 적은 서비스는 `code_challenge` 없는 인가 요청도 받는다 — PKCE 를 보내지 못하는 RP 를 위한 것이다.
