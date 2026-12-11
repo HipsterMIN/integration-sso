@@ -3,7 +3,6 @@ Ingress — 호스트는 global.publicUrl 에서 뽑는다.
   gate    : 기관 브라우저·RP 가 보는 SSO 주소 (표준 OIDC 의 issuer — 발급 엔드포인트가 여기에 있다)
   hub     : 로그인 프런트·Handoff·브로커 콜백 등 hub 공개 API
   console : 관리 콘솔 (관리자만 — annotations 로 IP 제한 권장)
-  krPortal: KR 에디션 회원 포털
 */ -}}
 {{- if .Values.ingress.enabled }}
 {{- $ing := .Values.ingress }}
@@ -11,7 +10,6 @@ Ingress — 호스트는 global.publicUrl 에서 뽑는다.
 {{- if .Values.gate.enabled }}{{ $hosts = append $hosts (dict "host" (include "idem.host" .Values.global.publicUrl.gate) "svc" "idem-gate" "port" 8081) }}{{ end }}
 {{- if .Values.hub.enabled }}{{ $hosts = append $hosts (dict "host" (include "idem.host" .Values.global.publicUrl.hub) "svc" "idem-hub" "port" 8083) }}{{ end }}
 {{- if .Values.consoleAdmin.enabled }}{{ $hosts = append $hosts (dict "host" (include "idem.host" .Values.global.publicUrl.console) "svc" "idem-console-admin" "port" 80) }}{{ end }}
-{{- if .Values.krPortal.enabled }}{{ $hosts = append $hosts (dict "host" (include "idem.host" .Values.global.publicUrl.krPortal) "svc" "idem-kr-portal" "port" 80) }}{{ end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

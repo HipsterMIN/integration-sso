@@ -118,7 +118,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 | 브리지·아파치게이트·SSO 진입 | A·B | `protocol.endpoints.bridge` · `apacheGate` · `ssoDomain` · `ssoEntry` |
 | 웹훅 수신 URL | 선택 | 기관 등록 API `webhookEndpoint`(`POST/PUT /api/v1/admin/services`) |
 | 필요한 속성 | 전부 | `identity.attributes[]`(이메일·마스킹 성명 등). 요청하지 않은 속성은 오지 않는다 |
-| 허용 IP·mTLS | 선택 | `protocol.security.ipAllowlist`, `mtlsRequired` |
+| 허용 IP·mTLS | — | 프로파일 항목이 없다(2.0 에서 뺐다 — 선언만 있고 동작이 없었다). IP 제한과 mTLS 는 앞단(리버스 프록시 · Ingress)에서 건다 |
 
 ### 4.3 개발팀 체크리스트
 

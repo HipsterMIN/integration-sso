@@ -29,8 +29,10 @@ import tools.jackson.databind.annotation.JsonSerialize;
  * (S3·S4 에서 읽기 경로를 프로파일로 옮긴다).
  *
  * <p>동작을 갖는 필드: 컬럼 대응 항목(S2) · {@code policy.*}(S3 정책 엔진) · {@code identity.*}(S4 식별자·속성 계약).
- * {@code protocol.security}, {@code policy.session}, {@code limits.tps}, {@code ui} 는 아직 저장·조회만 되고
- * 뒤 단계(S6·S7)에서 의미를 갖는다.
+ *
+ * <p>2.0(PR-2.0-4a)에서 뺀 것: {@code protocol.security}({@code ipAllowlist} · {@code mtlsRequired})와
+ * {@code ui}({@code brandName} · {@code logoUrl} · {@code locale}). 선언만 있고 읽는 코드가 없었다 — 설정해도 아무 일이 없는 항목을
+ * 제품에 두지 않는다. 저장된 문서에 그 키가 남아 있으면 읽을 때 버려진다(모르는 속성).
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Builder(toBuilder = true)
@@ -41,7 +43,6 @@ public record ServiceProfile(
         Identity identity,
         Policy policy,
         Limits limits,
-        Ui ui,
         Consent consent) {
 
     public static final int SCHEMA_VERSION = 1;
@@ -70,7 +71,7 @@ public record ServiceProfile(
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Builder(toBuilder = true)
-    public record Protocol(IntegrationType type, Endpoints endpoints, Security security, Oidc oidc, Scim scim) {
+    public record Protocol(IntegrationType type, Endpoints endpoints, Oidc oidc, Scim scim) {
         @JsonIgnore
         public IntegrationType typeOrDefault() {
             return type != null ? type : IntegrationType.DEFAULT;
@@ -140,10 +141,6 @@ public record ServiceProfile(
     @Builder(toBuilder = true)
     /** D3: {@code ssoEntry} — CAST(기관 간 SSO) 진입점. 종전에는 코드가 기관 코드로 URL 을 지어냈다(고정 도메인). */
     public record Endpoints(List<String> callbackWhitelist, String bridge, String apacheGate, String ssoDomain, String ssoEntry) {}
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    @Builder(toBuilder = true)
-    public record Security(Boolean mtlsRequired, List<String> ipAllowlist) {}
 
     /**
      * 식별자·속성 계약 (S4).
@@ -266,10 +263,6 @@ public record ServiceProfile(
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Builder(toBuilder = true)
     public record Limits(Integer tps, Integer daily) {}
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    @Builder(toBuilder = true)
-    public record Ui(String brandName, String logoUrl, String locale) {}
 
     /**
      * 1.1 동의 카탈로그 (플랜 §5 #8) — 켜면 코어 로그인 프런트가 발급 전에 registry 카탈로그(플랫폼 공통 + 이 서비스 전용)의

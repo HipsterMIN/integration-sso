@@ -28,7 +28,7 @@ class AdminTenantScopeTest {
 
     private static ServiceProfile profileOf(String code, String tenant) {
         return new ServiceProfile(1, new ServiceProfile.Service(code, code, ServiceProfile.ServiceStatus.ACTIVE, tenant),
-                null, null, null, null, null, null);
+                null, null, null, null, null);
     }
 
     @Test

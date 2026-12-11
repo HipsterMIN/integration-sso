@@ -4,9 +4,6 @@ Idem {{ .Chart.AppVersion }} — 에디션 {{ .Values.global.edition }} — 릴�
   SSO(gate, 표준 OIDC issuer)   : {{ .Values.global.publicUrl.gate }}   (경로 없이 — client_id 는 서비스 코드)
   hub                          : {{ .Values.global.publicUrl.hub }}
   관리 콘솔                     : {{ .Values.global.publicUrl.console }}
-{{- if .Values.krPortal.enabled }}
-  KR 회원 포털                  : {{ .Values.global.publicUrl.krPortal }}
-{{- end }}
 {{- if not .Values.ingress.enabled }}
   (ingress.enabled=false — 위 주소로 트래픽을 보내는 Ingress/LB 는 따로 만든다)
 {{- end }}

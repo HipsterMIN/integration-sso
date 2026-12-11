@@ -8,7 +8,7 @@
 | ☐ | 기관 요구 | 프로파일 | 확인 |
 |---|---|---|---|
 | ☐ | "OIDC 로 붙겠다" | `protocol.type=OIDC_RP` + `protocol.oidc.*` | Discovery → RP 로그인 |
-| ☐ | "Handoff(티켓) 방식으로 붙겠다" | `protocol.type=DIRECT\|BRIDGE\|APACHE_GATE\|INTERNAL_SSO`, `protocol.endpoints`, `protocol.security`. 브라우저 진입은 1.1 코어 로그인 프런트 `GET {hub}/api/v1/handoff/login?service=&callback=&state=`(개발자 가이드 §6.1) | `idem-tenant-sample` `/agency/login` · 스모크 ⑦b |
+| ☐ | "Handoff(티켓) 방식으로 붙겠다" | `protocol.type=DIRECT\|BRIDGE\|APACHE_GATE\|INTERNAL_SSO`, `protocol.endpoints`. 브라우저 진입은 1.1 코어 로그인 프런트 `GET {hub}/api/v1/handoff/login?service=&callback=&state=`(개발자 가이드 §6.1) | `idem-tenant-sample` `/agency/login` · 스모크 ⑦b |
 | ☐ | "레거시 WAS 라 코드 수정이 어렵다" | Handoff 프로파일(`DIRECT`) + 콜백 서블릿 1개에서 verify 호출, 또는 `APACHE_GATE`(웹서버 단). `idem-agent` 는 1.0.x 서버에 검증 API 가 없어 **미지원**(1.1 에서 별도 저장소로 분리) | `docs/sso-agency-developer-guide.md` §6·§10 |
 | ☐ | "본인인증은 NICE 만 / 간편인증도" | `policy.allowedProviders` (제공자 코드) | 시뮬레이션 `providerCode` |
 | ☐ | "L3(전자서명) 필수" / "재인증 규칙" | `policy.minAuthLevel`, `policy.rules[]` | 시뮬레이션 `authLevel` |
@@ -18,12 +18,12 @@
 | ☐ | "사용자 식별자를 다른 기관과 공유하지 말 것" | `identity.subjectScheme=PAIRWISE_HMAC`(기본) | 두 기관의 `sub` 가 다르다 |
 | ☐ | "세션 30분, 동시 1개" | `policy.session.idleMinutes/absoluteMinutes/concurrent` | 두 브라우저 로그인 |
 | ☐ | "점검 시간에는 차단" | `policy.maintenance[]` | 시뮬레이션 `at` |
-| ☐ | "콜백은 우리 도메인만, mTLS, IP 제한" | `protocol.security` · `protocol.oidc.redirectUris` — **주의(2026-12-08)**: 콜백 주소의 대조는 된다. `protocol.security` 의 `ipAllowlist` · `mtlsRequired` 는 스키마에만 있고 본 코드에서 쓰이지 않는다(구현하거나 뺀다 — `status-report.md` §5) | 다른 redirect_uri 로 400 |
+| ☐ | "콜백은 우리 도메인만, mTLS, IP 제한" | 콜백 주소는 `protocol.endpoints.callbackWhitelist` · `protocol.oidc.redirectUris` 로 대조한다. **mTLS 와 IP 제한은 제품에 없다** — 프로파일의 `protocol.security`(`ipAllowlist` · `mtlsRequired`)는 선언만 있고 동작이 없어 2.0 에서 뺐다(PR-2.0-4a). 필요하면 앞단(리버스 프록시 · Ingress)에서 건다 | 다른 redirect_uri 로 400 |
 | ☐ | "초당 50건 제한" | `limits.tps`, `limits.daily` | 넘기면 429 |
 | ☐ | "우리 기관 사용자만 / 특정 그룹만" | `policy.assignment.required=true` (+ `selfSignup`) → authz 할당 | 미할당 사용자 `E-HUB-120` |
 | ☐ | "역할(관리자·심사자)을 SSO 가 내려줬으면" | authz 앱 역할 → 어설션/`idem_roles` 클레임 (S8-b) | 클레임 확인 |
 | ☐ | "로그아웃하면 우리 세션도 끊어 달라" | `protocol.oidc.backchannelLogoutUri` / Handoff 는 웹훅 | RP 백채널 수신 로그 |
-| ☐ | "로고·기관명 표시" | `ui.brandName`, `ui.logoUrl`, `ui.locale` — **주의(2026-12-08)**: 스키마에만 있고 본 코드에서 쓰이지 않는다(구현하거나 뺀다 — `status-report.md` §5) | 로그인 화면 |
+| ☐ | "로고·기관명 표시" | **제품에 없다** — 프로파일의 `ui`(`brandName` · `logoUrl` · `locale`)는 선언만 있고 동작이 없어 2.0 에서 뺐다(PR-2.0-4a). 로그인 화면은 설치본 공통이다 | — |
 | ☐ | "우리 기관 관리자가 직접 설정하고 싶다" | Tenant 분리 + `POLICY_ADMIN` 계정(Tenant 범위) | `docs/admin-auth.md` |
 | ☐ | "기존 회원 계정과 자동으로 이어 달라" | 기관 측 첫 로그인 연결(이메일·사번 클레임, `sso-agency-integration-guide.md` §5) · KR: 일회성 회원 이관 `scripts/kr-member-import` | 연결 뒤 같은 `sub` |
 | ☐ | "특수 규칙(특정 회원 유형만)" | `policy.rules[{type=CUSTOM…}]` → `PolicyRule` SPI 플러그인 | 시뮬레이션 `decisions` |

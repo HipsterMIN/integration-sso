@@ -76,8 +76,7 @@ class ServiceProfileIntegrationTest extends IntegrationTestBase {
                  "protocol":{"type":"BRIDGE","endpoints":{"bridge":"https://bridge.example.org/push","callbackWhitelist":["https://tenant.example.org/cb"]}},
                  "identity":{"attributes":["name_masked"],"attributeMapping":{"name_masked":"userNm"}},
                  "policy":{"minAuthLevel":"L2","policyVersion":"1.2","session":{"idleMinutes":20}},
-                 "limits":{"daily":12345},
-                 "ui":{"brandName":"기관 S2"}}
+                 "limits":{"daily":12345,"tps":7}}
                 """.formatted(code);
 
         ResponseEntity<String> res = put(code, body);
@@ -103,9 +102,9 @@ class ServiceProfileIntegrationTest extends IntegrationTestBase {
                 "SELECT COUNT(*) FROM idem_hub.agency_meta_history WHERE agency_code = ?", Integer.class, code);
         assertThat(history).isEqualTo(1);
 
-        // GET — 프로파일 전용 항목(ui·session·mapping)이 그대로 돌아온다
+        // GET — 프로파일 전용 항목(tps·session·mapping)이 그대로 돌아온다
         JsonNode fetched = json(get(code));
-        assertThat(fetched.at("/ui/brandName").asText()).isEqualTo("기관 S2");
+        assertThat(fetched.at("/limits/tps").asInt()).isEqualTo(7);
         assertThat(fetched.at("/policy/session/idleMinutes").asInt()).isEqualTo(20);
         assertThat(fetched.at("/identity/attributeMapping/name_masked").asText()).isEqualTo("userNm");
     }
@@ -168,10 +167,10 @@ class ServiceProfileIntegrationTest extends IntegrationTestBase {
         assertThat(synthesized.at("/protocol/type").asText()).isEqualTo("DIRECT");
         assertThat(synthesized.at("/service/name").asText()).isEqualTo("레거시 기관");
 
-        // 프로파일로 ui 를 채운 뒤
+        // 프로파일에만 있는 항목(tps)을 채운 뒤
         ResponseEntity<String> res = put(code, """
                 {"schemaVersion":1,"service":{"code":"%s","name":"레거시 기관"},
-                 "protocol":{"type":"DIRECT"},"policy":{"minAuthLevel":"L1"},"ui":{"brandName":"보존돼야 함"}}
+                 "protocol":{"type":"DIRECT"},"policy":{"minAuthLevel":"L1"},"limits":{"tps":7}}
                 """.formatted(code));
         assertThat(res.getStatusCode().value()).isEqualTo(200);
 
@@ -184,10 +183,10 @@ class ServiceProfileIntegrationTest extends IntegrationTestBase {
         JsonNode after = json(get(code));
         assertThat(after.at("/service/name").asText()).isEqualTo("도메인 경로로 변경");
         assertThat(after.at("/policy/minAuthLevel").asText()).isEqualTo("L3");
-        assertThat(after.at("/ui/brandName").asText()).isEqualTo("보존돼야 함");
+        assertThat(after.at("/limits/tps").asInt()).as("보존돼야 한다").isEqualTo(7);
         // PostgreSQL 이 돌려주는 jsonb 원문은 공백이 정규화되므로 파싱해서 비교
         JsonNode stored = objectMapper.readTree(jpaRepository.findById(code).orElseThrow().getProfile());
-        assertThat(stored.at("/ui/brandName").asText()).isEqualTo("보존돼야 함");
+        assertThat(stored.at("/limits/tps").asInt()).as("보존돼야 한다").isEqualTo(7);
     }
 
     @Test

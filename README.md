@@ -14,7 +14,7 @@
 | `idem-authz` | 연합 인가 — 역할 원장(SoR), SCIM 2.0 Groups, 만료·회수 전파 | 8086 |
 | `idem-relay` | Transactional Outbox 분산 릴레이 배치 (ShedLock) | 8090 |
 | `idem-console-admin` | 관리 콘솔 (React + Vite, S7) — 관리자 로그인(2단계)·기관 온보딩·OIDC client·감사·관리자 관리 | 3001 |
-| `editions/idem-kr-portal` | KR 에디션 회원 포털 (구 `idem-console`, React SPA) | 3002 |
+| `editions/idem-kr-portal` | KR 에디션 회원 포털 (구 `idem-console`, React SPA) — **2.0.0 의 설치본 · 지원 범위 밖**(코드만 남긴다) | — |
 | `idem-sdk-java` | 테넌트(기관)측 Java 8+ SDK — 핸드오프 티켓 검증, HMAC | — |
 | `idem-tenant-sample` | 참조 테넌트 앱 (PoC·E2E용) | 8084 |
 | `idem-common` | 공통 라이브러리 | — |
@@ -23,7 +23,7 @@
 > **개발 중(2.0)**: gate 가 OIDC 발급 엔진이 되고 Keycloak 을 뺀다(ADR-016). **main 에는 Keycloak 이 없다**(2026-12-09 — 코드 · 설치본 · CI 에서 걷어냈다). 아직 출시하지 않았다 — 순서와 진행은 [`docs/post-1.0-plan.md`](docs/post-1.0-plan.md) §0.2 · §9, 기능별 상태는 [`docs/status-report.md`](docs/status-report.md)(2026-12-08 중간 점검)
 > **1.0 문서**: 설치 [`docs/install.md`](docs/install.md)(compose) · [`infra/helm/idem/README.md`](infra/helm/idem/README.md)(Helm) · 입력값 [`docs/install-inputs.md`](docs/install-inputs.md) · 매뉴얼 [`docs/manuals/`](docs/manuals/README.md)(설치·관리자·제품 설명·시험 항목표) · 온보딩 [`docs/onboarding-guide.md`](docs/onboarding-guide.md) · 요구사항 [`docs/requirements-checklist.md`](docs/requirements-checklist.md) · 관리자 인증 [`docs/admin-auth.md`](docs/admin-auth.md) · 개명 [`docs/naming.md`](docs/naming.md)
 > **계획**: 범용화 [`docs/generalization-plan.md`](docs/generalization-plan.md)(S1~S9 완료) · 인증 [`docs/execution-plan.md`](docs/execution-plan.md)(P3 GS 착수) · GS 시작 [`docs/certification/gs-kickoff.md`](docs/certification/gs-kickoff.md)
-> **에디션**: core(Idem SSO + IM) · kr(코어 + KR 에디션 — SMES 회원·NICE/Any-ID 플러그인·회원 포털). 이미지 `<tag>-<edition>`
+> **에디션**: core(Idem SSO + IM) · kr(코어 + KR 에디션 — SMES 회원·NICE/Any-ID 플러그인. 회원 포털은 2.0.0 의 설치본에 없다). 이미지 `<tag>-<edition>`
 > **문서 안내**: [`docs/README.md`](docs/README.md) — 2026-05-22 정리 결과 반영
 
 ---
@@ -64,7 +64,7 @@
 
 | 버전 | PR | 주요 내용 |
 |------|----|---------|
-| **2.0 (개발 중)** | #299 이후 | **Keycloak 제거 — gate 가 발급 엔진이 된다.** Spring Boot 4.2.0 · Jackson 3, 자체 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 인가 상태 · 로그인 위임 · 로그아웃 · 감사 · 요청 한도), 이용자용 아이디/비밀번호 로그인, 설치본 전환, Keycloak 제거(코드 · 설치본 · CI), 적합성 대조 프로브, 호환 계층 제거와 개명(오류 코드의 접두 `E-HUB` · `E-GATE` · `E-REGISTRY`, 관리 API 의 `/admin/services`), PKCE 의 서비스별 선택(기본은 필수)이 main 에 있다(순서의 6단계 끝). 재시험과 공식 적합성 시험이 남았다 — [`docs/post-1.0-plan.md`](docs/post-1.0-plan.md) §0.2 |
+| **2.0 (개발 중)** | #299 이후 | **Keycloak 제거 — gate 가 발급 엔진이 된다.** Spring Boot 4.2.0 · Jackson 3, 자체 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 인가 상태 · 로그인 위임 · 로그아웃 · 감사 · 요청 한도), 이용자용 아이디/비밀번호 로그인, 설치본 전환, Keycloak 제거(코드 · 설치본 · CI), 적합성 대조 프로브, 호환 계층 제거와 개명(오류 코드의 접두 `E-HUB` · `E-GATE` · `E-REGISTRY`, 관리 API 의 `/admin/services`), PKCE 의 서비스별 선택(기본은 필수)이 main 에 있다(순서의 6단계 끝). 7단계(재시험 · 동결)를 시작했다 — 동결 범위 정리(KR 회원 포털과 선언만 있던 프로파일 항목을 뺐다). 적대적 점검 · 문서 재작성 · 재시험과 공식 적합성 시험이 남았다 — [`docs/post-1.0-plan.md`](docs/post-1.0-plan.md) §0.2 |
 | **v1.2.0** | #292~#298 | **Keycloak 을 쓰는 마지막 판** — Keycloak 24.0 → 26.8.2(설치본의 환경변수 계약 · 관리 API 강화 대응), 설치 realm 정리, `snappy-java` 보안 패치, 방향 전환 기록(ADR-016) |
 | **v1.1.1 ~ v1.1.7** | #261~#288 | **시험 준비와 패치** — 오프라인 설치본 · 백업과 복구, 웹훅 서명 비밀 관리 API, docs-lint, 성능 보고(k6), 시험 항목 자동화, 결함 · 보안 패치(감사 유실 2건, Keycloak 중계 로그인 5건, 이미지 OS 층, 프런트엔드) |
 | **v1.1.0** | #251~#259 | **기능 공백 8건** — 코어 로그인 프런트(Handoff 의 브라우저 진입), SCIM 2.0 아웃바운드, 동의 카탈로그, 감사 이상 탐지(관찰 모드), AI 운영 보조, 감사 WAL 폴백 · 규칙 할당, 할당 변경 전파 · SLO 재시도, K8s 실배포 리허설 |
@@ -110,7 +110,7 @@
 | `idem-authz` | 역할 원장 · 할당 · 만료와 회수 · SCIM 2.0 Groups | 바뀌는 것 없음 |
 | `idem-relay` | Kafka 를 켠 구성의 아웃박스 릴레이 | Kafka 모드를 뺄지 결정 대기 |
 | `idem-console-admin` | 관리 콘솔 | 이용자 계정 화면 · 표준 OIDC client 카드(secret 발급 · 회전) |
-| KR 에디션 | SMES 회원 · 회원 포털 · 이관 도구 | 바뀌는 것 없음 |
+| KR 에디션 | SMES 회원 · 이관 도구 | 회원 포털을 2.0.0 의 설치본과 지원 범위에서 뺐다 — 로그인 화면이 Keycloak 에 묶여 있었고 가입 · 찾기 · 정보 수정 · 탈퇴 화면은 백엔드가 없다. 회원 셀프서비스는 2.1 이후 |
 | 공통 | Spring Boot 3.5 · Jackson 2 | Spring Boot 4.2.0 · Jackson 3 |
 
 **테스트**(2026-12-08, 로컬 push 훅 — 실패 0): hub 1,003 · idem-common 526 · gate 444 · registry 237 · tenant-sample 91 · authz 72 · KR 에디션 hub 42 · SDK 40 · 관리 콘솔 30 · KR 에디션 registry 29 · relay 10.
