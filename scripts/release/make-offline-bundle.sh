@@ -7,7 +7,7 @@
 #
 # 산출물 (OUT_DIR, 기본 dist/idem-<VERSION>-<EDITION>/):
 #   idem-<VERSION>-<EDITION>-images.tar   Idem 이미지 — compose.install.yml 의 이름·태그 그대로(idem-gate:<V> · idem-hub:<V>-<ED> · idem-registry:<V>-<ED>
-#                                         · idem-authz:<V> · idem-console-admin:<V> [· idem-kr-portal:<V>]) + 서드파티(postgres·redis — compose 와 같은 태그)
+#                                         · idem-authz:<V> · idem-console-admin:<V>) + 서드파티(postgres·redis — compose 와 같은 태그)
 #   idem-<VERSION>-src.tar.gz             소스(git archive — infra/·scripts/·docs/ 포함, 비밀 없음)            SOURCE=0 이면 생략
 #   idem-<차트 버전>.tgz                   Helm 차트(helm 이 있을 때)                                            HELM=0 이면 생략
 #   MANIFEST.txt · SHA256SUMS             버전·git sha·생성 시각·이미지 ID/크기·파일 크기 / 체크섬
@@ -62,7 +62,6 @@ SRC_TGZ="idem-$VERSION-src.tar.gz"
 
 # ── 이미지 목록: compose.install.yml 과 같은 이름·태그 ─────────────────────────
 IDEM_IMAGES=( "idem-gate:$VERSION" "idem-hub:$VERSION-$EDITION" "idem-registry:$VERSION-$EDITION" "idem-authz:$VERSION" "idem-console-admin:$VERSION" )
-[ "$EDITION" = "kr" ] && IDEM_IMAGES+=( "idem-kr-portal:$VERSION" )
 compose_image() { grep -m1 -E "^\s+image:\s*$1" "$COMPOSE" | awk '{print $2}'; }
 THIRD_PARTY=()
 if [ "$INCLUDE_THIRD_PARTY" = "1" ]; then

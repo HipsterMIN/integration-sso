@@ -12,7 +12,6 @@
 | `idem-registry` | Idem IM | 사용자·식별자·동의·생명주기 SoR (PostgreSQL `idem_registry` 스키마) | 8082 |
 | `idem-authz` | Idem IM | 역할·할당 SoR (PostgreSQL `idem_authz` 스키마) | 8086 |
 | `idem-console-admin` | 관리 콘솔 (S7) | React + Nginx, `/api/v1/admin` → hub 같은 출처. 관리자 로그인(2단계)·기관 온보딩·OIDC client·감사·관리자 관리 | 3001 |
-| `idem-kr-portal` | KR 에디션 회원 포털 (구 `idem-console`, `--profile kr`) | 회원전환·본인확인 위젯·마이페이지 | 3002 |
 | `postgres` | 데이터 | PostgreSQL 16 — DB 1개(`idem`), 스키마 `idem_hub`·`idem_gate`·`idem_registry`·`idem_authz` | 5432 |
 | `redis` | 데이터 | 세션·레이트리밋·캐시 | — |
 
@@ -72,7 +71,7 @@ docker compose --env-file infra/docker/install.env -f infra/docker/compose.insta
 docker compose --env-file infra/docker/install.env -f infra/docker/compose.install.yml ps
 ```
 
-기동 순서는 compose 가 `depends_on` 으로 보장한다: postgres·redis → registry·authz·gate → hub → console. KR 에디션의 회원 포털은 `docker compose --profile kr … up -d` 로 함께 올린다.
+기동 순서는 compose 가 `depends_on` 으로 보장한다: postgres·redis → registry·authz·gate → hub → console. KR 에디션은 `IDEM_EDITION=kr` 로 고른다(hub · registry 의 이미지가 바뀐다). **KR 회원 포털(`editions/idem-kr-portal`)은 2.0.0 의 설치본에 없다** — 로그인 화면이 Keycloak 의 로그인 흐름에 묶여 있었고, 가입 · 찾기 · 정보 수정 · 탈퇴 화면이 부르는 백엔드가 없다. 로그인은 hub 의 로그인 프런트가 한다(`docs/post-1.0-plan.md` §6 의 PR-2.0-4a).
 모든 컨테이너가 `healthy` 가 되면(첫 기동 2~3분) 다음으로 간다. 오래 걸리면 `logs -f idem-hub` 로 본다.
 
 ## 4. 확인

@@ -6,7 +6,6 @@
 |---|---|---|
 | `idem-gate` · `idem-hub` · `idem-registry` · `idem-authz` | 켬 | hub·registry 이미지는 `<tag>-<edition>`. 표준 OIDC 는 gate 가 발급한다(2.0 — `gate.issuer`, 서명 키 봉인은 Secret 의 `IDEM_GATE_KMS_MASTER_KEY`). Keycloak 은 없다 |
 | `idem-console-admin` | 켬 | 관리 콘솔 (Nginx, `/api/v1/admin/` → hub) |
-| `idem-kr-portal` | KR 만 | `values-kr.yaml` |
 | `idem-relay` | 끔 | Kafka 를 쓰는 배포에서만(`infra.kafka.enabled`) |
 | `idem-ai` | 끔 | 1.1 AI 운영 보조(선택) — `ai.enabled` + `ai.ollama.enabled` 면 Ollama 를 올린다. 기관의 온프레미스 LLM 을 쓰면 `ai.baseUrl` 만. 인증 경로에는 없다 |
 | PostgreSQL · Redis | 바깥 | `infra.postgres` / `infra.redis`. 스키마는 pre-install Job 이 `files/init-db.sql` 로 만든다 |
@@ -32,7 +31,7 @@ EOF
 
 # 3. 코어 에디션
 helm upgrade --install idem infra/helm/idem -n idem --create-namespace -f my-values.yaml
-# 3'. KR 에디션 (hub·registry 이미지 <tag>-kr, 회원 포털, KR 플러그인)
+# 3'. KR 에디션 (hub·registry 이미지 <tag>-kr, KR 플러그인 — 회원 포털은 2.0.0 의 설치본에 없다)
 helm upgrade --install idem infra/helm/idem -n idem --create-namespace -f my-values.yaml -f infra/helm/idem/values-kr.yaml
 ```
 

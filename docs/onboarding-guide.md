@@ -22,7 +22,7 @@
 - `OIDC_RP`: redirect URI 목록, 로그아웃 뒤 돌아갈 URI, 백채널 로그아웃 수신 URI(선택), client 인증 방식
 - 필요한 사용자 속성과 기관 필드명(`identity.attributes` · `attributeMapping`), 주체 식별자 스킴(`identity.subjectScheme`, 기본 `PAIRWISE_HMAC` = 기관별 가명)
 - 인증 수준(`policy.minAuthLevel` L1/L2/L3), 허용 본인확인 제공자, 세션(시간·동시 수), 점검 시간, 접근 대상(전원 / 할당된 사용자만 `policy.assignment`)
-- 표시 정보(`ui.brandName`·`logoUrl`), 호출 한도(`limits.tps`·`daily`)
+- 호출 한도(`limits.tps`·`daily`)
 - 소속 Tenant(운영기관이 여러 Realm 을 두는 경우)
 
 ### 1.2 콘솔에서
@@ -54,8 +54,7 @@ curl -sS -X PUT "https://hub.example.org/api/v1/admin/services/AGENCY01/profile"
   "identity": { "subjectScheme": "PAIRWISE_HMAC", "attributes": ["name", "mobile"], "attributeMapping": { "name": "userNm" } },
   "policy":   { "minAuthLevel": "L2", "allowedProviders": ["MOCK"], "session": { "idleMinutes": 30, "absoluteMinutes": 480, "concurrent": 1 },
                 "maintenance": [ { "dayOfWeek": "SUN", "startTime": "02:00", "endTime": "04:00" } ] },
-  "limits":   { "tps": 50, "daily": 100000 },
-  "ui":       { "brandName": "기관01" }
+  "limits":   { "tps": 50, "daily": 100000 }
 }
 ```
 

@@ -124,7 +124,7 @@ class ServiceProfileServiceTest {
     void put_newTenant_createsAndProjects() throws Exception {
         given(jpaRepository.findById("AG_NEW")).willReturn(Optional.empty());
 
-        ServiceProfile result = service.put("AG_NEW", body("AG_NEW", ",\"ui\":{\"brandName\":\"신규\"}"), "admin", "onboard", "cid");
+        ServiceProfile result = service.put("AG_NEW", body("AG_NEW", ",\"limits\":{\"tps\":7}"), "admin", "onboard", "cid");
 
         ArgumentCaptor<AgencyMetaJpaEntity> saved = ArgumentCaptor.forClass(AgencyMetaJpaEntity.class);
         verify(jpaRepository).save(saved.capture());
@@ -134,13 +134,13 @@ class ServiceProfileServiceTest {
         assertThat(e.getBridgeEndpoint()).isEqualTo("https://b.example.org/push");
         assertThat(e.getMinAuthLevel()).isEqualTo("L2");
         assertThat(e.getPolicyVersion()).isEqualTo("1.1");
-        assertThat(e.getProfile()).contains("\"brandName\":\"신규\"");
+        assertThat(e.getProfile()).contains("\"tps\":7");
         assertThat(e.getProfileSchemaVersion()).isEqualTo(1);
 
         verify(jdbcTemplate).update(anyString(), any(), eq("AG_NEW"), eq("1.1"), anyString(), eq("admin"), eq("onboard"));
         verify(auditLogPublisher).publish(any(AuditLogPublisher.AuditEntry.class));
         assertThat(result.service().code()).isEqualTo("AG_NEW");
-        assertThat(result.ui().brandName()).isEqualTo("신규");
+        assertThat(result.limits().tps()).isEqualTo(7);
     }
 
     @Test

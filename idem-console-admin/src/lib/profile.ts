@@ -1,4 +1,4 @@
-// Service Profile(JSON) ↔ 온보딩 폼 모델. 폼이 다루지 않는 키(rules·maintenance·ui·attributeMapping·security·scim 등)는 그대로 보존한다.
+// Service Profile(JSON) ↔ 온보딩 폼 모델. 폼이 다루지 않는 키(rules·maintenance·attributeMapping·scim 등)는 그대로 보존한다.
 import type { Profile } from './types';
 
 export const PROTOCOL_TYPES = ['OIDC_RP', 'DIRECT', 'BRIDGE', 'APACHE_GATE', 'INTERNAL_SSO'] as const;

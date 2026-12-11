@@ -20,14 +20,13 @@ describe('profile form ↔ JSON', () => {
     expect(p.protocol).toEqual({ type: 'DIRECT', endpoints: { callbackWhitelist: ['https://b.example.org/entry'], ssoEntry: 'https://b.example.org/sso' } });
   });
 
-  it('폼 밖 키(rules·maintenance·ui·security·attributeMapping)는 원본에서 보존된다', () => {
+  it('폼 밖 키(rules·maintenance·scim·attributeMapping)는 원본에서 보존된다', () => {
     const base = {
       schemaVersion: 1,
       service: { code: 'AG_C', name: 'C', status: 'ACTIVE' },
-      protocol: { type: 'DIRECT', endpoints: { callbackWhitelist: ['https://c/x'] }, security: { mtlsRequired: true } },
+      protocol: { type: 'DIRECT', endpoints: { callbackWhitelist: ['https://c/x'] }, scim: { enabled: true, baseUrl: 'https://c/scim/v2' } },
       identity: { attributes: ['x'], attributeMapping: { x: 'y' } },
       policy: { minAuthLevel: 'L1', rules: [{ type: 'R', params: {} }], maintenance: [{ dayOfWeek: 'SUN', startTime: '01:00', endTime: '02:00' }] },
-      ui: { brandName: 'C' },
     };
     const f = fromProfile(base);
     expect(f.callbackWhitelist).toBe('https://c/x');
@@ -36,9 +35,8 @@ describe('profile form ↔ JSON', () => {
     expect(out.policy.minAuthLevel).toBe('L3');
     expect(out.policy.rules).toEqual(base.policy.rules);
     expect(out.policy.maintenance).toEqual(base.policy.maintenance);
-    expect(out.protocol.security).toEqual({ mtlsRequired: true });
+    expect(out.protocol.scim).toEqual({ enabled: true, baseUrl: 'https://c/scim/v2' });
     expect(out.identity.attributeMapping).toEqual({ x: 'y' });
-    expect(out.ui).toEqual({ brandName: 'C' });
   });
 
   it('왕복: fromProfile(toProfile(f)) 가 폼을 되살린다', () => {

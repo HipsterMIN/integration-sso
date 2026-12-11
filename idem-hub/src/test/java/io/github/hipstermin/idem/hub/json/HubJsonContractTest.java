@@ -181,7 +181,10 @@ class HubJsonContractTest {
         assertThat(web.readValue(web.writeValueAsString(pending), AdminSessionStore.PendingMfa.class)).isEqualTo(pending);
     }
 
-    /** 모든 블록을 채운 프로파일 — 속성 선택의 세 표기(문자열·객체·소문자 masking)와 스키마에 없는 속성 하나를 넣었다. */
+    /**
+     * 모든 블록을 채운 프로파일 — 속성 선택의 세 표기(문자열·객체·소문자 masking)와 모르는 속성 셋을 넣었다:
+     * 2.0 에서 뺀 {@code protocol.security} · {@code ui}(옛 문서에 남아 있을 수 있다)와 {@code futureField}.
+     */
     private static final String PROFILE_INPUT =
             "{\"schemaVersion\":1,\"service\":{\"code\":\"SVC_GOLD\",\"name\":\"골든 서비스\",\"status\":\"ACTIVE\",\"tenant\":\"DEFAULT\"},"
             + "\"protocol\":{\"type\":\"OIDC_RP\",\"endpoints\":{\"callbackWhitelist\":[\"https://a.example.org/cb\"],\"bridge\":\"https://b.example.org/bridge\","
@@ -205,7 +208,7 @@ class HubJsonContractTest {
     private static final String PROFILE_CANONICAL =
             "{\"schemaVersion\":1,\"service\":{\"code\":\"SVC_GOLD\",\"name\":\"골든 서비스\",\"status\":\"ACTIVE\",\"tenant\":\"DEFAULT\"},\"protocol\":{\"type\":\"OIDC_RP\","
             + "\"endpoints\":{\"callbackWhitelist\":[\"https://a.example.org/cb\"],\"bridge\":\"https://b.example.org/bridge\",\"apacheGate\":\"https://gw.example.org/sso\","
-            + "\"ssoDomain\":\"sso.example.org\",\"ssoEntry\":\"/entry\"},\"security\":{\"mtlsRequired\":true,\"ipAllowlist\":[\"10.0.0.0/8\"]},"
+            + "\"ssoDomain\":\"sso.example.org\",\"ssoEntry\":\"/entry\"},"
             + "\"oidc\":{\"redirectUris\":[\"https://rp.example.org/callback\"],\"postLogoutRedirectUris\":[\"https://rp.example.org/\"],"
             + "\"backchannelLogoutUri\":\"https://rp.example.org/bc\",\"clientAuthMethod\":\"CLIENT_SECRET_POST\"},"
             + "\"scim\":{\"enabled\":true,\"baseUrl\":\"https://scim.example.org/v2\",\"credentialRef\":\"vault:scim/svc\",\"groups\":true,\"onUnassign\":\"DEACTIVATE\","
@@ -213,8 +216,8 @@ class HubJsonContractTest {
             + "\"masking\":\"PARTIAL\"},\"plain\"],\"attributeMapping\":{\"name_masked\":\"displayName\",\"email\":\"mail\"}},\"policy\":{\"minAuthLevel\":\"L2\",\"policyVersion\":\"1.4\","
             + "\"allowedProviders\":[\"MOCK\",\"broker:mobile-id\"],\"session\":{\"idleMinutes\":20,\"absoluteMinutes\":240,\"concurrent\":1},\"maintenance\":[{\"dayOfWeek\":\"SUN\","
             + "\"startTime\":\"01:00\",\"endTime\":\"02:00\"}],\"rules\":[{\"type\":\"IP_RANGE\",\"params\":{\"cidr\":\"10.0.0.0/8\",\"n\":1}}],"
-            + "\"assignment\":{\"required\":true,\"selfSignup\":false}},\"limits\":{\"tps\":50,\"daily\":5000},\"ui\":{\"brandName\":\"브랜드\","
-            + "\"logoUrl\":\"https://cdn.example.org/logo.png\",\"locale\":\"ko\"},\"consent\":{\"enabled\":true,\"includePlatform\":false}}";
+            + "\"assignment\":{\"required\":true,\"selfSignup\":false}},\"limits\":{\"tps\":50,\"daily\":5000},"
+            + "\"consent\":{\"enabled\":true,\"includePlatform\":false}}";
 
     @Test
     @DisplayName("서비스 프로파일 — DB(jsonb)에 남는 모양과 왕복(전용 직렬화기 AttributeSelection 포함)")

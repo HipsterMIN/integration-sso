@@ -106,23 +106,6 @@
             }
           }
         },
-        "security": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "mtlsRequired": {
-              "type": "boolean"
-            },
-            "ipAllowlist": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "maxLength": 50
-              },
-              "maxItems": 100
-            }
-          }
-        },
         "oidc": {
           "type": "object",
           "additionalProperties": false,
@@ -443,25 +426,6 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1000000000
-        }
-      }
-    },
-    "ui": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "brandName": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "logoUrl": {
-          "type": "string",
-          "format": "uri",
-          "maxLength": 500
-        },
-        "locale": {
-          "type": "string",
-          "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
         }
       }
     },

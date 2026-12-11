@@ -646,10 +646,6 @@ jobs:
           - name: idem-console-admin
             dockerfile: idem-console-admin/Dockerfile
             port: 80
-          - name: idem-kr-portal
-            dockerfile: editions/idem-kr-portal/Dockerfile.optionB
-            target: react-nginx
-            port: 80
       fail-fast: false    # 하나 실패해도 나머지 빌드 계속
 
     steps:
@@ -823,7 +819,6 @@ jobs:
           - { name: idem-relay,         dockerfile: idem-relay/Dockerfile }
           - { name: idem-tenant-sample, dockerfile: idem-tenant-sample/Dockerfile }
           - { name: idem-console-admin, dockerfile: idem-console-admin/Dockerfile, rehearsal: true }                  # 1.0.1 H6
-          - { name: idem-kr-portal,     dockerfile: editions/idem-kr-portal/Dockerfile.optionB, target: react-nginx } # 1.0.1 H6
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -880,8 +875,9 @@ jobs:
           helm template idem infra/helm/idem -n idem --set infra.kafka.enabled=true --set infra.kafka.bootstrapServers=kafka:9092 --set relay.enabled=true > /tmp/kafka.yaml
           helm template idem infra/helm/idem -n idem --set ai.enabled=true --set ai.ollama.enabled=true --set ai.apiKeySecret=idem-ai-secret > /tmp/ai.yaml   # 1.1 AI 운영 보조(선택 컨테이너)
           grep -q 'name: idem-ai' /tmp/ai.yaml && grep -q 'IDEM_HUB_AI_BASE_URL' /tmp/ai.yaml && ! grep -q 'IDEM_HUB_AI_BASE_URL' /tmp/core.yaml
-          grep -q 'idem-hub:latest-core' /tmp/core.yaml && grep -q 'idem-hub:latest-kr' /tmp/kr.yaml && grep -q 'name: idem-kr-portal' /tmp/kr.yaml
-          ! helm template idem infra/helm/idem -n idem --set krPortal.enabled=true 2>/dev/null   # core 에서 KR 포털은 거부
+          grep -q 'idem-hub:latest-core' /tmp/core.yaml && grep -q 'idem-hub:latest-kr' /tmp/kr.yaml
+          # 2.0 (PR-2.0-4a): KR 회원 포털은 2.0.0 의 설치본에 없다 — 어느 렌더에도 나오지 않는다
+          for f in core kr kafka ai; do ! grep -qi 'kr-portal' /tmp/$f.yaml || { echo "❌ $f 렌더에 KR 포털이 있다"; exit 1; }; done
       - name: kubeconform (K8s 스키마 검사)
         run: |
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz -C /tmp kubeconform

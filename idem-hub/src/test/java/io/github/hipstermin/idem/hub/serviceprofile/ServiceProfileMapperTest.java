@@ -51,13 +51,12 @@ class ServiceProfileMapperTest {
     }
 
     @Test
-    @DisplayName("컬럼 → 프로파일 합성 시 프로파일에만 있는 항목(ui·session·security·mapping·tps·assignment)은 보존된다")
+    @DisplayName("컬럼 → 프로파일 합성 시 프로파일에만 있는 항목(session·mapping·tps·assignment)은 보존된다")
     void fromEntity_preservesProfileOnlyFields() {
         ServiceProfile existing = ServiceProfile.builder()
                 .schemaVersion(1)
                 .service(new ServiceProfile.Service("AG_MAP", "옛 이름", ServiceProfile.ServiceStatus.ACTIVE))
-                .protocol(ServiceProfile.Protocol.builder().type(IntegrationType.DIRECT)
-                        .security(new ServiceProfile.Security(true, List.of("10.0.0.0/8"))).build())
+                .protocol(ServiceProfile.Protocol.builder().type(IntegrationType.DIRECT).build())
                 .identity(new ServiceProfile.Identity(SubjectScheme.EMAIL,
                         List.of(new ServiceProfile.AttributeSelection("name_masked", true, MaskingRule.NONE)),
                         java.util.Map.of("name_masked", "userNm")))
@@ -65,7 +64,6 @@ class ServiceProfileMapperTest {
                         .allowedProviders(List.of("NICE")).session(new ServiceProfile.Session(30, 480, 1))
                         .assignment(new ServiceProfile.Assignment(true, false)).build())
                 .limits(new ServiceProfile.Limits(50, 1))
-                .ui(new ServiceProfile.Ui("기관 A", null, "ko"))
                 .build();
 
         ServiceProfile merged = mapper.fromEntity(entity(), existing);
@@ -76,7 +74,6 @@ class ServiceProfileMapperTest {
         assertThat(merged.policy().minAuthLevel()).isEqualTo(AuthResult.AuthLevel.L2);
         assertThat(merged.limits().daily()).isEqualTo(5000);
         // 프로파일에만 있는 항목은 보존
-        assertThat(merged.protocol().security().mtlsRequired()).isTrue();
         assertThat(merged.identity().attributeMapping()).containsEntry("name_masked", "userNm");
         // S4: 스킴·속성 옵션(required·masking)도 프로파일에만 있으므로 보존된다
         assertThat(merged.identity().subjectScheme()).isEqualTo(SubjectScheme.EMAIL);
@@ -87,7 +84,6 @@ class ServiceProfileMapperTest {
         // S8-b: 할당 정책도 프로파일에만 있으므로 보존된다 (빠뜨리면 할당 필수가 조용히 꺼진다)
         assertThat(merged.policy().assignment().requiresAssignment()).isTrue();
         assertThat(merged.limits().tps()).isEqualTo(50);
-        assertThat(merged.ui().brandName()).isEqualTo("기관 A");
     }
 
     @Test
@@ -102,8 +98,7 @@ class ServiceProfileMapperTest {
                 .identity(new ServiceProfile.Identity(null, ServiceProfile.Identity.selectionsOf(List.of("name_masked", "mobile_masked")), null))
                 .policy(ServiceProfile.Policy.builder().minAuthLevel(AuthResult.AuthLevel.L3).policyVersion("2.0")
                         .maintenance(List.of(new ServiceProfile.MaintenanceWindow("MON", "02:00", "04:00"))).build())
-                .limits(new ServiceProfile.Limits(null, 777))
-                .ui(new ServiceProfile.Ui("B", null, null))
+                .limits(new ServiceProfile.Limits(9, 777))
                 .build();
         AgencyMetaJpaEntity e = AgencyMetaJpaEntity.builder().agencyCode("AG_NEW").build();
 
@@ -120,7 +115,7 @@ class ServiceProfileMapperTest {
         assertThat(e.getPolicyVersion()).isEqualTo("2.0");
         assertThat(e.getMaintenanceWindows()).contains("\"dayOfWeek\":\"MON\"");
         assertThat(e.getDailyLookupLimit()).isEqualTo(777);
-        assertThat(e.getProfile()).contains("\"brandName\":\"B\"");
+        assertThat(e.getProfile()).as("컬럼이 없는 항목도 원문에 남는다").contains("\"tps\":9");
         assertThat(e.getProfileSchemaVersion()).isEqualTo(1);
     }
 
@@ -129,7 +124,7 @@ class ServiceProfileMapperTest {
     void syncProfileColumn_keepsProfileOnlyFields() {
         AgencyMetaJpaEntity e = entity();
         e.setProfile("{\"schemaVersion\":1,\"service\":{\"code\":\"AG_MAP\",\"name\":\"옛\"},"
-                + "\"protocol\":{\"type\":\"DIRECT\"},\"policy\":{\"minAuthLevel\":\"L1\"},\"ui\":{\"brandName\":\"보존\"}}");
+                + "\"protocol\":{\"type\":\"DIRECT\"},\"policy\":{\"minAuthLevel\":\"L1\"},\"limits\":{\"tps\":7}}");
         e.setOfficialName("바뀐 이름");
 
         mapper.syncProfileColumn(e);
@@ -137,7 +132,7 @@ class ServiceProfileMapperTest {
         ServiceProfile synced = mapper.fromJson(e.getProfile());
         assertThat(synced.service().name()).isEqualTo("바뀐 이름");
         assertThat(synced.protocol().type()).isEqualTo(IntegrationType.APACHE_GATE);
-        assertThat(synced.ui().brandName()).isEqualTo("보존");
+        assertThat(synced.limits().tps()).as("프로파일에만 있는 항목").isEqualTo(7);
     }
 
     @Test

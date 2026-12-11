@@ -92,7 +92,7 @@ docs/
 | [`certification/vulnerability-review-2026-10.md`](certification/vulnerability-review-2026-10.md) | **의존성·이미지 취약점 점검 1회차 (2026-10, PR-G2-5)** — 1.1.1 이미지 10종 Trivy·OWASP·npm/yarn audit 결과, 조치(Spring Boot 3.5.16·BOM 덮어쓰기·nginx 1.30), 억제 3건의 근거와 가드, 잔여 위험, 월 1회 절차 |
 | [`certification/vulnerability-review-2026-11.md`](certification/vulnerability-review-2026-11.md) | **의존성·이미지 취약점 점검 2회차 (2026-11, 2026-10-27 착수, PR-G2-22)** — 1.1.6 이미지 10종 0건·서드파티 변화, Java 최신판 조사(CVE 없음 → 유지), 콘솔 vite 7.3.7·KR 포털 dompurify 3.4.17/js-cookie 3.0.7·빌더 Node 22, CI 액션 Node 24 세대(별도 PR), Spring Boot 4·Keycloak 26 → 1.2 결정안 |
 | [`install-inputs.md`](install-inputs.md) | **설치 입력값 목록 (S9 PR-3)** — 비밀·설정 전부, 생성 규칙, 회전 영향, compose ↔ Helm 키 대응, 기관에 전달하는 값 |
-| [`../infra/helm/idem/README.md`](../infra/helm/idem/README.md) | **Helm 차트 (S9 PR-3)** — 단일 설치본과 같은 계약을 K8s 로: 앱 4종·콘솔(+KR 포털 — 2.0: Keycloak 없음), `global.edition` core/kr, 비밀 한 벌, pre-install 스키마 Job |
+| [`../infra/helm/idem/README.md`](../infra/helm/idem/README.md) | **Helm 차트 (S9 PR-3)** — 단일 설치본과 같은 계약을 K8s 로: 앱 4종·콘솔(2.0: Keycloak 없음, KR 회원 포털 없음), `global.edition` core/kr, 비밀 한 벌, pre-install 스키마 Job |
 | [`onboarding-guide.md`](onboarding-guide.md) | **기관 온보딩 가이드 (S9 PR-3)** — 운영기관 관리자용: 프로파일 작성 → 검증(스키마·client·시뮬레이션) → 시험 → 승인(ACTIVE), 역할, 흔한 문제 |
 | [`requirements-checklist.md`](requirements-checklist.md) | **기관 요구사항 수용 체크리스트 (S9 PR-3)** — 요구 → 프로파일 키 → 확인 방법, 설치본 쪽 수용, 아직 안 되는 것 |
 | [`admin-auth.md`](admin-auth.md) | **관리자 인증·인가 (S7)** — 관리 API 뒤의 관리자 세션·2단계(TOTP)·역할 3종·테넌트 범위·잠금·비밀번호 정책·감사, 설정 키·API·인가 매트릭스·오류 코드 E-HUB-130~139 |

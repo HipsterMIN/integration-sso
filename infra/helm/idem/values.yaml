@@ -2,13 +2,13 @@
 # Idem Helm 차트 — 기본값 (S9 PR-3)
 #
 # 이 차트는 단일 설치본(infra/docker/compose.install.yml · docs/install.md)과 같은 계약을 K8s 로 옮긴 것이다.
-#   · 앱: idem-gate · idem-hub · idem-registry · idem-authz · idem-console-admin (+ KR 에디션 idem-kr-portal)
+#   · 앱: idem-gate · idem-hub · idem-registry · idem-authz · idem-console-admin
 #   · PostgreSQL · Redis 는 바깥 서비스(infra.*). 스키마는 pre-install Job(files/init-db.sql) 이 만든다.
 #   · Kafka 없음이 기본(infra.kafka.enabled=false). 아웃박스·감사는 DB 만으로 완결된다(D1).
 #   · 비밀은 Secret 한 벌(secrets.existingSecret) — 키 이름은 install.env 와 같다(docs/install-inputs.md).
 #
 # 에디션(global.edition): core | kr
-#   core = Idem SSO + IM 코어.   kr = 코어 + KR 에디션(idem-kr-hub·idem-kr-registry 이미지, idem-kr-portal, KR 플러그인 켬).
+#   core = Idem SSO + IM 코어.   kr = 코어 + KR 에디션(idem-kr-hub·idem-kr-registry 이미지, KR 플러그인 켬. 회원 포털은 2.0.0 의 설치본에 없다).
 #   이미지 태그는 <tag>-<edition> (예: idem-hub:1.0.0-kr) — CI docker-build 가 두 변형을 다 민다. values-kr.yaml 을 겹쳐 쓴다.
 #
 #   helm upgrade --install idem infra/helm/idem -n idem --create-namespace \
@@ -29,7 +29,6 @@ global:
     gate: https://sso.example.org
     hub: https://hub.example.org
     console: https://console.example.org
-    krPortal: https://portal.example.org
 
 # ── 바깥 인프라 ────────────────────────────────────────────────────────────
 infra:
@@ -162,14 +161,6 @@ consoleAdmin:
     requests: { cpu: 50m,  memory: 64Mi }
     limits:   { cpu: 200m, memory: 128Mi }
 
-# ── KR 에디션 회원 포털 (global.edition=kr 일 때만) ────────────────────────
-krPortal:
-  enabled: false                # values-kr.yaml 이 true 로
-  replicaCount: 1
-  image: { repository: idem-kr-portal, tag: "" }
-  resources:
-    requests: { cpu: 50m,  memory: 64Mi }
-    limits:   { cpu: 200m, memory: 128Mi }
 
 # ── KR 벤더 플러그인 (kr 에디션 이미지에만 들어 있다) ─────────────────────
 plugins:

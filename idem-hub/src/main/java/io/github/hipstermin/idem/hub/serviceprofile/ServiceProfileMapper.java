@@ -60,7 +60,6 @@ public class ServiceProfileMapper {
                                 .ssoDomain(e.getSsoDomain())
                                 .ssoEntry(exProtocol != null && exProtocol.endpoints() != null ? exProtocol.endpoints().ssoEntry() : null)   // D3: 컬럼 없음 — 프로파일에서만
                                 .build())
-                        .security(exProtocol != null ? exProtocol.security() : null)
                         .oidc(exProtocol != null ? exProtocol.oidc() : null)   // S6: 컬럼이 없어 프로파일에서만 온다
                         .scim(exProtocol != null ? exProtocol.scim() : null)   // 1.1: SCIM 아웃바운드 — 프로파일에서만
                         .build())
@@ -83,7 +82,6 @@ public class ServiceProfileMapper {
                         .daily(e.getDailyLookupLimit())
                         .tps(exLimits != null ? exLimits.tps() : null)
                         .build())
-                .ui(existing != null ? existing.ui() : null)
                 .consent(existing != null ? existing.consent() : null)   // 1.1: 동의 카탈로그 — 프로파일에서만
                 .build();
     }
