@@ -183,6 +183,7 @@ services:
       IDEM_HUB_LOCAL_LOGIN_ENABLED: ${IDEM_HUB_LOCAL_LOGIN_ENABLED:-true}
       IDEM_HUB_LOCAL_MFA_REQUIRED: ${IDEM_HUB_LOCAL_MFA_REQUIRED:-false}
       IDEM_HUB_LOCAL_MFA_ISSUER: ${IDEM_HUB_LOCAL_MFA_ISSUER:-Idem}
+      IDEM_HUB_LOCAL_ONBOARDING_HOURS: ${IDEM_HUB_LOCAL_ONBOARDING_HOURS:-168}
       # 선택 입력값(docs/install-inputs.md §4) — install.env 에 적으면 여기로 온다. compose 는 여기 적힌 것만 컨테이너에 넘긴다.
       # 기본값은 hub 의 application.yml 과 같아야 한다 — scripts/ci/docs-lint.py 의 I 규칙이 어긋남을 잡는다 (2.0 fix-5: 종전에는 이 줄들이 없어 install.env 의 값이 닿지 않았다)
       IDEM_HUB_AUTH_RL_ENABLED: ${IDEM_HUB_AUTH_RL_ENABLED:-true}

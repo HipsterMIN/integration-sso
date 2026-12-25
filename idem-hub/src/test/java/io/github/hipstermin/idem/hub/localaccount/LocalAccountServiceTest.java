@@ -17,6 +17,7 @@ import io.github.hipstermin.idem.hub.admin.auth.AdminPrincipal;
 import io.github.hipstermin.idem.hub.admin.auth.AdminRole;
 import io.github.hipstermin.idem.hub.credential.PasswordRules;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,7 @@ class LocalAccountServiceTest {
     @Mock LocalAccountRepository accounts;
     @Mock AdminAuditor auditor;
     @Mock JdbcTemplate jdbcTemplate;
+    @Mock LocalAccountLogins logins;
     @Mock FeSessionService feSessionService;
 
     final LocalAccountProperties props = new LocalAccountProperties();
@@ -55,7 +57,7 @@ class LocalAccountServiceTest {
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
-        sut = new LocalAccountService(accounts, props, auditor, jdbcTemplate, feSessionService);
+        sut = new LocalAccountService(accounts, props, auditor, jdbcTemplate, logins, feSessionService);
         given(accounts.save(any())).willAnswer(inv -> inv.getArgument(0));
         given(accounts.saveAndFlush(any())).willAnswer(inv -> inv.getArgument(0));
         given(accounts.findByUsername(anyString())).willReturn(Optional.empty());
@@ -94,6 +96,9 @@ class LocalAccountServiceTest {
         assertThat(view.status()).isEqualTo(LocalAccountStatus.ACTIVE);
         assertThat(view.mustChangePassword()).isTrue();
         assertThat(view.totpEnrolled()).isFalse();
+        // 2.0 fix-13: 만들 때 2단계를 스스로 등록할 수 있는 기간이 열린다 — 임시 비밀번호가 통하는 기간과 같다(기본 168시간)
+        assertThat(view.mfaEnrollUntil()).isBetween(Instant.now().plus(Duration.ofHours(167)), Instant.now().plus(Duration.ofHours(169)));
+        assertThat((String) created.get("warning")).contains("168시간");
         verify(auditor).record(eq(LocalAccountService.ACTION_CREATED), eq("sys"), eq("LOCAL_ACCOUNT"), eq(view.accountId()), eq("203.0.113.7"),
                 eq("SUCCESS"), eq(null), eq(Map.of("username", "kim.minsu")));
         assertThat(sut.create("lee", null, actor, "ip").get("temporaryPassword")).as("계정마다 다르다").isNotEqualTo(temp);
@@ -135,6 +140,47 @@ class LocalAccountServiceTest {
         assertThat(account.isMustChangePassword()).isTrue();
         assertThat(history).containsExactly(oldHash);
         verify(auditor).success(LocalAccountService.ACTION_PASSWORD_RESET, "sys", "LOCAL_ACCOUNT", "acc-1", "ip");
+        // 2.0 fix-13: 자격 증명의 판을 올린다(종전 비밀번호로 세워 둔 로그인이 끝난다) · 2단계를 스스로 등록할 수 있는 기간을 다시 연다
+        verify(logins).bumpCredentialVersion(eq("acc-1"), eq(null), any());
+        assertThat(account.getMfaEnrollUntil()).isAfter(Instant.now().plus(Duration.ofHours(167)));
+    }
+
+    @Test
+    @DisplayName("2.0 fix-13: 임시 비밀번호는 무작위다 — 고정 접두가 없다. 이름이 tmp 인 계정도 만들고 다시 낼 수 있다(종전에는 '사용자명을 포함할 수 없음' 에 걸렸다)")
+    void temporaryPasswordsHaveNoFixedWords() {
+        Map<String, Object> created = sut.create("tmp", null, actor, "ip");
+        String first = (String) created.get("temporaryPassword");
+        assertThat(rules.violations(first, "tmp", List.of())).isEmpty();
+        assertThat(first.toLowerCase(java.util.Locale.ROOT)).doesNotContain("tmp");
+
+        LocalAccountEntity account = stored("acc-tmp", "tmp", "Old-Password-1!");
+        String again = (String) sut.resetPassword("acc-tmp", actor, "ip").get("temporaryPassword");
+        assertThat(rules.matches(again, account.getPasswordHash())).isTrue();
+        for (int i = 0; i < 20; i++) {
+            String temp = LocalAccountService.temporaryPassword(rules, "abc");
+            assertThat(rules.violations(temp, "abc", List.of())).as(temp).isEmpty();
+            assertThat(temp).hasSizeGreaterThanOrEqualTo(16);
+        }
+    }
+
+    @Test
+    @DisplayName("2.0 fix-13(4차 점검 M10): 로그인 길의 비밀번호 바꾸기는 그 로그인이 본 판일 때만 바꾼다 — 그사이 판이 바뀌었으면 아무것도 바꾸지 않는다")
+    void passwordChangeAtLoginIsConditional() {
+        LocalAccountEntity account = stored("acc-1", "kim", "Old-Password-1!");
+        String oldHash = account.getPasswordHash();
+        String newHash = rules.hash("Brand-New-Pass-2!");
+
+        given(logins.bumpCredentialVersion(eq("acc-1"), eq(3), any())).willReturn(null);       // 다른 쪽이 먼저 바꿨다
+        assertThat(sut.changePasswordAtLogin("acc-1", 3, newHash)).isNull();
+        assertThat(account.getPasswordHash()).isEqualTo(oldHash);
+        assertThat(history).isEmpty();
+        assertThat(sut.changePasswordAtLogin("acc-1", null, newHash)).as("판을 모르는 로그인").isNull();
+
+        given(logins.bumpCredentialVersion(eq("acc-1"), eq(4), any())).willReturn(5);
+        assertThat(sut.changePasswordAtLogin("acc-1", 4, newHash)).isEqualTo(5);
+        assertThat(account.getPasswordHash()).isEqualTo(newHash);
+        assertThat(account.isMustChangePassword()).isFalse();
+        assertThat(history).containsExactly(oldHash);
     }
 
     @Test
@@ -201,8 +247,12 @@ class LocalAccountServiceTest {
         assertThat(unlocked.totpEnrolled()).as("잠금 해제는 2단계를 건드리지 않는다").isTrue();
         verify(auditor).success(LocalAccountService.ACTION_UNLOCKED, "sys", "LOCAL_ACCOUNT", "acc-1", "ip");
 
-        assertThat(sut.resetMfa("acc-1", actor, "ip").totpEnrolled()).isFalse();
+        LocalAccountService.AccountView reset = sut.resetMfa("acc-1", actor, "ip");
+        assertThat(reset.totpEnrolled()).isFalse();
         assertThat(locked.getTotpSecretEnc()).isNull();
+        // 2.0 fix-13: 초기화는 스스로 다시 등록할 수 있는 기간을 열고, 자격 증명의 판을 올린다(코드 걸음에 세워 둔 로그인이 끝난다)
+        assertThat(reset.mfaEnrollUntil()).isAfter(Instant.now().plus(Duration.ofHours(167)));
+        verify(logins).bumpCredentialVersion(eq("acc-1"), eq(null), any());
         verify(auditor).success(LocalAccountService.ACTION_MFA_RESET, "sys", "LOCAL_ACCOUNT", "acc-1", "ip");
 
         LocalAccountEntity disabled = stored("acc-2", "lee", "Current-Pass-1!");

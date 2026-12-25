@@ -267,6 +267,12 @@ idem.hub:
     login:
       enabled: ${IDEM_HUB_LOCAL_LOGIN_ENABLED:false}   # 인증 수단 LOCAL_PASSWORD 와 로그인 화면. 꺼 두면 계정 관리만 된다
       tx-seconds: 600                                   # 로그인 한 건에 주는 시간
+      max-submissions: 10                               # 로그인 한 건으로 낼 수 있는 비밀번호 제출의 수 — 넘으면 처음부터 다시(2.0 fix-13)
+      max-concurrent-hashes: 0                          # 동시에 도는 비밀번호 해시(PBKDF2)의 수. 0 = 코어 수의 절반(적어도 2)
+      failure-audit-per-minute: 60                      # 한 주소의 실패를 감사에 적는 분당 상한 — 넘는 것은 답만 한다
+    # 관리자가 낸 임시 자격으로 처음 들어올 수 있는 기간(시간) — 임시 비밀번호가 통하는 기간이고, 2단계(TOTP)를 스스로 등록할 수 있는 기간이다.
+    # 계정을 만들 때 · 임시 비밀번호를 낼 때 · 2단계를 초기화할 때 열린다. 지나면 관리자가 다시 연다(2.0 fix-13)
+    onboarding-hours: ${IDEM_HUB_LOCAL_ONBOARDING_HOURS:168}
     password:
       min-length: 10
       min-classes: 3          # 대문자·소문자·숫자·특수문자 중 몇 종류 이상

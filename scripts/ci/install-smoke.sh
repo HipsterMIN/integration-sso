@@ -386,10 +386,10 @@ jar=$(mktemp); pkce; nonce="n4-$RANDOM$RANDOM"
 oidc_start "$jar" LOCAL_PASSWORD smoke-oidc-4 "$nonce"
 case "$B_URL" in "$HUB_URL/api/v1/handoff/login/local?"*) [ "$B_CODE" = 200 ] && ok "아이디 · 비밀번호 화면" || fail "아이디 · 비밀번호 화면이 $B_CODE";; *) fail "아이디 · 비밀번호 화면이 아니다($B_CODE): $B_URL";; esac
 ltx=$(qp "$B_URL" tx)
-# 로그인을 그 브라우저에 묶는 쿠키 — Secure 라서 http 주소에서는 curl 의 쿠키 통에 남지 않을 수 있다. 헤더에서 꺼내 직접 싣는다
-lck=$(grep -i '^set-cookie: idemLocalLogin=' /tmp/smoke-oidc-head | head -1 | sed 's/^[^=]*=\([^;]*\).*/\1/' | tr -d '\r')
+# 로그인을 그 브라우저에 묶는 쿠키 — 공개 주소가 https 면 이름이 __Host-idemLocalLogin 이다(2.0 fix-13). 헤더에서 "이름=값" 을 꺼내 그대로 싣는다
+lck=$(grep -i -E '^set-cookie: (__Host-)?idemLocalLogin=' /tmp/smoke-oidc-head | head -1 | sed 's/^[^:]*: *\([^;]*\).*/\1/' | tr -d '\r')
 [ -n "$lck" ] || fail "로그인을 브라우저에 묶는 쿠키(idemLocalLogin)가 없다"
-lpost() { curl -s -o /tmp/smoke-oidc-body -w '%{http_code}' -H "Cookie: idemLocalLogin=$lck" -X POST "$HUB_URL/api/v1/handoff/login/local/$1" "${@:2}"; }
+lpost() { curl -s -o /tmp/smoke-oidc-body -w '%{http_code}' -H "Cookie: $lck" -X POST "$HUB_URL/api/v1/handoff/login/local/$1" "${@:2}"; }
 c=$(lpost password --data-urlencode "tx=$ltx" --data-urlencode "username=$lu" --data-urlencode "password=x$la_tmp")
 grep -q 'name="password"' /tmp/smoke-oidc-body && ok "틀린 비밀번호는 같은 화면으로 ($c)" || fail "틀린 비밀번호의 응답이 이상하다($c): $(head -c 300 /tmp/smoke-oidc-body)"
 c=$(lpost password --data-urlencode "tx=$ltx" --data-urlencode "username=$lu" --data-urlencode "password=$la_tmp")
