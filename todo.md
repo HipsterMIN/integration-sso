@@ -14,14 +14,14 @@
 ## 1. 지금 상태
 
 - **목표**: GS 인증 1등급 → 조달 등록. 2.0 의 1 ~ 7단계가 끝났다. 다음은 태그(사용자) → 공식 OpenID 적합성 시험 → GS 신청의 재개(보류 중 — D12). SAML 은 2.1.
-- **main**: PR-2.0-4d 의 머지 커밋이 2.0.0 이다(머지 뒤 `git log --oneline -3 origin/main` 으로 확인한다). main 에 Keycloak 이 없다. 오류 코드 접두는 모듈 이름(`E-HUB` · `E-GATE` · `E-REGISTRY`), 관리 API 의 기관 경로는 `/api/v1/admin/services/**`, PKCE 는 서비스별로 끌 수 있다(기본 필수), Handoff 진입은 서비스의 최소 인증 수준을 청한다(fix-17).
+- **main**: `cc49f19`(#350 의 머지 커밋)가 2.0.0 이다 — 태그 `v2.0.0` 을 달 커밋. main 실행 51766215960 초록(성공 19 · 건너뜀 3), 앱 이미지 스캔 0건. 그 뒤에는 이 기록을 더한 문서 PR 하나가 있다. main 에 Keycloak 이 없다. 오류 코드 접두는 모듈 이름(`E-HUB` · `E-GATE` · `E-REGISTRY`), 관리 API 의 기관 경로는 `/api/v1/admin/services/**`, PKCE 는 서비스별로 끌 수 있다(기본 필수), Handoff 진입은 서비스의 최소 인증 수준을 청한다(fix-17).
 - **버전 표기는 2.0.0**(21곳 — docs-lint 의 V 규칙). 태그 `v2.0.0` · `v1.2.0` 은 아직 없다.
 - 기능별 현황은 `docs/status-report.md`, 알려진 제한은 `docs/manuals/product-spec.md` §6.
 
 ## 2. 남은 일
 
 - [ ] **1. 사용자의 몫 — 보고할 때 다시 알린다.**
-  - 태그 `v1.2.0`(`git tag -a v1.2.0 ece26c9 -m "Idem 1.2.0" && git push origin v1.2.0`)과 `v2.0.0`(PR-2.0-4d = #350 의 머지 커밋에). 세션에서는 태그를 push 할 수 없다.
+  - 태그 `v1.2.0`(`git tag -a v1.2.0 ece26c9 -m "Idem 1.2.0" && git push origin v1.2.0`)과 `v2.0.0`(`git tag -a v2.0.0 cc49f19 -m "Idem 2.0.0" && git push origin v2.0.0` — #350 의 머지 커밋). 세션에서는 태그를 push 할 수 없다.
   - 공식 OpenID 적합성 시험 — 공개 주소의 OP 나 suite 이미지(`registry.gitlab.com`)가 있어야 한다. 이 환경에서는 막혀 있다. PKCE 를 끈 서비스로 돌린다.
   - Any-ID 의 끝-끝 로그인 — 벤더 SDK 가 있어야 한다.
   - **기관 한도 200 tps 를 넘기는 확인** — 부하 발생기를 분리한 환경이 있어야 한다(샌드박스 한 호스트에서는 도착률이 138/s 에서 포화했다. 한도를 130 으로 낮춘 보조 실행으로 동작만 봤다).
@@ -85,3 +85,4 @@
 - Maven Central 이 429 를 내는 환경이면 `~/.gradle/init.d/` 에 미러(구글이 운영하는 Maven Central 미러)를 앞에 두는 초기화 스크립트를 둔다(저장소 밖).
 - helm · kubectl 은 이 환경에 없을 수 있다 — 릴리스 바이너리를 스크래치에 받아 쓴다(`helm lint` · `helm template` 까지. kind 클러스터는 CI 의 `K8s 실배포 리허설` 이 본다).
 - 콘솔 테스트: `idem-console-admin` 에서 `npx tsc --noEmit -p . && npx vitest run`.
+- CI 의 `Helm Lint & Template` 이 kubeconform 의 스키마 내려받기(raw.githubusercontent.com)에서 가끔 떨어진다(2026-12-25 에 두 번 — 유효성 오류가 아니다). 캐시와 재시도 3회가 들어 있다. 떨어지면 `rerun-failed-jobs`. 스키마를 저장소에 두거나 미러를 쓰는 것이 남은 일이다.
