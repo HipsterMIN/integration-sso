@@ -16,6 +16,10 @@ import org.springframework.data.repository.query.Param;
 public interface AgencyMetaJpaRepository extends JpaRepository<AgencyMetaJpaEntity, String> {
     // PK = agency_code → findById(agencyCode) 사용 가능
 
+    /** 서비스 코드 전부 — 새 코드가 이미 있는 코드와 환경변수 이름에서 겹치는지 볼 때(2.0 fix-10) */
+    @Query("SELECT e.agencyCode FROM AgencyMetaJpaEntity e")
+    java.util.List<String> findAllCodes();
+
     /** 1.1.1 G1-3 콘솔 목록 — 코드·이름 부분 일치(소문자 LIKE 패턴), 페이지·총계 */
     @Query("SELECT e FROM AgencyMetaJpaEntity e WHERE LOWER(e.agencyCode) LIKE :q OR LOWER(COALESCE(e.officialName, '')) LIKE :q")
     Page<AgencyMetaJpaEntity> search(@Param("q") String q, Pageable pageable);

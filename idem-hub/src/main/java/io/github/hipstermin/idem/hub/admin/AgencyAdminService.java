@@ -8,6 +8,7 @@ import io.github.hipstermin.idem.hub.admin.dto.AgencyCreateRequest;
 import io.github.hipstermin.idem.hub.admin.dto.AgencyResponse;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
+import io.github.hipstermin.idem.hub.infrastructure.AgencyCredentialStore;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEntity;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.repository.AgencyMetaJpaRepository;
 import io.github.hipstermin.idem.hub.serviceprofile.ServiceProfileMapper;
@@ -59,6 +60,10 @@ public class AgencyAdminService {
         if (jpaRepository.existsById(req.getAgencyCode())) {
             throw new IllegalArgumentException("이미 등록된 기관 코드: " + req.getAgencyCode());
         }
+        // 2.0 fix-10: 대소문자 · 구분 기호만 다른 코드는 같은 자격증명 환경변수를 읽는다
+        AgencyCredentialStore.collidingCode(req.getAgencyCode(), jpaRepository.findAllCodes()).ifPresent(other -> {
+            throw new IllegalArgumentException("기관 코드가 이미 있는 기관(" + other + ")과 대소문자 · 구분 기호만 다릅니다: " + req.getAgencyCode());
+        });
         requireAddresses(req);
 
         AgencyMetaJpaEntity entity = AgencyMetaJpaEntity.builder()

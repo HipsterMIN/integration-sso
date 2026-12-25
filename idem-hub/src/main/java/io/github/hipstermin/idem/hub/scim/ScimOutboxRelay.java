@@ -96,6 +96,12 @@ public class ScimOutboxRelay {
         Optional<ServiceProfile> profile = serviceProfileService.find(agency);
         ServiceProfile.Scim scim = profile.map(ScimOutboxService::scimOf).orElse(null);
         if (scim == null || !scim.enabledOrFalse() || scim.baseUrl() == null) return Optional.empty();
+        // 2.0 fix-10(4차 점검 H4): 저장할 때 검증하지만, 그 전에 저장된 프로파일이 있을 수 있다 — 보낼 때 다시 본다.
+        // 이 서비스의 토큰이 아닌 것을 가리키는 참조로는 읽지도 보내지도 않는다
+        if (!AgencyCredentialStore.scimTokenRef(agency).equals(scim.credentialRef())) {
+            log.error("[ScimRelay] 자격증명 참조가 이 서비스의 것이 아니다 — 보내지 않는다: agency={} ref={}", agency, scim.credentialRef());
+            return Optional.empty();
+        }
         String token = credentialStore.findSecret(scim.credentialRef());
         if (token == null || token.isBlank()) {
             log.warn("[ScimRelay] SCIM 토큰 없음 — 자격증명 참조 {} (환경변수 미주입): agency={}", scim.credentialRef(), agency);

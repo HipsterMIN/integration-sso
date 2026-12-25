@@ -31,12 +31,21 @@ class ServiceProfileValidatorTest {
         String base = MINIMAL.substring(0, MINIMAL.lastIndexOf('}'));
         List<String> missing = validator.violations(json(base.replace("\"protocol\":{", "\"protocol\":{\"scim\":{\"enabled\":true},") + "}"));
         assertThat(missing).as("켜져 있는데 baseUrl·credentialRef 없음").isNotEmpty();
-        String ok = base.replace("\"protocol\":{", "\"protocol\":{\"scim\":{\"enabled\":true,\"baseUrl\":\"https://agency.example.org/scim/v2\",\"credentialRef\":\"secrets/agency/AG1/scim-token\",\"onUnassign\":\"DELETE\"},") + "}";
+        String ok = base.replace("\"protocol\":{", "\"protocol\":{\"scim\":{\"enabled\":true,\"baseUrl\":\"https://agency.example.org/scim/v2\",\"credentialRef\":\"secrets/agency/AG_MIN/scim-token\",\"onUnassign\":\"DELETE\"},") + "}";
         assertThat(validator.violations(json(ok))).isEmpty();
         String priv = ok.replace("https://agency.example.org/scim/v2", "http://10.0.0.5/scim/v2");
         assertThat(validator.violations(json(priv))).as("사설망 호스트 기본 거부").anyMatch(v -> v.contains("protocol.scim.baseUrl"));
-        String badRef = ok.replace("secrets/agency/AG1/scim-token", "token-in-profile");
+        String badRef = ok.replace("secrets/agency/AG_MIN/scim-token", "token-in-profile");
         assertThat(validator.violations(json(badRef))).as("credentialRef 형식").isNotEmpty();
+        // 2.0 fix-10(4차 점검 H4): 참조는 이 서비스(AG_MIN)의 SCIM 토큰만 가리킨다 — 남의 기관 · 다른 이름 · 이름 자리로 남의 코드를 잇는 꼴 · 대소문자만 다른 코드
+        for (String foreign : List.of("secrets/agency/OTHER/scim-token", "secrets/agency/AG_MIN/api-key", "secrets/agency/AG/MIN_scim-token",
+                "secrets/agency/ag_min/scim-token", "secrets/agency/AG-MIN/scim-token")) {
+            assertThat(validator.violations(json(ok.replace("secrets/agency/AG_MIN/scim-token", foreign)))).as(foreign).isNotEmpty();
+        }
+        assertThat(validator.violations(json(ok.replace("secrets/agency/AG_MIN/scim-token", "secrets/agency/OTHER/scim-token"))))
+                .as("남의 기관의 토큰을 가리키는 참조").anyMatch(v -> v.contains("protocol.scim.credentialRef"));
+        String offButForeign = ok.replace("\"enabled\":true", "\"enabled\":false").replace("secrets/agency/AG_MIN/scim-token", "secrets/agency/OTHER/scim-token");
+        assertThat(validator.violations(json(offButForeign))).as("꺼 둔 블록에 적힌 남의 참조도 받지 않는다").anyMatch(v -> v.contains("protocol.scim.credentialRef"));
         String off = base.replace("\"protocol\":{", "\"protocol\":{\"scim\":{\"enabled\":false},") + "}";
         assertThat(validator.violations(json(off))).isEmpty();
     }

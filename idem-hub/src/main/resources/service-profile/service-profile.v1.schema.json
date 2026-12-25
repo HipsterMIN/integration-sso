@@ -172,8 +172,8 @@
             "credentialRef": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^secrets/agency/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$",
-              "description": "Bearer 토큰 참조 — secrets/agency/{code}/scim-token → 환경변수 SECRETS_AGENCY_{CODE}_SCIM_TOKEN"
+              "pattern": "^secrets/agency/[A-Za-z0-9_-]+/scim-token$",
+              "description": "Bearer 토큰 참조 — secrets/agency/{이 서비스의 code}/scim-token → 환경변수 SECRETS_AGENCY_{CODE}_SCIM_TOKEN. 다른 서비스의 코드나 다른 이름은 받지 않는다(2.0)"
             },
             "groups": {
               "type": "boolean",
