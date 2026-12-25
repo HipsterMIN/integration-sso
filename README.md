@@ -5,7 +5,7 @@
 **Idem(아이뎀)** 은 이기종 회원원장을 가진 여러 기관(테넌트)의 회원을 동일인 기준으로 하나로 묶고, 기관에는 가명 ID만 전달하며, 연합 인가(역할·권한)와 세션 핸드오프를 제공하는 **IdP 위에 얹는 통합 계층** 입니다. 표준 OIDC 의 발급자(Provider)로도 동작합니다.
 첫 적용 사례는 중소벤처기업부 유관기관 통합회원(중기원패스, OnePass)이며, 저장소는 2026-09-04 **Idem** 으로 개명되었습니다 — 개명 범위·매핑·미변경 항목은 [`docs/naming.md`](docs/naming.md) 참조.
 
-> 2.0 동결 문서(PR-2.0-4c, 2026-12-25 다시 씀). 2.0 은 아직 출시하지 않았습니다 — 이 문서의 구조 · 설명은 main(2.0 개발 상태)을 따르고, 출시된 최신 판은 1.2.0 입니다.
+> 2.0 동결 문서(PR-2.0-4c 에서 다시 쓰고 PR-2.0-4d 에서 2.0.0 으로 올렸습니다 — 2026-12-25). **빌드 버전은 2.0.0 입니다.** 태그 `v2.0.0` 은 아직 없습니다(사용자가 만듭니다). 2.0.0 은 새 설치만 지원합니다 — 1.x 에서 올리는 길은 없습니다.
 
 | 모듈 | 역할 | 포트 |
 |---|---|---|
@@ -22,7 +22,7 @@
 | `idem-tenant-sample` | 참조 서비스 앱 (PoC·E2E용) | 8084 |
 | `idem-common` | 공통 라이브러리 — SPI · 이벤트 · 오류 코드 · KMS 클라이언트 | — |
 
-> **현재 버전**: **v1.2.0** (2026-12-05) — Keycloak 을 쓰는 마지막 판(체크포인트)입니다. 설치본의 Keycloak 환경변수 계약 변경, 26.8.2 관리 API 강화 대응, 설치 realm 정리, `snappy-java` 1.1.10.12. Idem 의 API · DB 스키마 변경은 없습니다.
+> **현재 버전**: **v2.0.0** (2026-12-05) — Keycloak 을 쓰는 마지막 판(체크포인트)입니다. 설치본의 Keycloak 환경변수 계약 변경, 26.8.2 관리 API 강화 대응, 설치 realm 정리, `snappy-java` 1.1.10.12. Idem 의 API · DB 스키마 변경은 없습니다.
 > **개발 중(2.0)**: Keycloak 을 빼고 gate 가 OIDC 발급 엔진이 됩니다(ADR-016). **main 에는 Keycloak 이 없습니다**(코드 · 설치본 · CI). **2.0 은 새 설치만 지원**합니다 — 1.x 에서 올리는 길(업그레이드 · 이관 · 구 이름 호환)이 없습니다. 순서와 진행은 [`docs/post-1.0-plan.md`](docs/post-1.0-plan.md) §0.2 · §6 · §9, 변경 전체는 [`CHANGELOG.md`](CHANGELOG.md) `[Unreleased]`.
 > **설치**: [`docs/install.md`](docs/install.md)(compose) · [`infra/helm/idem/README.md`](infra/helm/idem/README.md)(Helm) · 입력값 [`docs/install-inputs.md`](docs/install-inputs.md). 매뉴얼 [`docs/manuals/`](docs/manuals/README.md)(설치 · 관리자 · 사용자 · 제품 설명서 · 시험 항목 · 성능 보고서).
 > **에디션**: core(Idem SSO + IM) · kr(코어 + KR 에디션 — SMES 회원 · NICE/Any-ID 플러그인). 설치본의 `IDEM_EDITION` / Helm 의 `global.edition` 으로 고르고 이미지 태그는 `<tag>-<edition>`(hub · registry).
@@ -201,7 +201,7 @@ scripts/dev/install-git-hooks.sh        # 로컬 1회 — pre-commit(docs-lint �
 
 | 버전 | 요약 |
 |---|---|
-| **2.0 (개발 중)** | #297 이후. **Keycloak 제거 — gate 가 발급 엔진.** Spring Boot 4.2 · Jackson 3, 자체 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 인가 상태 · 로그인 위임 · 로그아웃 · Back-Channel Logout · 감사 · 요청 한도), 이용자용 아이디 · 비밀번호, 설치본에서 Keycloak 제거, 오류 코드 접두를 모듈 이름으로(`E-HUB-…` 등) · 관리 API 의 기관 경로를 `/api/v1/admin/services/**` 로, 호환 계층 제거, KR 회원 포털을 설치본에서 뺌, 4차 적대적 점검과 수리(fix-8 ~ 16). 새 설치만 지원 |
+| **2.0.0** | 2026-12-25, #297~#349 + 동결 PR. **Keycloak 제거 — gate 가 발급 엔진.** Spring Boot 4.2 · Jackson 3, 자체 OIDC 발급 엔진(인가 · 토큰 · 서명 키 · 인가 상태 · 로그인 위임 · 로그아웃 · Back-Channel Logout · 감사 · 요청 한도), 이용자용 아이디 · 비밀번호, 오류 코드 접두 · 관리 API 경로 개명, 1.x 호환 계층 제거, 4차 적대적 점검과 수리(fix-8 ~ fix-17), 재시험(시험 항목 95 — 실패 0) · 성능 측정 · 취약점 점검 3회차. **새 설치만 지원** |
 | **1.2.0** | 2026-12-05, #292~#298. Keycloak 을 쓰는 마지막 판 — Keycloak 24.0 → 26.8.2, 설치 realm 정리, `snappy-java` 보안 패치, 방향 전환 기록(ADR-016) |
 | 1.1.1 ~ 1.1.7 | 2026-10, #261~#288. 시험 준비와 패치 — 오프라인 설치본 · 백업과 복구, 웹훅 서명 비밀 관리 API, docs-lint, 성능 보고(k6), 시험 항목 자동화, 감사 유실 결함 2건 · Keycloak 중계 로그인 결함 5건 · 이미지 · 프런트엔드 취약점 패치 |
 | 1.1.0 | 2026-10-08, #251~#259. 기능 공백 8건 — 코어 로그인 프런트(Handoff 의 브라우저 진입), SCIM 2.0 아웃바운드, 동의 카탈로그, 감사 이상 탐지, AI 운영 보조(선택), 감사 WAL 폴백 · 규칙 할당, 할당 변경 전파 |

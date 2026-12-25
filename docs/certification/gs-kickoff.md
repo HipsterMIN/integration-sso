@@ -1,30 +1,30 @@
 # GS 인증 착수 문서 — Idem
 
-> 2.0 동결 문서(PR-2.0-4c, 2026-12-25 다시 씀). 시험 결과 · 측정값은 PR-2.0-4d 에서 채운다. 1.0 때(S9 PR-4, 2026-09-26) 쓴 착수 문서를 2.0 의 상태로 고쳤다. `docs/execution-plan.md` P3(GS) 의 착수 문서이고, 단계별 실행 순서·PR 분할은 [`../post-1.0-plan.md`](../post-1.0-plan.md). 갭 분석은 `cc-gs-gap-analysis.md` §5.
+> 2.0 동결 문서(PR-2.0-4c, 2026-12-25 다시 씀). 시험 결과 · 측정값은 PR-2.0-4d(2026-12-25)에서 채웠다 — 재시험 · 화면 캡처 · 성능 측정 1회 · 취약점 점검 3회차. 1.0 때(S9 PR-4, 2026-09-26) 쓴 착수 문서를 2.0 의 상태로 고쳤다. `docs/execution-plan.md` P3(GS) 의 착수 문서이고, 단계별 실행 순서·PR 분할은 [`../post-1.0-plan.md`](../post-1.0-plan.md). 갭 분석은 `cc-gs-gap-analysis.md` §5.
 
-> **GS 신청은 보류 중이다**(2026-12-01 사용자 결정 — `execution-plan.md` §8 D12, `post-1.0-plan.md` §0.2, `CLAUDE.md` 의 "현재 방향"). 순서는 **2.0 동결 → GS** 다: 자체 발급 엔진 · 이용자용 아이디/비밀번호 인증 수단 · Keycloak 제거 → 개명 · 호환 제거 → 재시험(PR-2.0-4d) → 동결. 신청 시점은 정해지지 않았다(미정). 다시 열 때의 시험 대상은 그 시점의 동결 판(계획대로면 2.0)이다.
+> **GS 신청은 보류 중이다**(2026-12-01 사용자 결정 — `execution-plan.md` §8 D12, `post-1.0-plan.md` §0.2, `CLAUDE.md` 의 "현재 방향"). 순서는 **2.0 동결 → GS** 다: 자체 발급 엔진 · 이용자용 아이디/비밀번호 인증 수단 · Keycloak 제거 → 개명 · 호환 제거 → 재시험(PR-2.0-4d, 2026-12-25 끝) → 동결. 신청 시점은 정해지지 않았다(미정). 다시 열 때의 시험 대상은 그 시점의 동결 판(계획대로면 2.0)이다.
 
 ## 1. 목표와 범위
 
 - **목표**: GS(Good Software) 인증 1등급 취득 → 조달청 종합쇼핑몰 등록. (CC 는 별도 프로젝트, `execution-plan.md` P4.)
-- **시험 대상 제품**: Idem 1.2.0 (**신청 보류 중** — 이 줄은 저장소의 빌드 버전을 가리킬 뿐이다. 시험 대상은 2.0 동결 판이고 버전 숫자는 재시험·동결 PR(4d)에서 올린다). 2.0 은 1.2.0(Keycloak 을 쓰는 마지막 판) 위에서 Spring Boot 4 로 올리고, gate 를 표준 OIDC 의 발급 엔진으로 바꾸고(Spring Security authorization server), 이용자용 아이디/비밀번호 인증 수단(`LOCAL_PASSWORD`)을 더하고, Keycloak 을 뺐다(`wiki/adr/ADR-016-own-oidc-provider.md`). 제품 설명서 `docs/manuals/product-spec.md` 의 구성(Idem SSO · Idem IM · 관리 콘솔)을 시험한다. 에디션은 **core** 로 신청하고 kr 은 부가 모듈로 기술한다(벤더 SDK 라이선스가 시험원 환경에 들어갈 수 없으므로). KR 회원 포털은 2.0.0 의 설치본과 지원 범위에 없다.
+- **시험 대상 제품**: Idem 2.0.0 (**신청 보류 중** — 이 줄은 저장소의 빌드 버전을 가리킬 뿐이다. 시험 대상은 2.0 동결 판이다. 빌드 버전은 재시험·동결 PR(4d)에서 2.0.0 으로 올렸고 태그 `v2.0.0` 은 사용자가 그 PR 의 머지 뒤에 만든다 — 아직 없다). 2.0 은 1.2.0(Keycloak 을 쓰는 마지막 판) 위에서 Spring Boot 4 로 올리고, gate 를 표준 OIDC 의 발급 엔진으로 바꾸고(Spring Security authorization server), 이용자용 아이디/비밀번호 인증 수단(`LOCAL_PASSWORD`)을 더하고, Keycloak 을 뺐다(`wiki/adr/ADR-016-own-oidc-provider.md`). 제품 설명서 `docs/manuals/product-spec.md` 의 구성(Idem SSO · Idem IM · 관리 콘솔)을 시험한다. 에디션은 **core** 로 신청하고 kr 은 부가 모듈로 기술한다(벤더 SDK 라이선스가 시험원 환경에 들어갈 수 없으므로). KR 회원 포털은 2.0.0 의 설치본과 지원 범위에 없다.
 - **시험 환경**: Docker Compose 단일 설치본(설치 매뉴얼 §3.1)을 기본으로, 오프라인 설치(§3.3)로 반입. Helm 은 문서로만. 2.0 은 새 설치만 지원한다 — 1.x 에서 올리는 길은 없다.
 
 ## 2. 제출물과 현재 상태
 
 | 제출물 | 저장소 초안 | 상태 | 남은 일 |
 |---|---|---|---|
-| 제품 설명서 | `docs/manuals/product-spec.md` | 2.0 으로 다시 썼다(PR-2.0-4c) | 시험원 양식 변환, 스크린샷 |
-| 설치 매뉴얼 | `docs/manuals/installation-manual.md` + `docs/install.md` + `docs/install-inputs.md` | 2.0 으로 다시 썼다. compose · Helm 은 CI 로 검증(설치본 스모크, 오프라인 번들 생성→복원, 백업→새 DB 복구, 운영 DB 복구 리허설, K8s 리허설) | 폐쇄망 반입·설치 실행·시간 기록, 시험 환경에서의 복구 리허설 1회 |
-| 관리자 매뉴얼 | `docs/manuals/administrator-manual.md` + `docs/admin-auth.md` | 2.0 으로 다시 썼다(이용자 계정 · OIDC client 화면 포함) | 화면 캡처 재생성(`scripts/dev/console-screenshots.cjs`), 시험원 양식 변환 |
-| 사용자 매뉴얼 | `docs/manuals/user-manual.md`(최종 이용자) + 기관용 `docs/sso-agency-integration-guide.md`·`sso-agency-developer-guide.md`·`idem-sdk-java-usage-guide.md`·`onboarding-guide.md` | 2.0 으로 다시 썼다(이용자 화면은 `login-front-screenshots.cjs` 로 재생성) | 시험원 양식 변환 |
-| 시험 항목표 | `docs/manuals/test-items.md` | 2.0 으로 다시 썼다 — 초안 95항목(1.x 에서 이어 온 69 + 2.0 추가 26; 자동 93 — CI 84 + 로컬 IT 9, 수동 2). 실행 결과 열은 모두 `재시험 전(4d)` | 4d 에서 재시험하고 결과를 채운다; 수동 2(D-8 두 RP 의 실제 스택 로그아웃 프로브, G-6 폐쇄망 반입)·로컬 IT 9 를 시험 환경에서 1회 완주, 결함 밀도 산출 |
+| 제품 설명서 | `docs/manuals/product-spec.md` | 2.0 으로 다시 썼고 2.0.0 동결에 맞췄다(PR-2.0-4c · 4d) | 시험원 양식 변환 |
+| 설치 매뉴얼 | `docs/manuals/installation-manual.md` + `docs/install.md` + `docs/install-inputs.md` | 2.0 으로 다시 썼다. compose · Helm 은 CI 로 검증(설치본 스모크, 오프라인 번들 생성→복원, 백업→새 DB 복구, 운영 DB 복구 리허설, K8s 리허설) | 2026-12-25 재시험에서 설치본 스모크(core) 118건이 통과했다 — 샌드박스의 boot jar 구성이고 `docker compose up` 으로 올린 것이 아니다 | 컨테이너 일곱을 올려 §3.1 부터 따라 하기, 폐쇄망 반입(G-6), 설치 소요 시간 측정(재지 않았다), 시험 환경에서의 복구 리허설 1회 |
+| 관리자 매뉴얼 | `docs/manuals/administrator-manual.md` + `docs/admin-auth.md` | 2.0 으로 다시 썼다(이용자 계정 · OIDC client 화면 포함) | 2.0.0 빌드로 화면 20장을 다시 찍었다(`scripts/dev/console-screenshots.cjs`, Chromium 하나) | 시험원 양식 변환 |
+| 사용자 매뉴얼 | `docs/manuals/user-manual.md`(최종 이용자) + 기관용 `docs/sso-agency-integration-guide.md`·`sso-agency-developer-guide.md`·`idem-sdk-java-usage-guide.md`·`onboarding-guide.md` | 2.0 으로 다시 썼다. 이용자 화면 13장을 2.0.0 빌드로 다시 찍었다(`login-front-screenshots.cjs`) | 시험원 양식 변환 |
+| 시험 항목표 | `docs/manuals/test-items.md` | 2.0 으로 다시 썼다 — 초안 95항목(1.x 에서 이어 온 69 + 2.0 추가 26; 자동 93 — CI 84 + 로컬 IT 9, 수동 2). 2026-12-25 에 2.0.0 빌드로 재시험했다 — 실패 0. D-8(두 RP 의 단일 로그아웃 프로브)은 12/12 로 통과했다. 수동 부분 가운데 하지 않은 것은 시험 항목표에 "미실행" 으로 적혀 있다 | 폐쇄망 반입(G-6)·로컬 IT 9 를 시험 환경에서 1회 완주, 결함 밀도 확정(시험원) |
 | 설치본 | `scripts/release/make-offline-bundle.sh` → 이미지 tar + 소스 tar + Helm 차트 + `MANIFEST.txt`·`SHA256SUMS` | 스크립트 + CI 검증(생성→삭제→복원→대조) | 2.0 동결 태그로 만들어 체크섬·크기 기록, 폐쇄망 반입 리허설(G-6) |
 | 결함 관리·형상 | GitHub PR(`shipster→main`), 릴리스 태그, 브랜치 `release/1.0`(1.0.x 패치), `CHANGELOG.md`(제품)·SDK CHANGELOG, 형상 관리 대장 `configuration-management.md` | 있음. 태그는 사용자가 만든다(`CLAUDE.md`) | 2.0 동결 때 대장을 한 번에 다시 만든다 |
-| 취약점 점검 | `docs/certification/vulnerability-review-2026-10.md`(1회차) · `vulnerability-review-2026-11.md`(2회차) | 2.0 개발 동안 갱신하지 않는다(`CLAUDE.md`) | 2.0 동결 때 이미지 · 의존성 점검을 다시 하고 점검 문서를 한 번에 다시 만든다; 월 1회 반복 |
-| 성능 | k6 시나리오(`k6/scripts/10-handoff-login.js`·`11-handoff-issue-api.js`·`12-oidc-token.js`)·실행기 `scripts/perf/run-k6.sh`·보고서 `docs/manuals/performance-report.md`·CI 스모크 | 시나리오 · 실행기는 있다. 2.0 발급 엔진의 측정값은 아직 없다 | 재시험(4d)에서 1회 재고, 시험 환경에서 같은 실행기로 재측정해 보고서의 '시험 환경' 열을 채운다 |
-| 호환성 | 지원 플랫폼 표(제품 설명서 §4) | 있음 | 브라우저·OS 조합 확인 기록 |
-| OpenID 적합성 | `scripts/dev/oidc-conformance-probe.py`(CI 의 스모크 잡에서 PR 마다 돈다) | 프로브는 공식 적합성 시험을 대신하지 않는다 — 시험 모듈이 보내는 요청과 기대하는 답을 대조하는 회귀 검사다 | 공식 OpenID 적합성 시험은 2.0 동결 때 한다(`CLAUDE.md`) |
+| 취약점 점검 | `docs/certification/vulnerability-review-2026-10.md`(1회차) · `vulnerability-review-2026-11.md`(2회차) | 3회차를 했다(`vulnerability-review-2026-12.md`, 2.0 동결) — Tomcat 11.0.30 · 관리 콘솔 `vite` 7.3.8 로 올렸다 | 결정 셋(Spring Boot 4.2.1 · OWASP Dependency-Check 수동 실행 · 이미지 스캔을 게이트로) — `docs/status-report.md` §5; 월 1회 반복 |
+| 성능 | k6 시나리오(`k6/scripts/10-handoff-login.js`·`11-handoff-issue-api.js`·`12-oidc-token.js`)·실행기 `scripts/perf/run-k6.sh`·보고서 `docs/manuals/performance-report.md`·CI 스모크 | 2026-12-25 샌드박스(앱 · DB · Redis · 부하 발생기가 한 호스트)에서 1회 쟀다 — 기준 2,000 ms 에 모두 못 미쳤고 실패율 0 % 다. **기관 한도 200 tps 를 넘기는 확인은 하지 못했다**(도착률이 138/s 에서 포화) | 시험 환경에서 같은 실행기로 재측정해 보고서의 '시험 환경' 열을 채운다, 200 tps 확인(발생기를 분리한 환경) |
+| 호환성 | 지원 플랫폼 표(제품 설명서 §4) | 있음. 화면 캡처는 Chromium 하나로 찍었다 | 브라우저·OS 조합 확인 기록 |
+| OpenID 적합성 | `scripts/dev/oidc-conformance-probe.py`(CI 의 스모크 잡에서 PR 마다 돈다) | 프로브는 공식 적합성 시험을 대신하지 않는다 — 시험 모듈이 보내는 요청과 기대하는 답을 대조하는 회귀 검사다 | 프로브는 2026-12-25 에 46/46 통과(참고 6)했다. 공식 OpenID 적합성 시험은 사용자 환경에서 한다 — 아직 하지 않았다 |
 
 ## 3. 일정
 
@@ -54,8 +54,9 @@
 
 ## 5. 해야 하는 작업 (GS 착수 전)
 
-- 2.0 동결(`post-1.0-plan.md` §6 의 7단계): 시험 항목표 · 매뉴얼 · 증적 문서의 재작성(4c, 이 문서 포함) → 재시험 · 성능 측정 1회 · 버전 2.0.0(4d)
-- 형상 관리 대장 · 월간 취약점 점검 문서를 2.0 동결 때 한 번에 다시 만든다
+- 2.0 동결(`post-1.0-plan.md` §6 의 7단계): 시험 항목표 · 매뉴얼 · 증적 문서의 재작성(4c, 이 문서 포함) → 재시험 · 성능 측정 1회 · 버전 2.0.0(4d) — **했다**(2026-12-25). 남은 것은 태그 `v2.0.0`(사용자) → 공식 OpenID 적합성 시험 → GS 신청의 재개
+- 형상 관리 대장 · 취약점 점검 문서(3회차)를 2.0 동결 때 한 번에 다시 만들었다. 월 1회 반복은 이어진다
+- 오프라인 번들은 태그가 생긴 뒤에 만든다(2.0.0 의 번들 크기 · 체크섬은 아직 없다)
 - 백업·복구·오프라인 설치 절차 리허설 결과를 시험 환경에서 확인해 매뉴얼에 반영
 
 ## 6. 완료 기준

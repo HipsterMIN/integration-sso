@@ -19,7 +19,7 @@ plugins {
 // ── 전체 공통 설정 ────────────────────────────────────────────────────────────
 allprojects {
     group   = "io.github.hipstermin.idem"
-    version = "1.2.0"   // 1.2.0: Keycloak 24.0 → 26.8.2(설치본 Keycloak 환경변수 계약 변경·26.8.2 관리 API 강화 대응·태그 패치 고정) + 설치 realm 정리(비밀번호가 공개된 기본 계정 제거) + snappy-java 1.1.10.12 — Keycloak 을 쓰는 마지막 판(체크포인트, ADR-016) (#292~#296, 릴리스 태그 v1.2.0); 1.1.7 은 보안 패치(프런트엔드) + CI 정의 — G2-22 콘솔 vite 7.3.7·KR 포털 dompurify 3.4.17/js-cookie 3.0.7·빌더 Node 22, G2-23 CI 액션 Node 24 세대·trivy-action 고정, 제품 코드 변경 없음 (#286~#287, 릴리스 태그 v1.1.7); 1.1.6 은 보안 패치(이미지 OS 층) — G2-19 앱 이미지 런타임 apk upgrade(alpine libexpat CVE-2026-77214)·CI no-cache-filters(libx11 CVE-2026-88806), 제품 코드 변경 없음 (#283, 릴리스 태그 v1.1.6); 1.1.5 는 결함 패치(LOW) + 시험 자동화 — G2-12 kc_idp_hint 정리 + G2-13~G2-17 시험 항목 자동화·CI 운영 DB 복구 리허설·SLO 프로브 (#276~#281, 릴리스 태그 v1.1.5); 1.1.4 는 G2-10 Keycloak 26 시험이 드러낸 Keycloak 중계 로그인 경로 결함 5건(hub 캐시 SpEL·완료 콜백 화이트리스트, gate 주체 키·jsonb·V6) + Keycloak 26 올림 영향 평가 (#274, 릴리스 태그 v1.1.4); 1.1.3 은 G2-7·G2-8 (#271~#272), 1.1.2 는 G2-2~G2-5 (#266~#269)
+    version = "2.0.0"   // 2.0.0: Keycloak 을 뺐다 — gate 가 표준 OIDC 의 발급 엔진(Spring Security authorization server), 로그인은 hub 로그인 프런트 하나, 이용자용 아이디 · 비밀번호(LOCAL_PASSWORD), Spring Boot 4.2 · Jackson 3, 오류 코드 접두 · 관리 API 경로 개명, 1.x 호환 계층 제거. 새 설치만 지원한다(1.x 에서 올리는 길 없음). 4차 적대적 점검과 수리(fix-8 ~ fix-17), 재시험 · 성능 측정(PR-2.0-4d). 1.2.0 까지의 이력은 CHANGELOG.md
 
     repositories {
         mavenCentral()
@@ -99,6 +99,9 @@ subprojects {
 
     // 2.0 (Spring Boot 4.2): 1.1.x 의 BOM 속성 덮어쓰기 8종(tomcat·netty·jackson-bom·postgresql·httpclient5·httpcore5·log4j2·commons-lang3)은
     // 4.2.0 BOM 값이 전부 그 이상이라 지웠다. 새로 필요해지면 여기에 extra["<속성>.version"] 로 다시 적는다.
+    // 2.0.0 (취약점 점검 2026-12): BOM 4.2.0 의 Tomcat 11.0.27 — CVE-2026-118028(RewriteValve, CRITICAL)은 11.0.29+.
+    // 제품은 RewriteValve 를 쓰지 않지만 앱 이미지 8종의 스캔에 걸린다. Spring Boot 4.2.1 의 BOM 값(11.0.30)으로 맞춘다.
+    extra["tomcat.version"] = "11.0.30"
 
     // BOM import — 플러그인 apply 후 타입 캐스팅으로 접근
     configure<DependencyManagementExtension> {

@@ -3,11 +3,11 @@
 > **명칭 안내 (2026-09-27 갱신)** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. 에이전트의 `onepass.agent.*` 설정 키, `onepass-agent.properties`, `OnePass-*` 헤더, `[OnePassAgent]` 로그 태그는 1.0 에서 **동결**됐다(`CHANGELOG.md` [1.0.0]). 에이전트는 별도 저장소의 것이라 이 저장소의 2.0 에서 바꾸지 않는다 — 바꾸는 것은 그 저장소의 몫이다. 대응표: [docs/naming.md](naming.md) §3.
 
 > **대상**: 유관기관 개발자
-> **버전**: `idem-sdk-java 1.2.0`
+> **버전**: `idem-sdk-java 2.0.0`
 > **최종 수정**: 2026-05-18
 > **브랜치**: `shipster`
 
-> **1.2.0 기본 설치본에서의 동작** — `sendInbound()`(`/gateway/inbound/event`)·`triggerOutbound()` 는 운영기관 설치본의 `IDEM_HUB_GATEWAY_INBOUND_ENABLED` / `IDEM_HUB_GATEWAY_OUTBOUND_ENABLED` 가 `false`(기본)면 `503 FEATURE_DISABLED` 를 받는다. `getStatus()` 는 항상 동작한다. Handoff 티켓 검증은 SDK 에 없고 기관 서버가 `POST /api/v1/handoff/verify` 를 직접 호출한다(`docs/sso-agency-developer-guide.md` §6).
+> **2.0.0 기본 설치본에서의 동작** — `sendInbound()`(`/gateway/inbound/event`)·`triggerOutbound()` 는 운영기관 설치본의 `IDEM_HUB_GATEWAY_INBOUND_ENABLED` / `IDEM_HUB_GATEWAY_OUTBOUND_ENABLED` 가 `false`(기본)면 `503 FEATURE_DISABLED` 를 받는다. `getStatus()` 는 항상 동작한다. Handoff 티켓 검증은 SDK 에 없고 기관 서버가 `POST /api/v1/handoff/verify` 를 직접 호출한다(`docs/sso-agency-developer-guide.md` §6).
 
 ---
 

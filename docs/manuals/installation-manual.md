@@ -1,6 +1,6 @@
 # Idem 2.0 설치 매뉴얼
 
-> 2.0 동결 문서(PR-2.0-4c, 2026-12-25 다시 씀). 시험 결과 · 측정값은 PR-2.0-4d 에서 채운다. 1.x 의 설치 · 업그레이드 절차(Keycloak · realm · 개명 스크립트)는 2.0 에 없으므로 지웠다.
+> 2.0 동결 문서(PR-2.0-4c 에서 다시 썼고 PR-2.0-4d, 2026-12-25 에 재시험 결과를 §8 에 채웠다). 1.x 의 설치 · 업그레이드 절차(Keycloak · realm · 개명 스크립트)는 2.0 에 없으므로 지웠다.
 
 > 대상: 설치자·시험원. 이 문서는 절차의 **순서와 완료 판정**만 적고, 값의 뜻·생성 규칙은 `docs/install-inputs.md`, compose 상세는 `docs/install.md`, Helm 상세는 `infra/helm/idem/README.md` 에 있다. §4 의 확인은 CI 의 설치본 스모크(`scripts/ci/install-smoke.sh`)가 실제로 보는 단계다.
 
@@ -15,7 +15,7 @@
 | 데이터 | PostgreSQL 16 (compose 는 포함) · Redis 7.2 (포함 — `maxmemory-policy noeviction`). Kafka 없음 |
 | 네트워크 | 브라우저 → gate(공개 URL, 표준 OIDC) · 브라우저 → hub(공개 URL, 로그인 화면) · 기관 RP → gate · hub → 기관 서버(웹훅, 아웃바운드) · gate → 기관 RP(Back-Channel Logout, 아웃바운드) · KR 에디션: hub → 본인확인 벤더 API. TLS 종료는 리버스 프록시/Ingress |
 | 에디션 | core(Idem SSO + IM) / kr(코어 + KR 에디션 — SMES 회원·NICE/Any-ID 플러그인). 에디션은 `IDEM_EDITION`(Helm 은 `global.edition`)이 정하고 hub · registry 의 이미지(`<tag>-<edition>`)와 플러그인이 달라진다. kr 이미지는 벤더 SDK 를 빌드 때 넣는다. **KR 회원 포털은 2.0.0 의 설치본 · 지원 범위 밖이다**(회원 셀프서비스는 2.1 이후) |
-| 소프트웨어 버전 | Idem 1.2.0 (태그 `v1.2.0`), Spring Boot 4.2 / Java 21 (이미지 안) |
+| 소프트웨어 버전 | Idem 2.0.0 (태그 `v2.0.0`), Spring Boot 4.2 / Java 21 (이미지 안) |
 
 ## 2. 입력값 준비
 
@@ -46,7 +46,7 @@ KR 에디션은 `install.env` 에 `IDEM_EDITION=kr` 과 `IDEM_VENDOR_LIBS_DIR=<S
 
 기동 순서는 compose 가 `depends_on` 으로 잡는다(postgres · redis → registry · authz · gate → hub → console). `docs/install.md` 는 첫 기동을 2~3분으로 본다. 오래 걸리면 `docker compose … logs -f idem-hub` 로 본다. 첫 기동에서 Flyway 가 스키마를 만들고, hub 가 첫 관리자(`admin`)를 만들며, gate 가 서명 키를 만들어 `IDEM_GATE_KMS_MASTER_KEY` 로 봉인해 DB 에 둔다.
 
-소요 시간: 2.0 의 측정값은 없다 — **2.0 재시험 전(4d)**. 1.x 에서 잰 값(Keycloak 이 든 설치본)은 이 문서에서 뺐다.
+소요 시간: 재지 않았다(§8). 1.x 에서 잰 값(Keycloak 이 든 설치본)은 이 문서에서 뺐다.
 
 ### 3.2 (B) Kubernetes Helm
 
@@ -72,18 +72,18 @@ helm upgrade --install idem infra/helm/idem -n idem -f my-values.yaml -f infra/h
 
 1. 인터넷이 되는 곳에서 번들을 만든다(`scripts/release/make-offline-bundle.sh`):
    ```bash
-   git checkout v1.2.0
-   VERSION=1.2.0 IDEM_EDITION=core scripts/release/make-offline-bundle.sh      # dist/idem-1.2.0-core/
+   git checkout v2.0.0
+   VERSION=2.0.0 IDEM_EDITION=core scripts/release/make-offline-bundle.sh      # dist/idem-2.0.0-core/
    ```
-   산출: `idem-1.2.0-core-images.tar`(Idem 이미지 5종 — compose 와 같은 이름·태그 `idem-gate:1.2.0` · `idem-hub:1.2.0-core` · `idem-registry:1.2.0-core` · `idem-authz:1.2.0` · `idem-console-admin:1.2.0` + `postgres`·`redis` — `INCLUDE_AI=1` 이면 ollama 도), `idem-1.2.0-src.tar.gz`(소스 — `infra/`·`scripts/`·`docs/`, 비밀 없음), Helm 차트 `.tgz`(helm 이 있을 때), `MANIFEST.txt`(이미지 ID·크기·git sha), `SHA256SUMS`. kr 에디션은 벤더 SDK 가 있는 곳에서 `IDEM_EDITION=kr` 로 만든다. 번들의 크기와 소요 시간: **2.0 재시험 전(4d)** — 번들 잡의 `MANIFEST.txt` 가 실제 크기를 적는다.
-2. 반입: 디렉터리 `dist/idem-1.2.0-core/` 통째로(체크섬은 `SHA256SUMS`).
+   산출: `idem-2.0.0-core-images.tar`(Idem 이미지 5종 — compose 와 같은 이름·태그 `idem-gate:2.0.0` · `idem-hub:2.0.0-core` · `idem-registry:2.0.0-core` · `idem-authz:2.0.0` · `idem-console-admin:2.0.0` + `postgres`·`redis` — `INCLUDE_AI=1` 이면 ollama 도), `idem-2.0.0-src.tar.gz`(소스 — `infra/`·`scripts/`·`docs/`, 비밀 없음), Helm 차트 `.tgz`(helm 이 있을 때), `MANIFEST.txt`(이미지 ID·크기·git sha), `SHA256SUMS`. kr 에디션은 벤더 SDK 가 있는 곳에서 `IDEM_EDITION=kr` 로 만든다. 번들의 크기와 소요 시간: 재지 않았다(2.0.0 의 번들은 태그가 생긴 뒤에 만든다) — 번들 잡의 `MANIFEST.txt` 가 실제 크기를 적는다.
+2. 반입: 디렉터리 `dist/idem-2.0.0-core/` 통째로(체크섬은 `SHA256SUMS`).
 3. 폐쇄망에서 검증·적재 뒤 §3.1/§3.2 와 같다(`--build` 없이):
    ```bash
-   EXTRACT_SOURCE=1 DEST=/opt scripts/release/load-offline-bundle.sh /media/idem-1.2.0-core   # SHA256 검증 → docker load → MANIFEST 대조 → 소스 풀기
-   cd /opt/idem-1.2.0 && cp infra/docker/install.env.example install.env                     # IDEM_VERSION=1.2.0 IDEM_EDITION=core 를 넣고 §2 의 값을 채운다
+   EXTRACT_SOURCE=1 DEST=/opt scripts/release/load-offline-bundle.sh /media/idem-2.0.0-core   # SHA256 검증 → docker load → MANIFEST 대조 → 소스 풀기
+   cd /opt/idem-2.0.0 && cp infra/docker/install.env.example install.env                     # IDEM_VERSION=2.0.0 IDEM_EDITION=core 를 넣고 §2 의 값을 채운다
    docker compose -f infra/docker/compose.install.yml --env-file install.env up -d
    ```
-   K8s 는 적재한 이미지를 사설 레지스트리에 `docker push` 하고 Helm `global.imageRegistry`·`global.imageTag=1.2.0` 을 준다.
+   K8s 는 적재한 이미지를 사설 레지스트리에 `docker push` 하고 Helm `global.imageRegistry`·`global.imageTag=2.0.0` 을 준다.
 
 ## 4. 설치 확인 (완료 판정)
 
@@ -157,9 +157,17 @@ helm uninstall idem -n idem && kubectl delete ns idem                           
 
 ## 8. 이 문서에서 검증한 것 / 못 한 것
 
-이번 재작성은 코드 · 설치 스크립트 · 설치 문서를 읽고 한 것이다. 이 문서의 절차를 처음부터 따라 설치해 본 것이 아니다.
+이 문서의 절차(§3.1 의 `docker compose up --build`)를 사람이 처음부터 따라 설치해 본 것은 아니다. 대신 아래 재시험을 했다.
 
-**CI 가 2.0 의 설치본을 보는 곳**(`.github/workflows/ci.yml`):
+**2026-12-25 재시험(2.0.0 빌드)** — 샌드박스 한 호스트(4 vCPU · 15 GiB)에서 PostgreSQL 16 · Redis 7 컨테이너와 부트 jar 넷(gate · hub · registry · authz)으로 했다. CI 의 설치본 스모크 잡과 같은 레시피(`scripts/ci/start-apps.sh`)이고 **`docker compose up` 으로 올린 것이 아니다.**
+
+- ✅ 설치본 스모크(`scripts/ci/install-smoke.sh`, core): 확인 118 · 실패 0.
+- ✅ OpenID 적합성 대조 프로브(`scripts/dev/oidc-conformance-probe.py`): 46/46 통과(참고 6).
+- ✅ 4차 적대적 점검의 재확인(H1 ~ H3 · M1 · M2 · M6): 16건 모두 막혀 있다.
+- ✅ 두 RP 의 단일 로그아웃(시험 항목 D-8, `scripts/dev/slo-probe.py`): 12/12 — RP2 가 30초 안에 `logout_token` 을 받고, 옛 access token 은 401, refresh token 은 `invalid_grant`.
+- 전 모듈의 단위 · 통합 테스트(로컬, Testcontainers 포함)의 결과는 시험 항목표의 실행 결과 열과 `docs/status-report.md` §6 에 있다.
+
+**CI 가 2.0 의 설치본을 보는 곳**(`.github/workflows/ci.yml`) — 재시험 환경에서 돌리지 못한 것(Helm lint · 렌더, K8s 실배포 리허설, 오프라인 번들 생성 → 복원, prod 프로파일 기동, 백업 → 복구)은 동결 PR 의 CI 가 본다. 직전 코드(fix-17, #348)의 실행 51751102763 은 통과했다:
 
 - ✅ `k6 Smoke Test` 잡: `install.env.example` 의 필수 키를 1회용 값으로 채워 `compose.install.yml` 을 `config` 로 렌더링하고, registry·authz·gate·hub 의 부트 jar 를 compose 의 환경변수 이름 그대로 띄운 뒤 `scripts/ci/install-smoke.sh`(§4)를 돈다. 이어서 OIDC 적합성 프로브와 k6 스모크가 같은 스택으로 돈다. **컨테이너가 아니라 부트 jar 로 도는 것이다.**
 - ✅ 같은 잡의 백업·복구: `backup.sh` → 새 DB 에 `restore.sh` → 표·행 수 대조, 이어서 운영 DB 를 덤프로 복구하고 앱을 다시 띄워 Discovery · 기존 관리자 로그인 · 기관 목록을 본다.
@@ -168,12 +176,16 @@ helm uninstall idem -n idem && kubectl delete ns idem                           
 - ✅ `K8s 실배포 리허설 (kind)` 잡: kind 에 코어 에디션 전부를 올려 `helm install --wait` → 스모크(Ingress 경유 + 관리 포트) → prod 프로파일 · Mock off 로 `helm upgrade` → `helm rollback` → `helm uninstall`. 이 잡이 2.0 의 이미지로 **컨테이너 실행**을 보는 유일한 곳이다.
 - ✅ `오프라인 설치본 (make → SHA256 → load)` 잡: 스크립트가 바뀐 PR 에서 번들 생성 → 이미지 삭제 → `load-offline-bundle.sh` 복원 → MANIFEST 대조.
 
-**못 한 것 · 2.0 재시험(4d)에서 다시 볼 것**:
+**못 한 것**(2.0.0 재시험 뒤에도 남은 것):
 
-- ⚠️ `docker compose up --build` 로 compose 컨테이너 7개를 올려 §3.1 부터 §4 까지 사람이 따라 해 본 것 — 2.0 에서는 하지 않았다. 소요 시간 · 막힌 지점은 **2.0 재시험 전(4d)**.
-- ⚠️ 오프라인 번들의 크기와 `docker save`/`load` 소요, 실제 폐쇄망 반입·설치(§3.3) — 이번 재작성에서는 실행하지 않았다. CI 잡은 번들 생성과 복원만 본다. **2.0 재시험 전(4d)**.
+- ⚠️ `docker compose up --build` 로 compose 컨테이너 7개를 올려 §3.1 부터 §4 까지 사람이 따라 해 본 것 — 2.0 에서는 하지 않았다(CI 는 compose 파일을 `config` 로 렌더하고 같은 환경 계약으로 부트 jar 를 띄운다. 이미지 빌드는 `Docker Build Check` 가 본다). 설치 소요 시간도 재지 않았다.
+- ⚠️ 오프라인 번들의 크기와 `docker save`/`load` 소요, 실제 폐쇄망 반입·설치(§3.3) — 실행하지 않았다(G-6 의 수동 부분). CI 잡은 번들 생성과 복원만 본다. 2.0.0 의 번들은 태그가 생긴 뒤에 만든다.
 - ⚠️ 기관 클러스터(운영 Ingress · 바깥 DB)에서의 Helm 설치 — 첫 배포 때 `CLUSTER=existing` 으로 돌리고 §8 에 적는다.
-- ⚠️ KR 에디션 이미지의 설치 — 벤더 SDK 가 있는 환경에서만 된다. 리허설 · 스모크는 코어만 본다.
+- ⚠️ KR 에디션 이미지의 설치 — 벤더 SDK 가 있는 환경에서만 된다. 리허설 · 스모크는 코어만 본다. Any-ID 의 끝-끝과 KR 에디션의 벤더 플러그인도 같은 이유로 보지 못했다.
+- ⚠️ Kafka 를 켠 구성 · 다중 인스턴스 · Redis 장애 때의 동작 · KMS 의 Vault / NHN — 보지 못했다.
+- ⚠️ 공식 OpenID 적합성 시험(conformance suite) — 사용자 환경에서 한다. 위의 프로브는 시험 모듈의 요청을 대조한 것이다.
+- ⚠️ 브라우저 · OS 조합의 호환성 — 확인하지 못했다(화면 캡처는 Chromium 하나로 찍었다).
+- ⚠️ 시험 환경(GS)에서의 성능 재측정 — 하지 않았다(샌드박스의 값은 `product-spec.md` §4).
 - ⚠️ §5 의 2.0.x 안의 태그 교체 — 2.0.x 가 하나뿐이어서 실행해 보지 않았다. 새 설치만 지원하므로 1.x → 2.0 올림은 시험하지 않는다.
-- ⚠️ 운영 DB 복구를 compose 컨테이너(PostgreSQL 이 컨테이너인 설치본)에서 한 것 — CI 의 복구 리허설은 서비스 컨테이너의 PostgreSQL 과 부트 jar 로 돈다. 컨테이너 앱 · `TARGET=compose` 의 한 번은 **2.0 재시험 전(4d)**.
+- ⚠️ 운영 DB 복구를 compose 컨테이너(PostgreSQL 이 컨테이너인 설치본)에서 한 것 — CI 의 복구 리허설은 서비스 컨테이너의 PostgreSQL 과 부트 jar 로 돈다. 컨테이너 앱 · `TARGET=compose` 의 한 번은 하지 않았다.
 - 1.x 의 기록(Keycloak 이 든 설치본의 소요 시간 · 리허설 결과)은 이 문서에서 뺐다. `CHANGELOG.md` 와 1.2.0 태그의 이 문서에 있다.
