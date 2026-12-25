@@ -95,4 +95,101 @@ class HttpLogoutTokenPosterTest {
 
         assertThatThrownBy(() -> sut.post(URI.create("http://127.0.0.1:" + closed + "/logout"), "t")).isInstanceOf(IOException.class);
     }
+
+    /** 요청을 받으면 정해 둔 바이트를 쓰고, 그 뒤로는 연결을 쥔 채 아무것도 하지 않는 RP. 상대가 연결을 닫으면 안다. */
+    static final class StubbornRp implements AutoCloseable {
+        final ServerSocket server;
+        final java.util.concurrent.CountDownLatch peerClosed = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicReference<String> request = new java.util.concurrent.atomic.AtomicReference<>("");
+        private final Thread thread;
+
+        /** @param trickle 그 뒤로 200ms 마다 한 바이트씩 영영 쓴다(머리를 끝내지 않는 RP). null 이면 쓰지 않는다 */
+        StubbornRp(String firstBytes, String trickle) throws IOException {
+            server = new ServerSocket(0, 10, java.net.InetAddress.getLoopbackAddress());
+            thread = new Thread(() -> {
+                try (java.net.Socket socket = server.accept()) {
+                    java.io.InputStream in = socket.getInputStream();
+                    java.io.OutputStream out = socket.getOutputStream();
+                    StringBuilder seen = new StringBuilder();
+                    while (seen.indexOf("\r\n\r\n") < 0) {                    // 머리 끝까지
+                        int b = in.read();
+                        if (b < 0) return;
+                        seen.append((char) b);
+                    }
+                    java.util.regex.Matcher length = java.util.regex.Pattern.compile("(?i)content-length: (\\d+)").matcher(seen);
+                    for (int left = length.find() ? Integer.parseInt(length.group(1)) : 0; left > 0; left--) {      // 본문 끝까지
+                        int b = in.read();
+                        if (b < 0) return;
+                        seen.append((char) b);
+                    }
+                    request.set(seen.toString());
+                    out.write(firstBytes.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                    out.flush();
+                    if (trickle != null) {
+                        socket.setSoTimeout(200);
+                        for (int i = 0; ; i++) {
+                            try {
+                                if (in.read() < 0) break;
+                            } catch (java.net.SocketTimeoutException quiet) {
+                                out.write(trickle.charAt(i % trickle.length()));
+                                out.flush();
+                            }
+                        }
+                    } else {
+                        while (in.read() >= 0) { }                             // 상대가 닫을 때까지 쥐고 있다
+                    }
+                } catch (IOException closed) {
+                    // 상대가 연결을 끊었다(RST) — 닫힌 것이다
+                } finally {
+                    peerClosed.countDown();
+                }
+            }, "stubborn-rp");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        URI uri() {
+            return URI.create("http://127.0.0.1:" + server.getLocalPort() + "/logout");
+        }
+
+        @Override
+        public void close() throws IOException {
+            server.close();
+            thread.interrupt();
+        }
+    }
+
+    @Test
+    @DisplayName("2.0 fix-11(4차 점검 M4): 본문을 끝내지 않는 RP 에 묶이지 않는다 — 머리를 받으면 상태 코드를 들고 돌아오고 연결을 닫는다. 종전에는 본문이 끝나기를 영영 기다렸다")
+    void doesNotWaitForTheBody() throws Exception {
+        String[] neverEnding = {
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 1000000\r\n\r\nonly the beginning",
+                "HTTP/1.1 202 Accepted\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n",
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 999999\r\n\r\n"};
+        int[] expected = {200, 202, 500};
+        for (int i = 0; i < neverEnding.length; i++) {
+            try (StubbornRp rp = new StubbornRp(neverEnding[i], null)) {
+                long started = System.nanoTime();
+
+                assertThat(sut.post(rp.uri(), "aaa.bbb.ccc")).isEqualTo(expected[i]);
+
+                assertThat((System.nanoTime() - started) / 1_000_000).as("본문을 기다리지 않는다").isLessThan(1_500);
+                assertThat(rp.peerClosed.await(3, java.util.concurrent.TimeUnit.SECONDS)).as("읽지 않은 본문과 함께 연결을 닫는다 — 쥐고 있지 않는다").isTrue();
+                assertThat(rp.request.get()).startsWith("POST /logout HTTP/1.1").contains("logout_token=aaa.bbb.ccc");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("2.0 fix-11: 머리를 한 바이트씩 흘리는 RP 도 제한 시간에서 끊는다 — 바이트가 올 때마다 시계가 다시 가지 않는다")
+    void tricklingHeadersTimeOut() throws Exception {
+        try (StubbornRp rp = new StubbornRp("HTTP/1.1 200 OK\r\nX-Slow: ", "a")) {
+            long started = System.nanoTime();
+
+            assertThatThrownBy(() -> sut.post(rp.uri(), "t")).isInstanceOf(IOException.class);
+
+            assertThat((System.nanoTime() - started) / 1_000_000).as("응답 제한 시간(600ms) 언저리 — 보내기 전체의 기한(2.6초) 안").isLessThan(2_600);
+            assertThat(rp.peerClosed.await(3, java.util.concurrent.TimeUnit.SECONDS)).as("연결을 닫는다").isTrue();
+        }
+    }
 }

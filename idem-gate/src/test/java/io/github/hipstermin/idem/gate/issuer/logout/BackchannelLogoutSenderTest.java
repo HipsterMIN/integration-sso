@@ -93,7 +93,11 @@ class BackchannelLogoutSenderTest {
 
     BackchannelLogoutSender sender(int batchSize) {
         LogoutTokenFactory tokens = new LogoutTokenFactory(IssuerKeyTestSupport.newEncoder(), "https://gate.example.org", Duration.ofMinutes(2), clock);
-        OutboundTargetGuard guard = new OutboundTargetGuard(false, host -> new InetAddress[] {InetAddress.getByName(dns.getOrDefault(host, "203.0.113.10"))});
+        OutboundTargetGuard guard = new OutboundTargetGuard(false, host -> {
+            String ip = dns.getOrDefault(host, "203.0.113.10");
+            if (ip.isEmpty()) throw new java.net.UnknownHostException(host);        // 빈 값 = 풀리지 않는 이름
+            return new InetAddress[] {InetAddress.getByName(ip)};
+        });
         return new BackchannelLogoutSender(store, hub, tokens, guard, rp, clock, Duration.ofHours(24), Duration.ofDays(7), batchSize, audit);
     }
 
@@ -451,5 +455,94 @@ class BackchannelLogoutSenderTest {
         release.countDown();
         for (int i = 0; i < 100 && !row("sid-1", "svc-a").status.equals("DELIVERED"); i++) Thread.sleep(20);
         assertThat(row("sid-1", "svc-a").status).isEqualTo("DELIVERED");
+    }
+
+    // ── 2.0 fix-11: 4차 점검 M4 와 송신의 작은 항목 ──────────────────────────────────────────
+
+    @Test
+    @DisplayName("보내 보지 않고 미룬 줄은 한 차례의 몫을 쓰지 않는다 — 죽은 RP 에 밀린 줄이 많아도 다른 RP 의 줄이 같은 차례에 간다")
+    void postponedRowsDoNotUseUpTheRound() {
+        sut.stop();
+        sut = sender(2);
+        rp.always.put(RP_A, new ConnectException("Connection refused"));
+        for (int i = 1; i <= 5; i++) ended("sid-" + i, "svc-a");
+        clock.advance(Duration.ofSeconds(1));
+        ended("sid-9", "svc-c");                                             // 죽은 RP 의 다섯 줄 뒤에 생겼다
+
+        int claimed = sut.sendOnce();
+
+        assertThat(rp.to(RP_A)).as("죽은 RP 에는 한 번만 연결해 본다").hasSize(1);
+        assertThat(row("sid-9", "svc-c").status).as("몫(2)은 실제로 다룬 줄로 센다 — 미룬 넷은 세지 않는다").isEqualTo("DELIVERED");
+        assertThat(claimed).isEqualTo(6);
+        // 그래도 한 차례가 끝없이 돌지는 않는다 — 집는 수는 몫의 열 배까지다
+        sut.stop();
+        sut = sender(1);
+        clock.advance(Duration.ofSeconds(1));
+        for (int i = 0; i < 30; i++) ended("sid-more-" + i, "svc-a");        // 아직 멈춰 있는 RP 의 줄 서른
+        assertThat(sut.sendOnce()).isLessThanOrEqualTo(BackchannelLogoutSender.CLAIMS_PER_BATCH);
+    }
+
+    @Test
+    @DisplayName("결과를 적지 못하는 줄(보내는 도중에 멎거나 죽는다)도 끝난다 — 집을 때마다 횟수를 세고, 일정이 낼 수 있는 횟수를 넘기면 보내지 않고 포기한다. "
+            + "종전에는 횟수가 0 인 채로 임대가 끝날 때마다 영영 다시 집혔다")
+    void aRowWhoseResultIsNeverRecordedIsGivenUp() {
+        int max = BackchannelLogoutSender.scheduledAttempts(Duration.ofHours(24)) + BackchannelLogoutSender.ATTEMPTS_SLACK;
+        assertThat(BackchannelLogoutSender.scheduledAttempts(Duration.ofHours(24))).as("30초 · 2분 · 10분 뒤, 그다음은 1시간마다").isEqualTo(28);
+        ended("sid-1", "svc-a");
+        // 보내다 죽는 송신기 — 때가 된 줄을 집기만 하고 결과를 적지 못한다. svc-a 의 줄은 상한만큼, 한 차례 늦게 생긴 svc-c 의 줄은 하나 덜
+        for (int i = 0; i < max; i++) {
+            if (i == 1) ended("sid-2", "svc-c");
+            Instant now = clock.instant();
+            while (store.claim(now, now.plus(BackchannelLogoutSender.LEASE)) != null) {
+                // 집기만 한다
+            }
+            clock.advance(BackchannelLogoutSender.LEASE);
+        }
+        assertThat(row("sid-1", "svc-a").attempts).isEqualTo(max);
+        assertThat(row("sid-2", "svc-c").attempts).isEqualTo(max - 1);
+        assertThat(clock.instant()).as("포기할 때(24시간)는 아직 멀다").isBefore(T0.plus(Duration.ofHours(2)));
+
+        assertThat(sut.sendOnce()).isEqualTo(2);
+
+        assertThat(rp.to(RP_A)).as("상한을 넘긴 줄은 다시 보내지 않는다").isEmpty();
+        Row stuck = row("sid-1", "svc-a");
+        assertThat(stuck.status).isEqualTo("FAILED");
+        assertThat(stuck.attempts).isEqualTo(max);
+        assertThat(stuck.lastError).contains("결과를 적지 못한 채 " + max + "번");
+        assertThat(rp.to(RP_C)).as("상한 바로 아래의 줄은 한 번 더 보낸다").hasSize(1);
+        assertThat(row("sid-2", "svc-c").status).isEqualTo("DELIVERED");
+        assertThat(row("sid-2", "svc-c").attempts).isEqualTo(max);
+        // 포기는 감사에 남는다
+        IssuerAuditEvent gaveUp = audit.events.stream().filter(e -> !e.success()).findFirst().orElseThrow();
+        assertThat(gaveUp.clientId()).isEqualTo("svc-a");
+        assertThat(gaveUp.detail()).contains("결과를 적지 못한 채");
+        clock.advance(Duration.ofHours(5));
+        assertThat(sut.sendOnce()).isZero();
+    }
+
+    @Test
+    @DisplayName("이름이 풀리지 않는 RP 는 닿지 못한 RP 다 — 그 RP 의 다른 줄은 30초 미룬다(줄마다 이름 풀이를 기다리지 않는다). 다른 RP 의 줄은 간다")
+    void unresolvableNamePausesThatRp() {
+        dns.put("rp-a.agency.example", "");
+        ended("sid-1", "svc-a");
+        ended("sid-2", "svc-a");
+        ended("sid-3", "svc-a");
+        ended("sid-4", "svc-c");
+
+        sut.sendOnce();
+
+        assertThat(rp.to(RP_A)).isEmpty();
+        List<Row> toUnresolved = store.rows().stream().filter(r -> r.clientId.equals("svc-a")).toList();
+        assertThat(toUnresolved.stream().filter(r -> r.attempts == 1)).as("이름을 풀어 본 것은 한 줄이다").hasSize(1)
+                .allSatisfy(r -> assertThat(r.lastError).isEqualTo("이름을 풀 수 없다"));
+        assertThat(toUnresolved.stream().filter(r -> r.attempts == 0)).as("나머지는 풀어 보지 않고 미뤘다").hasSize(2)
+                .allSatisfy(r -> assertThat(r.nextAttemptAt).isEqualTo(T0.plusSeconds(30)));
+        assertThat(row("sid-4", "svc-c").status).isEqualTo("DELIVERED");
+
+        // 이름이 돌아왔다 — 밀린 줄이 간다
+        dns.remove("rp-a.agency.example");
+        clock.advance(Duration.ofSeconds(30));
+        sut.sendOnce();
+        assertThat(store.rows().stream().filter(r -> r.status.equals("DELIVERED")).count()).isEqualTo(4);
     }
 }

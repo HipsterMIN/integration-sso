@@ -52,13 +52,15 @@ public record IssuerProperties(@DefaultValue("false") boolean enabled, String is
      * @param readTimeout       RP 의 답을 기다리는 제한 시간
      * @param giveUpAfter       줄이 생긴 지 이만큼 지나도록 못 보냈으면 포기한다
      * @param retention         끝난 줄(보냈거나 포기한 줄)을 남겨 두는 시간 — 그동안 같은 세션 종료가 다시 와도 또 보내지 않는다
-     * @param allowPrivateHosts 내부 주소(루프백 · 사설망)로 풀리는 RP 에도 보낸다. 기관의 RP 가 내부망에 있는 설치본만 켠다
-     * @param batchSize         한 차례에 집는 줄의 상한
+     * @param allowPrivateHosts 사설망 주소로 풀리는 RP 에도 보낸다. 기관의 RP 가 내부망에 있는 설치본만 켠다. 루프백은 열리지 않는다
+     * @param batchSize         한 차례에 다루는 줄의 상한(보내 보지 않고 미룬 줄은 세지 않는다)
+     * @param allowLoopback     루프백으로 풀리는 RP 에도 보낸다 — <b>개발 · 테스트 전용</b>(RP 를 같은 기계에 띄울 때). 운영에서는 켜지 않는다:
+     *                          gate 자신과 같은 파드의 사이드카가 루프백에 있다(2.0 fix-11)
      */
     public record BackchannelLogout(@DefaultValue("2m") Duration tokenTtl, @DefaultValue("3s") Duration connectTimeout,
                                     @DefaultValue("5s") Duration readTimeout, @DefaultValue("24h") Duration giveUpAfter,
                                     @DefaultValue("7d") Duration retention, @DefaultValue("false") boolean allowPrivateHosts,
-                                    @DefaultValue("50") int batchSize) {
+                                    @DefaultValue("50") int batchSize, @DefaultValue("false") boolean allowLoopback) {
     }
 
     /**

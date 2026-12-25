@@ -46,6 +46,10 @@ public class BackchannelLogoutSender {
     static final Duration HUB_RETRY = Duration.ofSeconds(30);
     /** 연결조차 안 된 RP 에 다른 줄을 보내지 않는 시간. */
     static final Duration PAUSE = Duration.ofSeconds(30);
+    /** 한 차례에 집는 줄의 상한 — 몫({@code batch-size})의 몇 배까지. 보내 보지 않고 미룬 줄은 몫을 쓰지 않으므로 따로 묶는다. */
+    static final int CLAIMS_PER_BATCH = 10;
+    /** 일정이 낼 수 있는 횟수에 더하는 여유 — 이것까지 넘긴 줄은 결과를 적지 못하는 줄이다. */
+    static final int ATTEMPTS_SLACK = 10;
 
     private final BackchannelLogoutStore store;
     private final HubGateway hub;
@@ -56,6 +60,7 @@ public class BackchannelLogoutSender {
     private final Duration giveUpAfter;
     private final Duration retention;
     private final int batchSize;
+    private final int maxAttempts;
     private final IssuerAudit audit;
 
     /** client → 이때까지는 보내지 않는다(방금 닿지 못했다). 인스턴스마다 따로 안다 — 맞추지 않아도 된다. */
@@ -86,6 +91,7 @@ public class BackchannelLogoutSender {
         this.giveUpAfter = giveUpAfter;
         this.retention = retention;
         this.batchSize = batchSize;
+        this.maxAttempts = scheduledAttempts(giveUpAfter) + ATTEMPTS_SLACK;
     }
 
     /** 주기 — 다시 할 때가 된 줄을 보내게 한다. 스케줄러 스레드에서는 깨우기만 한다. */
@@ -120,25 +126,39 @@ public class BackchannelLogoutSender {
         worker.shutdownNow();
     }
 
-    /** 때가 된 줄을 하나씩 집어 보낸다. @return 이번에 집은 줄 수(한 번에 {@code batch-size} 까지) */
+    /**
+     * 때가 된 줄을 하나씩 집어 보낸다. 한 차례의 몫({@code batch-size})은 실제로 다룬 줄(보냈거나 지웠거나 실패를 적은 줄)로 센다 —
+     * 보내 보지 않고 미룬 줄(방금 닿지 못한 RP 의 줄 · hub 에 닿지 않을 때)은 몫을 쓰지 않는다(2.0 fix-11). 종전에는 죽은 RP 에 밀린
+     * 줄이 몫을 다 써서 다른 RP 의 새 줄이 여러 차례를 기다렸다.
+     *
+     * @return 이번에 집은 줄 수
+     */
     int sendOnce() {
-        int handled = 0;
-        while (handled < batchSize) {
+        int claimed = 0;
+        int worked = 0;
+        while (worked < batchSize && claimed < batchSize * CLAIMS_PER_BATCH) {
             Instant now = clock.instant();
             Delivery delivery = store.claim(now, now.plus(LEASE));
             if (delivery == null) break;
-            handle(delivery, now);
-            handled++;
+            claimed++;
+            if (handle(delivery, now)) worked++;
+            if (Thread.currentThread().isInterrupted()) break;               // 내려가는 중이다
         }
-        return handled;
+        return claimed;
     }
 
-    private void handle(Delivery d, Instant now) {
+    /** @return 다뤘다(보냈거나 지웠거나 실패를 적었다). false 는 보내 보지 않고 미뤘다는 뜻이다 */
+    private boolean handle(Delivery d, Instant now) {
+        if (d.attempts() >= maxAttempts) {
+            // 일정이 낼 수 있는 횟수를 넘겼다 — 결과를 적지 못하는 줄이다(보내는 도중에 멎거나 죽는다). 다시 보내지 않는다
+            giveUp(d, d.attempts(), "보낸 결과를 적지 못한 채 " + d.attempts() + "번 집혔다 — 보내는 도중에 끊기는 줄이다", now);
+            return true;
+        }
         Instant pausedUntil = paused.get(d.clientId());
         if (pausedUntil != null) {
             if (now.isBefore(pausedUntil)) {
                 postpone(d, pausedUntil, "방금 그 RP 에 닿지 못했다 — 잠시 뒤 다시", now);
-                return;
+                return false;
             }
             paused.remove(d.clientId());
         }
@@ -147,34 +167,36 @@ public class BackchannelLogoutSender {
             client = hub.findClient(d.clientId());
         } catch (HubUnavailableException e) {
             postpone(d, now.plus(HUB_RETRY), "hub 에 닿지 않아 보낼 곳을 알 수 없다", now);
-            return;
+            return false;
         }
         String target = client.filter(OidcClient::active).map(OidcClient::backchannelLogoutUri).orElse(null);
         if (target == null || target.isBlank()) {
             store.drop(d.id());          // 받을 주소가 없는 client(또는 없어진 client) — 알릴 일이 없다
-            return;
+            return true;
         }
         URI uri;
         try {
             uri = URI.create(target.trim());
         } catch (IllegalArgumentException e) {
             notSent(d, "받을 주소를 읽을 수 없다", false, now);
-            return;
+            return true;
         }
-        String refusal = guard.refusal(uri);
-        if (refusal != null) {
-            notSent(d, refusal, false, clock.instant());
-            return;
+        OutboundTargetGuard.Verdict verdict = guard.check(uri);
+        if (Thread.currentThread().isInterrupted()) return true;         // 내려가는 중이다 — 임대가 끝나면 다른 쪽이 집는다
+        if (!verdict.allowed()) {
+            // 이름을 풀지 못한 것은 그 RP 에 닿지 못한 것이다 — 그 RP 의 다른 줄이 풀이를 줄줄이 기다리지 않게 잠깐 멈춘다
+            notSent(d, verdict.refusal(), verdict.unresolved(), clock.instant());
+            return true;
         }
         int status;
         try {
             status = poster.post(uri, tokens.mint(d));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();          // 내려가는 중이다 — 임대가 끝나면 다른 쪽이 집는다
-            return;
+            return true;
         } catch (IOException | RuntimeException e) {
             notSent(d, e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()), true, clock.instant());
-            return;
+            return true;
         }
         Instant done = clock.instant();
         if (status >= 200 && status < 300) {
@@ -185,6 +207,7 @@ public class BackchannelLogoutSender {
         } else {
             notSent(d, "RP 응답 " + status, false, done);
         }
+        return true;
     }
 
     /** 보내 보지 않고 미룬다 — 횟수를 세지 않는다. 그래도 줄이 정한 시간을 넘겼으면 포기한다. */
@@ -220,6 +243,20 @@ public class BackchannelLogoutSender {
 
     private boolean tooOld(Delivery d, Instant now) {
         return !now.isBefore(d.createdAt().plus(giveUpAfter));
+    }
+
+    /**
+     * 일정대로 다시 하면 포기할 때까지 몇 번 보내게 되는가 — 30초 · 2분 · 10분 뒤, 그다음은 1시간마다. 24시간이면 스물여덟 번이다.
+     * 미룬 것은 세지 않고 실제 시도는 일정보다 늦게 나가므로, 정상인 줄의 횟수는 이 값을 넘지 않는다.
+     */
+    static int scheduledAttempts(Duration giveUpAfter) {
+        Duration at = Duration.ZERO;
+        int attempts = 1;
+        while (at.compareTo(giveUpAfter) < 0 && attempts < 10_000) {
+            at = at.plus(backoff(attempts));
+            attempts++;
+        }
+        return attempts;
     }
 
     /** n 번째 시도가 실패한 뒤 기다리는 시간. */

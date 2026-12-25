@@ -107,7 +107,7 @@ tenant-sample 은 `AGENCY_STUB_IDO_API_KEY=<출력값>` 으로 띄운다.
 ```bash
 # 스택: gate(8081, 자체 발급 엔진 켬)·hub(8083)·registry·authz. 기관 RP 프로파일 둘(OIDC_RP) — backchannelLogoutUri 는 이 스크립트의 수신기(BC_LISTEN) 주소
 #   (hub 는 루프백·사설 주소의 글자를 받지 않으므로 이름으로 적는다 — 샌드박스는 /etc/hosts 로 127.0.0.1 에 맵핑하고, gate 를
-#    IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS=true 로 띄운다). client_id 는 서비스 코드, secret 은 관리 API 의 secret 회전 응답에서.
+#    IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_LOOPBACK=true 로 띄운다 — 개발 · 테스트 전용 스위치다. 사설망을 여는 …_ALLOW_PRIVATE_HOSTS 로는 루프백이 열리지 않는다). client_id 는 서비스 코드, secret 은 관리 API 의 secret 회전 응답에서.
 OIDC_CLIENT_ID=SLO_RP   OIDC_CLIENT_SECRET=…  OIDC_CLIENT_ID_2=SLO_RP2  OIDC_CLIENT_SECRET_2=… \
 OIDC_REDIRECT_URI=https://rp.example.org/callback OIDC_REDIRECT_URI_2=https://rp2.example.org/callback POST_LOGOUT_REDIRECT_URI=https://rp.example.org/ \
 BC_LISTEN=0.0.0.0:9099 BC_PATH=/bc BC_PATH_2=/bc2 \

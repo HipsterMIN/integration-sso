@@ -145,8 +145,10 @@ idem.gate:
       cleanup-interval: 1h
       connect-timeout: 3s
       read-timeout: 5s
-      # 내부 주소(루프백 · 사설망)로 풀리는 RP 에도 보낸다 — 기관의 RP 가 내부망에 있는 설치본만 켠다. 링크로컬(클라우드 메타데이터)은 켜도 막는다
+      # 사설망 주소로 풀리는 RP 에도 보낸다 — 기관의 RP 가 내부망에 있는 설치본만 켠다. 링크로컬(클라우드 메타데이터)과 루프백은 켜도 막는다
       allow-private-hosts: ${IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_PRIVATE_HOSTS:false}
+      # 루프백으로 풀리는 RP 에도 보낸다 — 개발 · 테스트 전용(RP 를 같은 기계에 띄울 때). 설치본은 넘기지 않는다(2.0 fix-11)
+      allow-loopback: ${IDEM_GATE_ISSUER_BACKCHANNEL_ALLOW_LOOPBACK:false}
     # 2.0 (PR-2.0-2e-4a): 발급 엔진의 사건(토큰 발급 · 거절 · client 인증 실패 · 폐기 · refresh 재사용 · Back-Channel 배달의 결과)을 hub 의 감사로 넘긴다.
     # 사건은 줄(idem_gate.issuer_audit_outbox)에 적히고 묶여서 간다. hub 에 닿지 않으면 5초 → 15초 → 1분 → 5분마다 다시 하고 포기하지 않는다.
     audit:

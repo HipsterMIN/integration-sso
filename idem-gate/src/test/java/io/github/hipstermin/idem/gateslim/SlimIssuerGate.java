@@ -102,7 +102,7 @@ public class SlimIssuerGate {
     BackchannelLogoutSender backchannelLogoutSender(MemoryBackchannelLogoutStore store, HubGateway hub, JwtEncoder encoder, IssuerProperties props,
                                                     RecordingIssuerAudit audit) {
         return new BackchannelLogoutSender(store, hub, new LogoutTokenFactory(encoder, props.issuer(), Duration.ofMinutes(2), Clock.systemUTC()),
-                new OutboundTargetGuard(true), new HttpLogoutTokenPoster(Duration.ofSeconds(2), Duration.ofSeconds(3)), Clock.systemUTC(),
+                new OutboundTargetGuard(false, true, java.net.InetAddress::getAllByName, Duration.ofSeconds(3)), new HttpLogoutTokenPoster(Duration.ofSeconds(2), Duration.ofSeconds(3)), Clock.systemUTC(),
                 Duration.ofHours(24), Duration.ofDays(7), 50, audit);
     }
 
