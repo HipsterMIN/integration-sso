@@ -10,7 +10,7 @@ include(
     "idem-gate",              // 표준 OIDC 발급 엔진, 인증 결과 SoR (:8081)
 
     // ── 제품 2: Idem IM — 사용자·식별자·자격증명·동의·생명주기·할당·역할 ──
-    "idem-registry",          // 식별·매핑 SoR, PostgreSQL qim 스키마 (:8082)
+    "idem-registry",          // 식별·매핑 SoR, PostgreSQL idem_registry 스키마 (:8082)
     "idem-authz",             // 연합 인가(Federated Authorization) — 기관별 역할/권한 부여 SoR (:8086)
 
     // ── 제품 3: Idem KR Public Edition — 벤더 플러그인 (plugins/ 하위, docs/vendor-plugin-plan.md) ──

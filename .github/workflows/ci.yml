@@ -3,7 +3,7 @@
 # ══════════════════════════════════════════════════════════════════════════════
 #
 # 트리거:
-#   - push: main            (Docker Build 6종 + GHCR push 포함)
+#   - push: main            (Docker Build + GHCR push 포함 — 이미지 목록은 docker-build 잡의 matrix)
 #   - pull_request: main    (PR 게이트: build-and-test → smoke-test, frontend-check)
 #   - workflow_dispatch     (수동: security-scan 등)
 #
@@ -12,7 +12,7 @@
 #   2. frontend-check   — FE 빌드: 관리 콘솔(npm/Vite) · frontend-check-kr: KR 포털(yarn/Webpack)   [PR·main]
 #   3. security-scan    — OWASP Dependency-Check (수동 전용)                [dispatch]
 #   4. smoke-test       — 설치본 스모크 (D3: compose 환경 계약으로 registry·authz·gate·hub 실기동 + install-smoke.sh + k6) [PR·main]
-#   5. docker-build     — 8개 이미지(hub·registry 는 core/kr 변형) 빌드 + GHCR push [main] · docker-build-check(PR, 전 Dockerfile 매트릭스) · helm-lint(차트 lint·렌더·kubeconform)
+#   5. docker-build     — 9개 이미지(hub·registry 는 core/kr 변형 — matrix 가 정본) 빌드 + GHCR push [main] · docker-build-check(PR, 전 Dockerfile 매트릭스) · helm-lint(차트 lint·렌더·kubeconform)
 #   6. k8s-rehearsal    — 1.1 PR-6: kind 클러스터에 Helm 차트 실배포 → 설치본 스모크(TLS Ingress) → 운영 전환 업그레이드 → 롤백 → 제거 (scripts/k8s/rehearsal.sh)
 #                         PR 은 차트·스크립트·워크플로가 바뀔 때만(changes 잡, 이미지는 docker-build-check 산출물) · main push 는 매번(GHCR 의 :<sha> 이미지) · dispatch(:latest)
 #   포맷(Spotless)·변경 모듈 테스트는 로컬 git 훅이 담당한다: docs/local-dev-workflow.md
