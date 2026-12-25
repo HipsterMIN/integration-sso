@@ -1,6 +1,6 @@
 # idem-sdk-java 사용 가이드
 
-> **명칭 안내 (2026-09-27 갱신)** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. 에이전트의 `onepass.agent.*` 설정 키, `onepass-agent.properties`, `OnePass-*` 헤더, `[OnePassAgent]` 로그 태그는 1.0 에서 **동결**됐고 2.0 에서 바꾼다(`CHANGELOG.md` [1.0.0]). 대응표: [docs/naming.md](naming.md) §3.
+> **명칭 안내 (2026-09-27 갱신)** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. 에이전트의 `onepass.agent.*` 설정 키, `onepass-agent.properties`, `OnePass-*` 헤더, `[OnePassAgent]` 로그 태그는 1.0 에서 **동결**됐다(`CHANGELOG.md` [1.0.0]). 에이전트는 별도 저장소의 것이라 이 저장소의 2.0 에서 바꾸지 않는다 — 바꾸는 것은 그 저장소의 몫이다. 대응표: [docs/naming.md](naming.md) §3.
 
 > **대상**: 유관기관 개발자
 > **버전**: `idem-sdk-java 1.2.0`

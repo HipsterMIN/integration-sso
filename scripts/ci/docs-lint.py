@@ -5,7 +5,8 @@
   V  버전 — 루트 build.gradle.kts 의 version 이 단일 출처. Helm Chart·콘솔 package·SDK README·웹훅 platformVersion 기본값·
      현재 버전 문구(CLAUDE/AGENTS/README)·제품 설명서·GS 착수·설치 매뉴얼 tar 이름·연동 가이드 예시가 같은 값이어야 한다.
   T  시험 항목표 — 표의 행 수 = 제목의 "= N항목" = 집계 합계 = 집계 그룹 합 = 그룹별 ID 목록 길이; 집계 합계의 자동/CI/로컬 IT/수동 수가
-     docs/README·gs-kickoff 의 문구와 같다; 집계에 적힌 ID 는 표에 있어야 한다.
+     docs/README·gs-kickoff 의 문구와 같다; 집계에 적힌 ID 는 표에 있어야 한다. 표의 "자동" 열에 적은 테스트 클래스(와 `클래스.메서드`)는
+     저장소에 실제로 있어야 한다(2.0 PR-2.0-4c).
   E  오류 코드 — 운영 문서가 인용한 E-HUB/E-AGENCY/E-REGISTRY/E-GATE/E-AUTHZ 코드는 코드(PlatformErrorCode·AuthzErrorCode·registry 핸들러)에 정의돼 있어야 한다.
      1.x 의 옛 접두(IDO · QS · IM · QIM — 2.0 PR-2.0-3b 에서 바뀌었다)는 이력 · 동결 문서만 쓸 수 있다.
   N  구 이름 — 운영 문서에 구 런타임 식별자(IDO_*·QSIGN_*·QIM_*·QAUTHZ_* 환경변수, 구 접두(ido·qsign·qim)의 설정 키)가 없어야 한다.
@@ -195,6 +196,33 @@ else:
             if not re.search(pat, read(path)):
                 err(path, 1, f'[T] {what} 가 시험 항목표 집계(항목 {n_rows}, 자동 {A}, CI {CI_}, 로컬 IT {LIT}, 수동 {MAN})와 다름')
 
+# 표의 "자동" 열에 적은 검사가 실제로 있는가(2.0 PR-2.0-4c) — 없는 테스트를 근거로 적지 않는다.
+#   `FooTest` · `FooIntegrationTest` · `FooContract` 는 그 이름의 테스트 소스가 있어야 하고,
+#   `FooTest.bar` 는 그 클래스(나 그것이 상속한 클래스)에 `bar(` 가 있어야 한다. 표의 행만 본다(이력 문단은 보지 않는다).
+_test_sources: dict[str, str] = {}
+for _p in glob.glob('**/src/test*/**/*.java', recursive=True):
+    if '/build/' in _p or '/node_modules/' in _p:
+        continue
+    _test_sources.setdefault(os.path.basename(_p)[:-5], _p)
+_CLASS_REF = re.compile(r'`([A-Z][A-Za-z0-9]*(?:Test|IntegrationTest|Contract))(?:\.([A-Za-z0-9_]+))?`')
+
+
+def _has_method(cls: str, method: str, depth: int = 0) -> bool:
+    src = read(_test_sources[cls])
+    if re.search(r'\b' + re.escape(method) + r'\s*\(', src):
+        return True
+    parent = re.search(r'class\s+' + re.escape(cls) + r'\b[^{]*?\bextends\s+(\w+)', src)
+    return bool(parent and depth < 3 and parent.group(1) in _test_sources and _has_method(parent.group(1), method, depth + 1))
+
+
+for _row in re.finditer(r'^\| ([A-H]-\d+) \|.*$', ti, re.M):
+    for _m in _CLASS_REF.finditer(_row.group(0)):
+        _cls, _method = _m.group(1), _m.group(2)
+        if _cls not in _test_sources:
+            err(TI, find_line(TI, f'| {_row.group(1)} |'), f'[T] {_row.group(1)}: 테스트 클래스 {_cls} 가 저장소에 없다 — "자동" 열에는 실제로 도는 검사만 적는다')
+        elif _method and not _has_method(_cls, _method):
+            err(TI, find_line(TI, f'| {_row.group(1)} |'), f'[T] {_row.group(1)}: {_cls} 에 {_method}() 가 없다')
+
 # ── I. 설치 입력값 (install-inputs.md §4 ↔ compose.install.yml ↔ 앱의 기본값) ──────────
 I_INPUTS = 'docs/install-inputs.md'
 I_COMPOSE = 'infra/docker/compose.install.yml'
@@ -295,10 +323,10 @@ for src in ['idem-common/src/main/java', 'idem-authz/src/main/java', 'idem-regis
         defined.update(re.findall(r'"(E-[A-Z]+-\d{3}(?:-[A-Z]+)?)"', read(path)))
 CODE_RE = re.compile(r'\bE-(?:HUB|GATE|REGISTRY|AGENCY|AUTHZ)-\d{3}(?:-[A-Z]+)?\b')
 # 1.x 의 옛 접두 — 2.0(PR-2.0-3b)에서 모듈 이름의 접두로 바뀌었고 번호는 그대로다(docs/naming.md §5).
-# 이력(CHANGELOG)과 2.0 동결 때 다시 만드는 문서(매뉴얼 · 시험 항목표 · 인증 문서)만 옛 접두로 인용할 수 있다. 다른 운영 문서가 인용하면 걸린다
+# 이력(CHANGELOG)만 옛 접두로 인용할 수 있다. 매뉴얼 · 시험 항목표 · 인증 문서는 2.0 동결 때 다시 썼다(PR-2.0-4c) — 이제 다른 운영 문서와 같이 걸린다
 OLD_CODE_RE = re.compile(r'\bE-(IDO|QS|IM|QIM)-(\d{3})\b')
 E_RENAMED = {'IDO': 'HUB', 'QS': 'GATE', 'IM': 'REGISTRY', 'QIM': 'REGISTRY'}
-E_HISTORY_OK = ('CHANGELOG.md', 'docs/manuals/', 'docs/certification/')
+E_HISTORY_OK = ('CHANGELOG.md',)
 # 없어진 번호 — 다시 쓰지 않는다. 이력 · 동결 문서만 (옛 접두로) 인용할 수 있다
 E_RETIRED = {
     'E-HUB-122': '2.0 PR-2.0-2h-1 — Keycloak client 프로비저닝 실패. 표준 OIDC 의 client 가 프로파일 그 자체가 되어 없어졌다',
@@ -337,7 +365,7 @@ for path in OPS_DOCS:
             if m:
                 err(path, i, f'[N] {what}: {m.group(0)}')
 
-# 2.0 (PR-2.0-3c) 에서 옮긴 API 경로 — 이력과 2.0 동결 때 다시 만드는 문서만 옛 경로로 적을 수 있다 (E 규칙의 E_HISTORY_OK 와 같은 문서)
+# 2.0 (PR-2.0-3c) 에서 옮긴 API 경로 — 이력(CHANGELOG)만 옛 경로로 적을 수 있다 (E 규칙의 E_HISTORY_OK 와 같은 문서)
 OLD_PATHS = [
     (re.compile('/api/v1/admin/' + 'agencies'), '/api/v1/admin/services'),
     (re.compile('/api/' + 'qim/sp'), '/api/v1/sp'),

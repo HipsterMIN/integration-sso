@@ -94,7 +94,7 @@ registry·authz·gate·hub(1.1.3 boot jar, CI 스모크와 같은 환경변수, 
 
 드라이런(1 VU×1 반복): 체크 7/7, authorize 74 ms·로그인 70 ms·토큰 교환 233 ms·userinfo 38 ms(콜드). 부하(0→5→10 VU, 3분 20초, Keycloak 24.0.5 측정과 같은 조건 — 성능 보고서 §4.1):
 
-| 지표 | Keycloak 24.0.5 (2026-10-15, 보고서 §4.1) | Keycloak 26.8.1 (2026-10-15) | 문턱 |
+| 지표 | Keycloak 24.0.5 (2026-10-15, 성능 보고서 §7.1 — 1.x 의 기록) | Keycloak 26.8.1 (2026-10-15) | 문턱 |
 |---|---|---|---|
 | ① authorize(로그인 화면까지) (`oidc_authorize_duration`) | avg 19.6 · p95 **36.9** · p99 45.9 · max 101.7 ms | avg 30.9 · p95 **59.9** · p99 90.3 · max 155.8 ms | — |
 | ② 로그인 폼(자격 검증) (`oidc_login_duration`) | avg 397.2 · p95 **614.9** · p99 709.2 · max 907.0 ms | avg 81.6 · p95 **189.6** · p99 262.5 · max 376.1 ms | ✓ p(95)<3000 |

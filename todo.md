@@ -7,7 +7,8 @@
 ## 0. 지금 (2026-12-25 — 4b 의 점검 문서를 올렸고 수리를 한다)
 
 - **할 일 1 은 끝났다**: #337 머지(main `cce3b74`). PR 실행 48682895919 · main 실행 48685647023 모두 초록.
-- **할 일 2(PR-2.0-4b)**: 점검은 끝났다 — **`docs/analysis/adversarial-review-2.0.md`**(HIGH 4 · MED 14 · LOW 30 안팎). 남은 것은 수리다: **fix-8 ~ fix-16**(그 문서의 §5 — 위험 순). 끝난 수리는 플랜 §6 의 분할표와 §9 에 적는다. **끝난 것**: #338(점검 문서, main `58a9ba9`) · fix-8(hub 로그인 프런트 — H1 · H2 · M6, #339) · fix-9(gate 발급 엔진 — H3 · M1 · M2) · fix-10(SCIM 자격증명 참조 — H4) · fix-11(Back-Channel 송신 — M3 · M4) · fix-12(내부 서명 v2 — M5. `InternalSignature` · `InternalSignatureFilter` 는 idem-common 에 있다) · fix-13(이용자 계정 — M10 · M11 · M12. V39 · 새 입력값 `IDEM_HUB_LOCAL_ONBOARDING_HOURS`) · fix-14(세션 — M7 · M8. `policy.session` 은 그 서비스의 판정에만 쓴다). fix-15(설치본 — M13 · M14. Helm 의 Ingress 는 host 마다 하나 · 공개 경로만, compose 의 Redis 는 `noeviction`, 리허설은 호스트 포트가 막혀 있으면 빈 포트로). fix-16(브로커에서 돌아오는 길 — M9 · 부르는 곳 없는 엔드포인트 넷 제거). **4차 점검의 수리는 끝났다(fix-8 ~ fix-16, #339 ~ #347).** fix-17(동결 문서를 제품과 맞춰 보다 나온 수리 — Handoff 의 인증 수준 · 귀환 주소 화이트리스트)을 따로 올렸다. **다음**: PR-2.0-4c(동결 문서 재작성 — Sonnet 서브에이전트에 맡기고 주 모델이 검토. 문서와 코드의 대조를 함께 한다). fix-9 부터는 로컬 커밋을 하나씩 올린다(`git push origin <sha>:shipster`) — 앞 PR 이 머지된 뒤에.
+- **할 일 2(PR-2.0-4b)**: 점검은 끝났다 — **`docs/analysis/adversarial-review-2.0.md`**(HIGH 4 · MED 14 · LOW 30 안팎). 남은 것은 수리다: **fix-8 ~ fix-16**(그 문서의 §5 — 위험 순). 끝난 수리는 플랜 §6 의 분할표와 §9 에 적는다. **끝난 것**: #338(점검 문서, main `58a9ba9`) · fix-8(hub 로그인 프런트 — H1 · H2 · M6, #339) · fix-9(gate 발급 엔진 — H3 · M1 · M2) · fix-10(SCIM 자격증명 참조 — H4) · fix-11(Back-Channel 송신 — M3 · M4) · fix-12(내부 서명 v2 — M5. `InternalSignature` · `InternalSignatureFilter` 는 idem-common 에 있다) · fix-13(이용자 계정 — M10 · M11 · M12. V39 · 새 입력값 `IDEM_HUB_LOCAL_ONBOARDING_HOURS`) · fix-14(세션 — M7 · M8. `policy.session` 은 그 서비스의 판정에만 쓴다). fix-15(설치본 — M13 · M14. Helm 의 Ingress 는 host 마다 하나 · 공개 경로만, compose 의 Redis 는 `noeviction`, 리허설은 호스트 포트가 막혀 있으면 빈 포트로). fix-16(브로커에서 돌아오는 길 — M9 · 부르는 곳 없는 엔드포인트 넷 제거). **4차 점검의 수리는 끝났다(fix-8 ~ fix-16, #339 ~ #347).** fix-17(동결 문서를 제품과 맞춰 보다 나온 수리 — Handoff 의 인증 수준 · 귀환 주소 화이트리스트)을 따로 올렸다. 
+- **할 일 3(PR-2.0-4c)도 끝났다**: 매뉴얼 넷 · 제품 설명서 · 시험 항목표(95항목) · 형상 관리 · GS 착수 · 갭 분석 · 성능 보고서 양식 · README · 현황 점검을 2.0 으로 다시 썼다. docs-lint 의 이력 예외에서 매뉴얼 · 인증 문서를 뺐다. **다음**: PR-2.0-4d(재시험 · 동결) — 시험 결과 열 · 성능 측정 1회 · 화면 캡처(`scripts/dev/console-screenshots.cjs` · `login-front-screenshots.cjs`) · 2.0 의 취약점 점검 문서(main 의 CI 가 돈 Trivy · OWASP 결과로) · 버전 2.0.0(21곳). 샌드박스 스택을 다시 띄워야 한다(§6). fix-9 부터는 로컬 커밋을 하나씩 올린다(`git push origin <sha>:shipster`) — 앞 PR 이 머지된 뒤에.
 - **사용자 결정(2026-12-25)**: 점검 문서를 수리보다 먼저 올린다 · 수리의 방향은 AI 가 정한다(정한 것 넷은 점검 문서 §5 — 사용자가 거두면 되돌린다).
 - 이 저장소는 **공개 저장소**다. 재현 스크립트는 넣지 않았다(점검 문서에는 요청의 꼴만 있다).
 - 샌드박스 스택과 스크래치의 도우미는 세션(컨테이너)이 바뀌면 없다. 스택은 `scripts/ci/start-apps.sh` 와 `scripts/ci/install-smoke.sh` 로 다시 띄운다(§6). Gradle 캐시도 비어 있을 수 있다 — 첫 빌드가 오래 걸린다.
@@ -15,7 +16,7 @@
 ## 1. 지금 상태
 
 - **목표**: GS 인증 1등급 → 조달 등록. 지금은 2.0 의 7단계(재시험 · 동결)다. 1~6단계는 끝났다.
-- **main**: `f238416`(#336 머지). main 에 Keycloak 이 없다. 오류 코드 접두는 모듈 이름(`E-HUB` · `E-GATE` · `E-REGISTRY`), 관리 API 의 기관 경로는 `/api/v1/admin/services/**`, PKCE 는 서비스별로 끌 수 있다(기본 필수).
+- **main**(2026-12-25): `c5036a4`(#348 머지 — 4차 점검의 수리와 fix-17 까지). 메모를 처음 쓸 때는 `f238416`(#336)이었다. main 에 Keycloak 이 없다. 오류 코드 접두는 모듈 이름(`E-HUB` · `E-GATE` · `E-REGISTRY`), 관리 API 의 기관 경로는 `/api/v1/admin/services/**`, PKCE 는 서비스별로 끌 수 있다(기본 필수).
 - **작업 브랜치 `shipster`**: **PR #337 = PR-2.0-4a 동결 범위 정리**(커밋 `e10ab5e` — KR 회원 포털을 설치본에서 뺌 · 선언만 있던 프로파일 항목 다섯을 뺌)와 이 메모의 커밋. 이 메모를 쓸 때 #337 은 CI 를 기다리고 있었다. **이 파일이 main 에 있으면 #337 은 머지된 것이다.**
 - 열려 있는 #207(2026-06 의 분석 문서)은 이 순서와 무관하다 — 건드리지 않는다.
 - **버전 표기는 아직 1.2.0** 이다(21곳). 2.0.0 으로 올리는 것은 4d.
@@ -23,7 +24,7 @@
 ## 2. 할 일 (이 순서로)
 
 - [x] **1. PR-2.0-4a(#337)를 닫는다.** #337 이 열려 있으면 CI 를 보고, 초록이면 머지한다(§5 의 머지 절차). 이미 머지됐으면 main 실행이 초록인지만 본다. 결과는 다음 PR 의 플랜 §9 에 적는다. 이 PR 의 CI 가 Helm 렌더(포털이 어느 렌더에도 없는지)를 처음 본다 — 이 환경에는 helm 이 없었다.
-- [ ] **2. PR-2.0-4b — 4차 적대적 점검과 수리.**
+- [x] **2. PR-2.0-4b — 4차 적대적 점검과 수리.**
   - 대상은 2.0 에서 새로 쓴 코드다. 1.2.0(`ece26c9`) 뒤로 주 코드 366개 파일, +11,400 / −8,475 줄.
     - gate `issuer/` 5,554줄 — authorization 815 · audit 794 · login 791 · logout 736 · hub 567 · key 445 · token 287 · limit 254 · session 146 · client 119
     - hub `oidc/` 1,878줄 · `localaccount/` 1,151줄 · `login/` +629줄 · `credential/` 190줄, idem-common `web/` 251줄
@@ -34,7 +35,7 @@
     - hub 의 `NonOidcBrokerController`(218행 근처)와 Any-ID 플러그인 `AnyIdController`(155 · 290행 근처)는 돌아갈 주소가 없으면 `/conversion/complete` 로 보낸다. 포털의 경로다 — 포털이 없는 2.0.0 설치에서는 없는 곳이다.
     - SP 수신 API `/api/v1/sp/**`(`QimSpReceiverController`)는 저장소에 부르는 곳도, 경로를 부르는 테스트도 없다.
     - PKCE 를 끈 서비스의 경로(`requirePkce=false`) — 낮추는 길이 정말 없는가.
-- [ ] **3. PR-2.0-4c — 동결 문서 재작성**(D15 로 미뤄 둔 것). 문서 재작성은 Sonnet 서브에이전트에 맡기고 주 모델이 검토한다.
+- [x] **3. PR-2.0-4c — 동결 문서 재작성**(D15 로 미뤄 둔 것). 문서 재작성은 Sonnet 서브에이전트에 맡기고 주 모델이 검토한다.
   - `docs/manuals/`: `test-items.md`(76행 — Keycloak 경로 15행은 다시 쓴다) · `user-manual.md` · `administrator-manual.md` · `installation-manual.md` · `product-spec.md` · `performance-report.md` · `images/`(캡처 — `scripts/dev/console-screenshots.cjs` · `login-front-screenshots.cjs`)
   - `docs/certification/`: `configuration-management.md` · `vulnerability-review-*.md` · `gs-kickoff.md`
   - 고칠 것: Keycloak 서술 전부, 옛 오류 코드 접두(`E-IDO` · `E-QS` · `E-IM` — 번호는 그대로), 옛 경로(`/api/v1/admin/agencies`), KR 회원 포털과 `--profile kr`, 뺀 프로파일 항목(`protocol.security` · `ui`), 새 기능(자체 발급 엔진 · 이용자용 아이디/비밀번호 · 단일 로그아웃 · PKCE 선택).

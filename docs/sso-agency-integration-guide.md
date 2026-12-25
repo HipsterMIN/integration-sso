@@ -1,6 +1,6 @@
 # Idem 연동 가이드 — 자체 SSO 보유 기관 담당자용
 
-> **명칭 안내 (2026-09-27 갱신)** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. 에이전트의 `onepass.agent.*` 설정 키, `onepass-agent.properties`, `ONEPASS_*` 환경변수, `OnePass-*` 헤더는 1.0 에서 **동결**됐고 2.0 에서 바꾼다(`CHANGELOG.md` [1.0.0]). 대응표: [docs/naming.md](naming.md) §3.
+> **명칭 안내 (2026-09-27 갱신)** — 제품명은 **Idem**(구 OnePass·원패스, 2026-09-04 개명)이다. 에이전트의 `onepass.agent.*` 설정 키, `onepass-agent.properties`, `ONEPASS_*` 환경변수, `OnePass-*` 헤더는 1.0 에서 **동결**됐다(`CHANGELOG.md` [1.0.0]). 에이전트는 별도 저장소의 것이라 이 저장소의 2.0 에서 바꾸지 않는다 — 바꾸는 것은 그 저장소의 몫이다. 대응표: [docs/naming.md](naming.md) §3.
 
 > **대상 독자**: 유관기관 SSO 시스템 담당자, 정보시스템 담당 과장/팀장
 > **기술 수준**: 비개발자도 이해할 수 있도록 작성, 개발팀에 전달 가능한 요구사항 명세 포함
