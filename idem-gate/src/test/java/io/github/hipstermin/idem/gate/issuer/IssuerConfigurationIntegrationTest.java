@@ -13,7 +13,6 @@ import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
-import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.crypto.kms.KmsClient;
 import io.github.hipstermin.idem.gate.QSignApplication;
 import io.github.hipstermin.idem.gate.issuer.authorization.AuthorizationCleanup;
@@ -39,7 +38,6 @@ import java.security.Principal;
 import java.security.Signature;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -93,7 +91,8 @@ class IssuerConfigurationIntegrationTest {
     static final String SIG_SECRET = "config-it-internal-sig-secret";
 
     /** hub 노릇 — gate 가 내부 API 를 어디로, 어떤 머리를 달아 부르는지 본다 */
-    static final WireMockServer HUB = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+    static final WireMockServer HUB = new WireMockServer(WireMockConfiguration.options().dynamicPort()
+            .extensions(new io.github.hipstermin.idem.gate.issuer.hub.AnswersAsHub()));
 
     static {
         POSTGRES.start();
@@ -238,11 +237,11 @@ class IssuerConfigurationIntegrationTest {
         String cid = sent.getHeader("X-Correlation-Id");
         assertThat(cid).matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");      // hub 가 받는 꼴(36자 이하) — 벗어나면 hub 가 값을 바꿔 서명이 깨진다
         assertThat(sent.getHeader("X-Internal-Caller")).isEqualTo("idem-gate");
-        List<String> expected = new ArrayList<>();
-        for (long t = before; t <= after; t++) {
-            expected.add(CryptoProviders.current().hmacSha256Hex(SIG_SECRET.getBytes(StandardCharsets.UTF_8), cid + ":" + t));
-        }
-        assertThat(expected).contains(sent.getHeader("X-Internal-Sig"));
+        // 서명(v2)은 설정의 비밀로, 받는 쪽(hub) · 메서드 · 경로 · 시각 · 1회용 값 · 본문의 해시 위에 있다
+        assertThat(Long.parseLong(sent.getHeader("X-Internal-Ts"))).isBetween(before, after);
+        assertThat(sent.getHeader("X-Internal-Sig")).isEqualTo(io.github.hipstermin.idem.common.internal.InternalSignature.compute(
+                SIG_SECRET.getBytes(StandardCharsets.UTF_8), "idem-gate", "idem-hub", "GET", "/api/internal/v1/oidc/clients/svc-a",
+                Long.parseLong(sent.getHeader("X-Internal-Ts")), sent.getHeader("X-Internal-Nonce"), sent.getBody()));
 
         // 설정의 시간만큼 기억한다 — 바로 다시 물으면 hub 에 가지 않는다
         assertThat(hub.findClient("svc-a")).isEqualTo(client);

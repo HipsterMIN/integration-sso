@@ -8,7 +8,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import io.github.hipstermin.idem.common.crypto.CryptoProviders;
+import io.github.hipstermin.idem.common.internal.InternalSignature;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -43,9 +43,10 @@ class GateSessionEndClientTest {
     }
 
     @Test
-    @DisplayName("서명을 달고 sid 와 까닭을 보낸다 — hex(HMAC-SHA256(비밀, \"{상관관계 ID}:{초}\")), 상관관계 ID 는 시도마다 새 UUID")
+    @DisplayName("서명(v2)을 달고 sid 와 까닭을 보낸다 — 받는 쪽(gate) · 메서드 · 경로 · 시각 · 1회용 값 · 본문의 해시 위에. 1회용 값과 상관관계 ID 는 시도마다 새것이다")
     void signedPost() {
         List<String> cids = new ArrayList<>();
+        List<String> nonces = new ArrayList<>();
         for (int i = 0; i < 2; i++) {
             gate.expect(requestTo(URL)).andExpect(method(HttpMethod.POST))
                     .andExpect(header("X-Internal-Caller", "idem-hub"))
@@ -55,11 +56,14 @@ class GateSessionEndClientTest {
                         cids.add(cid);
                         assertThat(cid).matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
                         long now = System.currentTimeMillis() / 1000L;
-                        List<String> valid = new ArrayList<>();
-                        for (long t = now - 2; t <= now; t++) {
-                            valid.add(CryptoProviders.current().hmacSha256Hex(SECRET.getBytes(StandardCharsets.UTF_8), cid + ":" + t));
-                        }
-                        assertThat(valid).contains(request.getHeaders().getFirst("X-Internal-Sig"));
+                        long ts = Long.parseLong(request.getHeaders().getFirst("X-Internal-Ts"));
+                        assertThat(ts).isBetween(now - 2, now);
+                        String nonce = request.getHeaders().getFirst("X-Internal-Nonce");
+                        nonces.add(nonce);
+                        byte[] sent = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsBytes();
+                        assertThat(request.getHeaders().getFirst("X-Internal-Sig")).isEqualTo(InternalSignature.compute(
+                                SECRET.getBytes(StandardCharsets.UTF_8), InternalSignature.HUB, InternalSignature.GATE, "POST",
+                                "/api/v1/internal/oidc/session-end", ts, nonce, sent));
                     })
                     .andRespond(withSuccess("{\"revoked\":2}", MediaType.APPLICATION_JSON));
         }
@@ -69,6 +73,7 @@ class GateSessionEndClientTest {
 
         gate.verify();
         assertThat(cids).doesNotHaveDuplicates();
+        assertThat(nonces).hasSize(2).doesNotHaveDuplicates().allMatch(n -> n.matches("[0-9a-f]{32}"));
     }
 
     @Test

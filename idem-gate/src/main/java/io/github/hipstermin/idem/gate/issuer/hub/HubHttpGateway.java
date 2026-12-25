@@ -1,6 +1,6 @@
 package io.github.hipstermin.idem.gate.issuer.hub;
 
-import io.github.hipstermin.idem.common.crypto.CryptoProvider;
+import io.github.hipstermin.idem.common.internal.InternalSignature;
 import io.github.hipstermin.idem.common.json.JsonNodes;
 import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
@@ -50,7 +50,6 @@ public class HubHttpGateway implements HubGateway {
 
     private final RestOperations http;
     private final ObjectMapper json;
-    private final CryptoProvider crypto;
     private final Clock clock;
     private final String baseUrl;
     private final byte[] secret;
@@ -60,7 +59,7 @@ public class HubHttpGateway implements HubGateway {
     private record CachedClient(Optional<OidcClient> client, Instant until) {
     }
 
-    public HubHttpGateway(RestOperations http, ObjectMapper json, CryptoProvider crypto, Clock clock, String baseUrl, String internalSigSecret,
+    public HubHttpGateway(RestOperations http, ObjectMapper json, Clock clock, String baseUrl, String internalSigSecret,
                           Duration clientCacheTtl) {
         if (internalSigSecret == null || internalSigSecret.isBlank()) {
             throw new IllegalStateException("발급 엔진을 켰는데 hub 와 나누는 내부 서명 비밀(idem.gate.hub.internal-sig-secret — "
@@ -68,7 +67,6 @@ public class HubHttpGateway implements HubGateway {
         }
         this.http = http;
         this.json = json;
-        this.crypto = crypto;
         this.clock = clock;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.secret = internalSigSecret.getBytes(StandardCharsets.UTF_8);
@@ -237,31 +235,44 @@ public class HubHttpGateway implements HubGateway {
     }
 
     private Answer call(HttpMethod method, String path, Map<String, Object> request) {
-        // hub 는 규격 밖의 상관관계 ID(36자 초과 등)를 새 값으로 바꾼다 — 서명이 그 값 위에 있으므로 규격 안의 값(UUID)을 쓴다
+        // 상관관계 ID 는 추적에만 쓴다 — 서명(2.0 fix-12)은 요청 그 자체를 묶는다: 받는 쪽 · 메서드 · 경로 · 시각 · 1회용 값 · 본문의 해시
         String cid = UUID.randomUUID().toString();
+        URI target = URI.create(baseUrl + path);
+        byte[] payload = request == null ? null : json.writeValueAsBytes(request);          // 서명한 바이트 그대로 보낸다
         HttpHeaders headers = new HttpHeaders();
         headers.set("X-Correlation-Id", cid);
-        headers.set("X-Internal-Caller", "idem-gate");
-        headers.set("X-Internal-Sig", crypto.hmacSha256Hex(secret, cid + ":" + clock.instant().getEpochSecond()));
+        String query = target.getRawQuery();
+        InternalSignature.headers(secret, InternalSignature.GATE, InternalSignature.HUB, method.name(),
+                target.getRawPath() + (query == null ? "" : "?" + query), payload, clock.instant()).forEach(headers::set);
         headers.setAccept(List.of(MediaType.APPLICATION_JSON));
-        String payload = null;
-        if (request != null) {
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            payload = json.writeValueAsString(request);
-        }
+        if (payload != null) headers.setContentType(MediaType.APPLICATION_JSON);
         try {
-            ResponseEntity<String> res = http.exchange(URI.create(baseUrl + path), method, new HttpEntity<>(payload, headers), String.class);
+            ResponseEntity<String> res = http.exchange(target, method, new HttpEntity<>(payload, headers), String.class);
+            requireHub(res.getHeaders(), method, path, res.getStatusCode().value(), cid);
             return new Answer(res.getStatusCode().value(), parse(res.getBody()));
         } catch (HttpStatusCodeException e) {
-            if (e.getStatusCode().value() == 404) return new Answer(404, null);
-            log.warn("hub 가 요청을 받지 않았다: {} {} → {} (cid={})", method, path, e.getStatusCode().value(), cid);
-            // 400 은 부른 쪽이 뜻을 안다(로그아웃 요청의 거절). 모르는 쪽은 okBody 에서 종전대로 실패한다
-            if (e.getStatusCode().value() == 400) return new Answer(400, null);
-            throw new HubUnavailableException("hub 가 요청을 받지 않았다 (" + e.getStatusCode().value() + ")");
+            int status = e.getStatusCode().value();
+            if (status == 404 || status == 400) {
+                // 404 · 400 은 부른 쪽이 뜻을 안다(client 없음 · 코드 모름 · 로그아웃 요청의 거절 · 읽지 못한 감사 묶음). hub 가 그렇게 말했을 때만
+                // 그 뜻으로 읽는다 — 사이의 다른 것(잘못 가리킨 주소 · 인그레스의 기본 백엔드)이 낸 404 를 "그런 client 는 없다" 로 읽으면
+                // 배달할 줄을 지우고, 400 을 "읽지 못했다" 로 읽으면 감사 사건을 지운다
+                requireHub(e.getResponseHeaders(), method, path, status, cid);
+                if (status == 400) log.warn("hub 가 요청을 받지 않았다: {} {} → 400 (cid={})", method, path, cid);
+                return new Answer(status, null);
+            }
+            log.warn("hub 가 요청을 받지 않았다: {} {} → {} (cid={})", method, path, status, cid);
+            throw new HubUnavailableException("hub 가 요청을 받지 않았다 (" + status + ")");
         } catch (RestClientException e) {
             log.warn("hub 에 닿지 않는다: {} {} (cid={}): {}", method, path, cid, e.getMessage());
             throw new HubUnavailableException("hub 에 닿지 않는다");
         }
+    }
+
+    /** 답한 것이 hub 인가 — hub 는 서명을 확인한 요청의 답에 제 이름을 붙인다({@link InternalSignature#HEADER_RESPONDER}). */
+    private static void requireHub(HttpHeaders answered, HttpMethod method, String path, int status, String cid) {
+        if (answered != null && InternalSignature.HUB.equals(answered.getFirst(InternalSignature.HEADER_RESPONDER))) return;
+        log.warn("hub 가 아닌 것이 답했다: {} {} → {} (cid={}) — idem.gate.hub.base-url 이 hub 를 바로 가리키는지 본다", method, path, status, cid);
+        throw new HubUnavailableException("hub 가 아닌 것이 답했다 (" + status + ")");
     }
 
     private JsonNode parse(String body) {

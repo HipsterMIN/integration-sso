@@ -19,7 +19,6 @@ import io.github.hipstermin.idem.hub.login.HandoffLoginRequest;
 import io.github.hipstermin.idem.hub.login.HandoffLoginRequestStore;
 import java.net.HttpURLConnection;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -92,7 +91,7 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper om;
 
-    private final RestTemplate http = noRedirect();
+    private final RestTemplate http = GateSigner.attach(noRedirect());
     private String base;
 
     @BeforeEach
@@ -408,7 +407,7 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("내부 API 셋 모두 내부 서명이 없으면 답하지 않는다(422) — 로그인 요청도 만들어지지 않는다")
+    @DisplayName("내부 API 셋 모두 내부 서명이 없으면 답하지 않는다(401) — 로그인 요청도 만들어지지 않는다")
     void internalApisRequireTheSignature() {
         HttpHeaders unsigned = new HttpHeaders();
         unsigned.setContentType(MediaType.APPLICATION_JSON);
@@ -422,8 +421,8 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
         for (HttpHeaders headers : List.of(unsigned, wrongKey)) {
             for (Map.Entry<String, String> call : calls.entrySet()) {
                 ResponseEntity<String> res = http.exchange(base + call.getKey(), HttpMethod.POST, new HttpEntity<>(call.getValue(), headers), String.class);
-                assertThat(res.getStatusCode().value()).as("%s body=%s", call.getKey(), res.getBody()).isEqualTo(422);
-                assertThat(res.getBody()).contains("E-IDP-403").doesNotContain("loginUrl").doesNotContain("allowed");
+                assertThat(res.getStatusCode().value()).as("%s body=%s", call.getKey(), res.getBody()).isEqualTo(401);
+                assertThat(res.getBody()).as("본문이 없다").isNull();
             }
         }
     }
@@ -567,15 +566,13 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
         return om.readTree(res.getBody());
     }
 
-    /** gate 와 같은 규격의 내부 서명 — HMAC("{cid}:{epoch}"). cid 는 hub 의 규격(36자 이내) 안이어야 한다 */
+    /** gate 가 다는 내부 서명(v2) — 실제 서명은 보내는 순간에 GateSigner 가 한다(메서드 · 경로 · 본문을 묶는다). */
     private static HttpHeaders signed(String secret) {
         String cid = UUID.randomUUID().toString();
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         h.set("X-Correlation-Id", cid);
-        h.set("X-Internal-Caller", "idem-gate");
-        h.set("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(secret.getBytes(StandardCharsets.UTF_8),
-                cid + ":" + (System.currentTimeMillis() / 1000L)));
+        GateSigner.mark(h, secret);      // 보내는 순간에 서명한다 — 메서드 · 경로 · 본문 위에
         return h;
     }
 

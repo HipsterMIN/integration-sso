@@ -3,7 +3,8 @@ package io.github.hipstermin.idem.gateslim;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
-import io.github.hipstermin.idem.gate.api.InternalSigVerifier;
+import io.github.hipstermin.idem.common.internal.InternalNonceStore;
+import io.github.hipstermin.idem.gate.config.GateInternalApiConfiguration;
 import io.github.hipstermin.idem.gate.config.GateSecurityConfig;
 import io.github.hipstermin.idem.gate.issuer.HubStub;
 import io.github.hipstermin.idem.gate.issuer.IssuerProperties;
@@ -50,7 +51,7 @@ import org.springframework.web.client.RestTemplate;
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({GateSecurityConfig.class, IssuerSecurityConfiguration.class, OidcLoginCallbackController.class, IssuerSessionEndController.class,
-        RpInitiatedLogoutController.class, InternalSigVerifier.class})
+        RpInitiatedLogoutController.class, GateInternalApiConfiguration.class})
 public class SlimIssuerGate {
 
     @Bean
@@ -104,6 +105,13 @@ public class SlimIssuerGate {
         return new BackchannelLogoutSender(store, hub, new LogoutTokenFactory(encoder, props.issuer(), Duration.ofMinutes(2), Clock.systemUTC()),
                 new OutboundTargetGuard(false, true, java.net.InetAddress::getAllByName, Duration.ofSeconds(3)), new HttpLogoutTokenPoster(Duration.ofSeconds(2), Duration.ofSeconds(3)), Clock.systemUTC(),
                 Duration.ofHours(24), Duration.ofDays(7), 50, audit);
+    }
+
+    /** 내부 서명의 1회용 값도 메모리에 — 이 구성에는 Redis 가 없다(자동 구성이 만든 템플릿은 닿을 곳이 없다). */
+    @Bean
+    @Primary
+    InternalNonceStore memoryNonceStore() {
+        return InternalNonceStore.inMemory(Clock.systemUTC());
     }
 
     /** 로그인 왕복은 메모리에 — 이 구성에는 Redis 가 없다. Redis 구현은 gate 전체를 띄우는 통합 테스트가 같은 흐름으로 본다. */

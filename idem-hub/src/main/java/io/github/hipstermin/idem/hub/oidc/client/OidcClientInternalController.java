@@ -2,8 +2,9 @@ package io.github.hipstermin.idem.hub.oidc.client;
 
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
-import io.github.hipstermin.idem.hub.broker.InternalSigVerifier;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.CacheControl;
@@ -27,18 +28,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class OidcClientInternalController {
 
-    private final InternalSigVerifier internalSigVerifier;
     private final OidcClientDirectory directory;
 
     @GetMapping("/{clientId}")
     public ResponseEntity<OidcClientView> client(
             @PathVariable String clientId,
-            @RequestHeader(value = "X-Internal-Sig", required = false) String internalSig,
-            @RequestHeader(value = "X-Internal-Caller", required = false) String caller,
-            @RequestHeader(value = "X-Correlation-Id", required = false) String cid) {
+            @RequestHeader(value = "X-Correlation-Id", required = false) String cid,
+            HttpServletRequest request) {
         if (cid != null) CorrelationIdHolder.set(cid);
-        if (!internalSigVerifier.verify(internalSig, cid)) {
-            log.warn("[OidcClient] X-Internal-Sig 검증 실패: caller={} cid={}", caller, cid);
+        // 내부 서명은 필터가 본다(본문을 읽기 전에). 필터를 거치지 않은 요청은 받지 않는다
+        if (!InternalSignatureFilter.verified(request)) {
+            log.warn("[OidcClient] 내부 서명을 확인하지 않은 요청을 거절했다: cid={}", cid);
             throw new PlatformException(PlatformErrorCode.IDP_SIGNATURE_MISMATCH, cid);
         }
         return directory.find(clientId)

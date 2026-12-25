@@ -13,9 +13,9 @@ import static org.mockito.Mockito.when;
 
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
-import io.github.hipstermin.idem.hub.broker.InternalSigVerifier;
 import io.github.hipstermin.idem.hub.oidc.audit.OidcAuditInternalController.AuditEvent;
 import io.github.hipstermin.idem.hub.oidc.audit.OidcAuditInternalController.AuditEventsAnswer;
 import io.github.hipstermin.idem.hub.oidc.audit.OidcAuditInternalController.AuditEventsBody;
@@ -33,6 +33,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 @DisplayName("gate 의 감사 사건 받기 — 내부 서명, 사건의 꼴(이름은 OIDC_ · id 는 난 시각의 UUID v7), 묶음은 다 받거나 다 받지 않는다, 적지 못하면 503")
 class OidcAuditInternalControllerTest {
@@ -40,14 +41,19 @@ class OidcAuditInternalControllerTest {
     static final Instant NOW = Instant.parse("2026-12-06T09:00:00Z");
     static final Instant T = NOW.minusSeconds(10);
 
-    final InternalSigVerifier verifier = mock(InternalSigVerifier.class);
     final AuditLogPublisher audit = mock(AuditLogPublisher.class);
-    final OidcAuditInternalController sut = new OidcAuditInternalController(verifier, audit, Clock.fixed(NOW, ZoneOffset.UTC));
+    final OidcAuditInternalController sut = new OidcAuditInternalController(audit, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
-    void signatureIsGood() {
-        when(verifier.verify("sig", "cid-1")).thenReturn(true);
+    void auditAccepts() {
         when(audit.ingest(anyString(), any(), anyString(), any())).thenReturn(true);
+    }
+
+    /** 내부 서명의 필터를 지난 요청 — 필터는 서명을 확인한 요청에 표시를 남긴다(2.0 fix-12). */
+    static MockHttpServletRequest verified() {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/internal/v1/oidc/audit-events");
+        request.setAttribute(InternalSignatureFilter.VERIFIED_ATTRIBUTE, "idem-gate");
+        return request;
     }
 
     static AuditEvent event(Instant at) {
@@ -66,16 +72,18 @@ class OidcAuditInternalControllerTest {
     }
 
     ResponseEntity<AuditEventsAnswer> post(List<AuditEvent> events) {
-        return sut.record("sig", "idem-gate", "cid-1", new AuditEventsBody(events));
+        return sut.record("cid-1", verified(), new AuditEventsBody(events));
     }
 
     @Test
-    @DisplayName("내부 서명이 맞지 않으면 답하지 않는다 — 아무것도 적지 않는다")
+    @DisplayName("내부 서명의 필터를 지나지 않은 요청에는 답하지 않는다 — 아무것도 적지 않는다(필터의 경로 맞춤을 비켜 간 요청이 컨트롤러에 닿아도)")
     void signatureRequired() {
-        assertThatThrownBy(() -> sut.record("wrong", "idem-gate", "cid-1", new AuditEventsBody(List.of(event(T)))))
+        MockHttpServletRequest unverified = new MockHttpServletRequest("POST", "/api/internal/v1/oidc/audit-events");
+        unverified.addHeader("X-Internal-Sig", "v2=" + "a".repeat(64));      // 헤더가 있어도 표시가 없으면 확인한 것이 아니다
+        assertThatThrownBy(() -> sut.record("cid-1", unverified, new AuditEventsBody(List.of(event(T)))))
                 .isInstanceOf(PlatformException.class)
                 .satisfies(e -> assertThat(((PlatformException) e).getErrorCode()).isEqualTo(PlatformErrorCode.IDP_SIGNATURE_MISMATCH));
-        assertThatThrownBy(() -> sut.record(null, null, null, new AuditEventsBody(List.of(event(T))))).isInstanceOf(PlatformException.class);
+        assertThatThrownBy(() -> sut.record(null, new MockHttpServletRequest(), new AuditEventsBody(List.of(event(T))))).isInstanceOf(PlatformException.class);
         verify(audit, never()).ingest(anyString(), any(), anyString(), any());
     }
 
@@ -181,8 +189,8 @@ class OidcAuditInternalControllerTest {
         assertThat(post(many.subList(0, 200)).getBody()).isEqualTo(new AuditEventsAnswer(200, 0));
         // 빈 묶음 · 본문 없음은 할 일이 없을 뿐이다
         assertThat(post(List.of()).getBody()).isEqualTo(new AuditEventsAnswer(0, 0));
-        assertThat(sut.record("sig", "idem-gate", "cid-1", new AuditEventsBody(null)).getBody()).isEqualTo(new AuditEventsAnswer(0, 0));
-        assertThat(sut.record("sig", "idem-gate", "cid-1", null).getBody()).isEqualTo(new AuditEventsAnswer(0, 0));
+        assertThat(sut.record("cid-1", verified(), new AuditEventsBody(null)).getBody()).isEqualTo(new AuditEventsAnswer(0, 0));
+        assertThat(sut.record("cid-1", verified(), null).getBody()).isEqualTo(new AuditEventsAnswer(0, 0));
     }
 
     @Test

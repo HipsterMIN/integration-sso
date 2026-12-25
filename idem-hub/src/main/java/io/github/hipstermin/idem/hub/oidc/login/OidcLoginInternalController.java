@@ -3,8 +3,9 @@ package io.github.hipstermin.idem.hub.oidc.login;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
-import io.github.hipstermin.idem.hub.broker.InternalSigVerifier;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
@@ -35,7 +36,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class OidcLoginInternalController {
 
-    private final InternalSigVerifier internalSigVerifier;
     private final OidcLoginService logins;
 
     /** @param prompt 인가 요청의 {@code prompt}(없으면 빈 목록) · {@code maxAge} 초(없으면 null) · {@code acrValues} 선호 순 */
@@ -62,11 +62,10 @@ public class OidcLoginInternalController {
 
     @PostMapping("/login-requests")
     public ResponseEntity<LoginRequestAnswer> register(
-            @RequestHeader(value = "X-Internal-Sig", required = false) String internalSig,
-            @RequestHeader(value = "X-Internal-Caller", required = false) String caller,
+            HttpServletRequest request,
             @RequestHeader(value = "X-Correlation-Id", required = false) String cid,
             @Valid @RequestBody LoginRequestBody body) {
-        verify(internalSig, caller, cid);
+        verify(request, cid);
         try {
             String loginUrl = logins.register(body.tx(), body.clientId(), body.prompt(), body.maxAge(), body.acrValues(), cid);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new LoginRequestAnswer(loginUrl));
@@ -80,11 +79,10 @@ public class OidcLoginInternalController {
 
     @PostMapping("/login-results")
     public ResponseEntity<LoginResultAnswer> result(
-            @RequestHeader(value = "X-Internal-Sig", required = false) String internalSig,
-            @RequestHeader(value = "X-Internal-Caller", required = false) String caller,
+            HttpServletRequest request,
             @RequestHeader(value = "X-Correlation-Id", required = false) String cid,
             @Valid @RequestBody LoginResultBody body) {
-        verify(internalSig, caller, cid);
+        verify(request, cid);
         return logins.exchange(body.tx(), body.code())
                 .map(o -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
                         .body(new LoginResultAnswer(o.login(), o.error(), o.errorDescription())))
@@ -93,20 +91,20 @@ public class OidcLoginInternalController {
 
     @PostMapping("/access")
     public ResponseEntity<AccessAnswer> access(
-            @RequestHeader(value = "X-Internal-Sig", required = false) String internalSig,
-            @RequestHeader(value = "X-Internal-Caller", required = false) String caller,
+            HttpServletRequest request,
             @RequestHeader(value = "X-Correlation-Id", required = false) String cid,
             @Valid @RequestBody AccessBody body) {
-        verify(internalSig, caller, cid);
+        verify(request, cid);
         OidcLoginService.Recheck r = logins.recheck(body.clientId(), body.userId(), body.sid(), body.touch(), cid);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new AccessAnswer(r.allowed(), r.denyCode(), r.allowed() ? null : r.temporary(), r.allowed() ? r.claims() : null));
     }
 
-    private void verify(String internalSig, String caller, String cid) {
+    /** 내부 서명은 필터가 본다(본문을 읽기 전에). 필터를 거치지 않은 요청은 받지 않는다. */
+    private void verify(HttpServletRequest request, String cid) {
         if (cid != null) CorrelationIdHolder.set(cid);
-        if (!internalSigVerifier.verify(internalSig, cid)) {
-            log.warn("[OidcLogin] X-Internal-Sig 검증 실패: caller={} cid={}", caller, cid);
+        if (!InternalSignatureFilter.verified(request)) {
+            log.warn("[OidcLogin] 내부 서명을 확인하지 않은 요청을 거절했다: cid={}", cid);
             throw new PlatformException(PlatformErrorCode.IDP_SIGNATURE_MISMATCH, cid);
         }
     }

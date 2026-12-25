@@ -1,7 +1,8 @@
 package io.github.hipstermin.idem.gate.issuer.session;
 
-import io.github.hipstermin.idem.gate.api.InternalSigVerifier;
+import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.gate.issuer.logout.BackchannelLogoutSender;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -35,15 +36,13 @@ public class IssuerSessionEndController {
     private static final Logger log = LoggerFactory.getLogger(IssuerSessionEndController.class);
     /** hub 세션의 sid(무작위 24바이트의 base64url = 32자). 저장소의 조건에 들어가는 값이다 — 꼴이 다른 것은 받지 않는다 */
     private static final Pattern SID = Pattern.compile("^[A-Za-z0-9_-]{16,128}$");
-    /** 로그에 찍는 까닭의 꼴 — hub 의 상수나 사건 이름이다. 내부 서명은 본문을 묶지 않으므로 받은 글자를 그대로 찍지 않는다 */
+    /** 로그에 찍는 까닭의 꼴 — hub 의 상수나 사건 이름이다. 받은 글자를 그대로 찍지 않는다(줄바꿈 · 긴 글) */
     private static final Pattern REASON = Pattern.compile("^[A-Za-z0-9_.:-]{1,64}$");
 
-    private final InternalSigVerifier internalSigVerifier;
     private final IssuerSessionEnd sessionEnd;
     private final BackchannelLogoutSender logoutSender;
 
-    public IssuerSessionEndController(InternalSigVerifier internalSigVerifier, IssuerSessionEnd sessionEnd, BackchannelLogoutSender logoutSender) {
-        this.internalSigVerifier = internalSigVerifier;
+    public IssuerSessionEndController(IssuerSessionEnd sessionEnd, BackchannelLogoutSender logoutSender) {
         this.sessionEnd = sessionEnd;
         this.logoutSender = logoutSender;
     }
@@ -51,12 +50,14 @@ public class IssuerSessionEndController {
     @PostMapping(PATH)
     public ResponseEntity<Map<String, Object>> sessionEnded(
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId,
-            @RequestHeader(value = "X-Internal-Sig", required = false) String internalSig,
+            HttpServletRequest request,
             @RequestBody(required = false) Map<String, Object> body) {
-        if (correlationId == null || !internalSigVerifier.verify(internalSig, correlationId)) {
-            log.warn("[issuer-session] 내부 서명이 맞지 않는 세션 종료 통지를 거절했다 (cid={})", correlationId);
+        // 내부 서명은 필터가 본다(InternalSignatureFilter — 본문을 읽기 전에). 필터를 거치지 않은 요청은 받지 않는다
+        if (!InternalSignatureFilter.verified(request)) {
+            log.warn("[issuer-session] 내부 서명을 확인하지 않은 세션 종료 통지를 거절했다 (cid={})", loggable(correlationId));
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).cacheControl(CacheControl.noStore()).build();
         }
+        correlationId = loggable(correlationId);
         Object sid = body == null ? null : body.get("sid");
         if (!(sid instanceof String s) || !SID.matcher(s).matches()) {
             return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).build();

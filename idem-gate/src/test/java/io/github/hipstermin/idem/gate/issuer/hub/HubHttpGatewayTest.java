@@ -16,8 +16,8 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
-import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.http.HttpClientJson;
+import io.github.hipstermin.idem.common.internal.InternalSignature;
 import io.github.hipstermin.idem.common.json.JsonMappers;
 import io.github.hipstermin.idem.gate.issuer.audit.IssuerAuditEvent;
 import io.github.hipstermin.idem.gate.issuer.login.UserLogin;
@@ -77,7 +77,7 @@ class HubHttpGatewayTest {
 
     @BeforeAll
     static void start() {
-        hub = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+        hub = new WireMockServer(WireMockConfiguration.options().dynamicPort().extensions(new AnswersAsHub()));
         hub.start();
     }
 
@@ -96,14 +96,13 @@ class HubHttpGatewayTest {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();      // gate 의 RestTemplate 과 같은 꼴
         factory.setConnectTimeout(500);
         factory.setReadTimeout(700);
-        return new HubHttpGateway(HttpClientJson.pin(new RestTemplate(factory)), JsonMappers.lenient(), CryptoProviders.current(), clock,
-                baseUrl, SECRET, cacheTtl);
+        return new HubHttpGateway(HttpClientJson.pin(new RestTemplate(factory)), JsonMappers.lenient(), clock, baseUrl, SECRET, cacheTtl);
     }
 
     // ── 서명 ────────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("부를 때마다 내부 서명을 단다 — hex(HMAC-SHA256(비밀, \"{상관관계 ID}:{초}\")). 상관관계 ID 는 부를 때마다 새 UUID 다(hub 가 받는 꼴)")
+    @DisplayName("부를 때마다 내부 서명(v2)을 단다 — 받는 쪽(hub) · 메서드 · 경로 · 시각 · 1회용 값 · 본문의 해시 위에. 1회용 값과 상관관계 ID 는 부를 때마다 새것이다")
     void everyCallIsSigned() {
         hub.stubFor(get(urlPathMatching(CLIENT_PATH + ".*")).willReturn(okJson(CLIENT_A)));
         hub.stubFor(post(urlEqualTo(LOGIN_REQUESTS)).willReturn(okJson("{\"loginUrl\":\"https://hub.example.org/api/v1/handoff/login/oidc?req=r1\"}")));
@@ -121,26 +120,61 @@ class HubHttpGatewayTest {
         List<LoggedRequest> sent = hub.findAll(com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor(urlPathMatching("/.*")));
         assertThat(sent).hasSize(5);
         Set<String> cids = new LinkedHashSet<>();
+        Set<String> nonces = new LinkedHashSet<>();
         for (LoggedRequest request : sent) {
             String cid = request.getHeader("X-Correlation-Id");
             cids.add(cid);
             assertThat(cid).as(request.getUrl()).matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
             assertThat(request.getHeader("X-Internal-Caller")).isEqualTo("idem-gate");
             long at = request.getUrl().startsWith(CLIENT_PATH) ? T0.getEpochSecond() : T0.getEpochSecond() + 61;
-            assertThat(request.getHeader("X-Internal-Sig")).as(request.getUrl())
-                    .isEqualTo(CryptoProviders.current().hmacSha256Hex(SECRET.getBytes(StandardCharsets.UTF_8), cid + ":" + at))
-                    .matches("[0-9a-f]{64}");
+            assertThat(request.getHeader("X-Internal-Ts")).as(request.getUrl()).isEqualTo(Long.toString(at));
+            String nonce = request.getHeader("X-Internal-Nonce");
+            nonces.add(nonce);
+            assertThat(request.getHeader("X-Internal-Sig")).as(request.getUrl()).isEqualTo(expectedSignature(request));
             assertThat(request.getHeader("Accept")).contains("application/json");
             if (!request.getUrl().startsWith(CLIENT_PATH)) assertThat(request.getHeader("Content-Type")).startsWith("application/json");
         }
         assertThat(cids).hasSize(5);
+        assertThat(nonces).as("1회용 값은 부를 때마다 새것이다").hasSize(5).allMatch(n -> n.matches("[0-9a-f]{32}"));
+    }
+
+    /** hub 가 그 요청에서 다시 계산할 서명 — 받은 메서드 · 경로 · 본문과 헤더의 시각 · 1회용 값으로. */
+    static String expectedSignature(LoggedRequest request) {
+        return InternalSignature.compute(SECRET.getBytes(StandardCharsets.UTF_8), "idem-gate", "idem-hub", request.getMethod().getName(), request.getUrl(),
+                Long.parseLong(request.getHeader("X-Internal-Ts")), request.getHeader("X-Internal-Nonce"), request.getBody());
+    }
+
+    @Test
+    @DisplayName("2.0 fix-12: hub 가 아닌 것이 낸 답은 hub 의 답으로 읽지 않는다 — 404 를 '그런 client 는 없다' · '모르는 코드' 로, 400 을 '읽지 못한 감사 묶음' · "
+            + "'로그아웃 요청의 거절' 로 읽지 않는다. 멀쩡해 보이는 200 도 같다. 전부 '닿지 않는다' 다")
+    void answersThatAreNotTheHubsAreNotBelieved() {
+        // 잘못 가리킨 주소 · 인그레스의 기본 백엔드가 내는 답 — 답한 쪽의 이름이 없다
+        hub.stubFor(get(urlPathMatching(CLIENT_PATH + ".*")).willReturn(aResponse().withStatus(404).withHeader(AnswersAsHub.NOT_HUB, "1")));
+        hub.stubFor(post(urlEqualTo(LOGIN_RESULTS)).willReturn(aResponse().withStatus(404).withHeader(AnswersAsHub.NOT_HUB, "1")));
+        hub.stubFor(post(urlEqualTo(LOGOUT_REQUESTS)).willReturn(aResponse().withStatus(400).withHeader(AnswersAsHub.NOT_HUB, "1")));
+        hub.stubFor(post(urlEqualTo(AUDIT)).willReturn(aResponse().withStatus(400).withHeader(AnswersAsHub.NOT_HUB, "1")));
+        List<IssuerAuditEvent> one = List.of(IssuerAuditEvent.ofClient(IssuerAuditEvent.TOKEN_DENIED, T0, "svc-a").failure("invalid_grant").build());
+
+        assertThatThrownBy(() -> gateway.findClient("svc-a")).as("404 — 배달할 줄을 지우게 되는 답이다").isInstanceOf(HubUnavailableException.class);
+        assertThatThrownBy(() -> gateway.consumeLogin("t".repeat(43), "code-1")).isInstanceOf(HubUnavailableException.class);
+        assertThatThrownBy(() -> gateway.startLogout(new LogoutStart("svc-a", "sid-1", null, null))).isInstanceOf(HubUnavailableException.class);
+        assertThatThrownBy(() -> gateway.recordAudit(one)).as("400 — 감사 사건을 지우게 되는 답이다").isInstanceOf(HubUnavailableException.class);
+
+        hub.stubFor(get(urlPathMatching(CLIENT_PATH + ".*")).willReturn(okJson(CLIENT_A).withHeader(AnswersAsHub.NOT_HUB, "1")));
+        assertThatThrownBy(() -> gateway.findClient("svc-a")).as("본문이 멀쩡한 200").isInstanceOf(HubUnavailableException.class);
+
+        // 같은 답을 hub 가 했다면 그 뜻으로 읽는다
+        hub.stubFor(get(urlPathMatching(CLIENT_PATH + ".*")).willReturn(aResponse().withStatus(404)));
+        hub.stubFor(post(urlEqualTo(AUDIT)).willReturn(aResponse().withStatus(400)));
+        assertThat(gateway.findClient("svc-a")).isEmpty();
+        assertThatThrownBy(() -> gateway.recordAudit(one)).isInstanceOf(AuditRejectedException.class);
     }
 
     @Test
     @DisplayName("서명 비밀이 비어 있으면 만들어지지 않는다 — hub 가 모든 요청을 거절할 것을 기동 때 말한다")
     void blankSecretFailsFast() {
         for (String blank : new String[] {null, "", "   "}) {
-            assertThatThrownBy(() -> new HubHttpGateway(new RestTemplate(), JsonMappers.lenient(), CryptoProviders.current(), clock,
+            assertThatThrownBy(() -> new HubHttpGateway(new RestTemplate(), JsonMappers.lenient(), clock,
                     hub.baseUrl(), blank, Duration.ofSeconds(5)))
                     .isInstanceOf(IllegalStateException.class).hasMessageContaining("IDEM_HUB_INTERNAL_SIG_SECRET");
         }
@@ -548,8 +582,8 @@ class HubHttpGatewayTest {
         assertThat(new String(request.getBody(), StandardCharsets.UTF_8)).contains("hub 가 거부했다").doesNotContain("pairwise-kim");
         assertThat(request.getHeader("Content-Type")).startsWith("application/json");
         assertThat(request.getHeader("X-Internal-Caller")).isEqualTo("idem-gate");
-        assertThat(request.getHeader("X-Internal-Sig")).isEqualTo(CryptoProviders.current().hmacSha256Hex(SECRET.getBytes(StandardCharsets.UTF_8),
-                request.getHeader("X-Correlation-Id") + ":" + T0.getEpochSecond()));
+        assertThat(request.getHeader("X-Internal-Ts")).isEqualTo(Long.toString(T0.getEpochSecond()));
+        assertThat(request.getHeader("X-Internal-Sig")).as("서명은 보낸 본문의 해시를 묶는다").isEqualTo(expectedSignature(request));
     }
 
     @Test

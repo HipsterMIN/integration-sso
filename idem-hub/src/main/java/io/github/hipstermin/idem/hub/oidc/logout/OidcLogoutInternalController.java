@@ -2,8 +2,9 @@ package io.github.hipstermin.idem.hub.oidc.logout;
 
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
-import io.github.hipstermin.idem.hub.broker.InternalSigVerifier;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.CacheControl;
@@ -26,7 +27,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class OidcLogoutInternalController {
 
-    private final InternalSigVerifier internalSigVerifier;
     private final OidcLogoutService logouts;
 
     public record LogoutRequestBody(String clientId, String sid, String postLogoutRedirectUri, String state) {
@@ -37,13 +37,13 @@ public class OidcLogoutInternalController {
 
     @PostMapping("/logout-requests")
     public ResponseEntity<LogoutRequestAnswer> register(
-            @RequestHeader(value = "X-Internal-Sig", required = false) String internalSig,
-            @RequestHeader(value = "X-Internal-Caller", required = false) String caller,
             @RequestHeader(value = "X-Correlation-Id", required = false) String cid,
+            HttpServletRequest request,
             @RequestBody LogoutRequestBody body) {
         if (cid != null) CorrelationIdHolder.set(cid);
-        if (!internalSigVerifier.verify(internalSig, cid)) {
-            log.warn("[OidcLogout] X-Internal-Sig 검증 실패: caller={} cid={}", caller, cid);
+        // 내부 서명은 필터가 본다(본문을 읽기 전에). 필터를 거치지 않은 요청은 받지 않는다
+        if (!InternalSignatureFilter.verified(request)) {
+            log.warn("[OidcLogout] 내부 서명을 확인하지 않은 요청을 거절했다: cid={}", cid);
             throw new PlatformException(PlatformErrorCode.IDP_SIGNATURE_MISMATCH, cid);
         }
         try {

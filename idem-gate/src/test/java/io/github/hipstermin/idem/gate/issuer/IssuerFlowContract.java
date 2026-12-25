@@ -657,17 +657,55 @@ abstract class IssuerFlowContract {
         assertThat(IssuerFlowSupport.INBOX.at(rpALogoutPath)).hasSize(1);
     }
 
-    /** hub 가 보내는 세션 종료 통지 — 내부 서명(HMAC(비밀, "{cid}:{초}"))을 달거나 달지 않고. */
+    static final String SESSION_END = "/api/v1/internal/oidc/session-end";
+
+    /** hub 가 보내는 세션 종료 통지 — 내부 서명(v2: 받는 쪽 · 메서드 · 경로 · 시각 · 1회용 값 · 본문의 해시)을 달거나 달지 않고. */
     Resp sessionEnd(String body, boolean signed) throws Exception {
-        String cid = java.util.UUID.randomUUID().toString();
         Map<String, String> headers = new LinkedHashMap<>();
-        headers.put("X-Correlation-Id", cid);
-        headers.put("X-Internal-Caller", "idem-hub");
-        if (signed) {
-            headers.put("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(sigSecret().getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                    cid + ":" + Instant.now().getEpochSecond()));
-        }
-        return IssuerFlowSupport.postJson(base(), "/api/v1/internal/oidc/session-end", body, headers);
+        headers.put("X-Correlation-Id", java.util.UUID.randomUUID().toString());
+        if (signed) headers.putAll(hubSignature(SESSION_END, body));
+        else headers.put("X-Internal-Caller", "idem-hub");
+        return IssuerFlowSupport.postJson(base(), SESSION_END, body, headers);
+    }
+
+    /** hub 가 gate 에 보내는 요청의 서명 헤더. */
+    Map<String, String> hubSignature(String path, String body) {
+        return io.github.hipstermin.idem.common.internal.InternalSignature.headers(sigSecret().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "idem-hub", "idem-gate", "POST", path, body.getBytes(java.nio.charset.StandardCharsets.UTF_8), Instant.now());
+    }
+
+    @Test
+    @DisplayName("2.0 fix-12(4차 점검 M5): 내부 서명은 그 요청의 것이다 — 같은 요청을 다시 보내도, 본문을 바꿔도, hub 로 가는 서명을 되돌려 보내도, "
+            + "종전 꼴의 서명으로도 세션을 끝내지 못한다")
+    void internalSignatureBindsTheRequest() throws Exception {
+        String sid = "sid-bound-0123456789abcdef";
+        Map<String, Object> tokens = tokensForA(sid);
+        String body = "{\"sid\":\"" + sid + "\",\"reason\":\"LOGOUT\"}";
+        byte[] secret = sigSecret().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        // 다른 세션의 통지에 달린 서명을 이 세션의 본문에 붙인다 — 종전의 서명은 본문을 묶지 않아 통했다
+        Map<String, String> forOther = hubSignature(SESSION_END, "{\"sid\":\"sid-other-0123456789abcdef\",\"reason\":\"LOGOUT\"}");
+        assertThat(IssuerFlowSupport.postJson(base(), SESSION_END, body, forOther).status()).as("다른 본문의 서명").isEqualTo(401);
+        // gate 가 hub 에 보내는 서명(받는 쪽이 hub 다) — 두 방향의 비밀이 같다
+        Map<String, String> towardHub = io.github.hipstermin.idem.common.internal.InternalSignature.headers(secret, "idem-gate", "idem-hub", "POST",
+                SESSION_END, body.getBytes(java.nio.charset.StandardCharsets.UTF_8), Instant.now());
+        assertThat(IssuerFlowSupport.postJson(base(), SESSION_END, body, towardHub).status()).as("hub 로 가는 서명").isEqualTo(401);
+        // 종전 꼴: HMAC(상관관계 ID:시각)
+        String cid = java.util.UUID.randomUUID().toString();
+        Map<String, String> v1 = new LinkedHashMap<>();
+        v1.put("X-Correlation-Id", cid);
+        v1.put("X-Internal-Caller", "idem-hub");
+        v1.put("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(secret, cid + ":" + Instant.now().getEpochSecond()));
+        assertThat(IssuerFlowSupport.postJson(base(), SESSION_END, body, v1).status()).as("종전 꼴의 서명").isEqualTo(401);
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", (String) tokens.get("access_token"))).json())
+                .as("아직 아무것도 폐기되지 않았다").containsEntry("active", true);
+
+        // 제 서명으로는 끝난다 — 그리고 그 요청을 그대로 다시 보내면 받지 않는다(1회용 값)
+        Map<String, String> good = hubSignature(SESSION_END, body);
+        assertThat(IssuerFlowSupport.postJson(base(), SESSION_END, body, good).json()).isEqualTo(Map.of("revoked", 1));
+        assertThat(IssuerFlowSupport.postJson(base(), SESSION_END, body, good).status()).as("같은 요청을 다시").isEqualTo(401);
+        assertThat(post(base(), "/oauth2/introspect", "svc-a", SECRET_A, Map.of("token", (String) tokens.get("access_token"))).json())
+                .containsEntry("active", false);
     }
 
     @Test

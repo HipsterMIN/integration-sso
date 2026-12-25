@@ -2,10 +2,11 @@ package io.github.hipstermin.idem.hub.oidc.audit;
 
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
-import io.github.hipstermin.idem.hub.broker.InternalSigVerifier;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -69,17 +70,15 @@ public class OidcAuditInternalController {
     private static final Set<String> OUTCOMES = Set.of("SUCCESS", "FAILURE");
     private static final Set<String> ACTOR_TYPES = Set.of("USER", "AGENCY", "SYSTEM");
 
-    private final InternalSigVerifier internalSigVerifier;
     private final AuditLogPublisher audit;
     private final Clock clock;
 
     @Autowired
-    public OidcAuditInternalController(InternalSigVerifier internalSigVerifier, AuditLogPublisher audit) {
-        this(internalSigVerifier, audit, Clock.systemUTC());
+    public OidcAuditInternalController(AuditLogPublisher audit) {
+        this(audit, Clock.systemUTC());
     }
 
-    OidcAuditInternalController(InternalSigVerifier internalSigVerifier, AuditLogPublisher audit, Clock clock) {
-        this.internalSigVerifier = internalSigVerifier;
+    OidcAuditInternalController(AuditLogPublisher audit, Clock clock) {
         this.audit = audit;
         this.clock = clock;
     }
@@ -97,13 +96,13 @@ public class OidcAuditInternalController {
 
     @PostMapping("/audit-events")
     public ResponseEntity<AuditEventsAnswer> record(
-            @RequestHeader(value = "X-Internal-Sig", required = false) String internalSig,
-            @RequestHeader(value = "X-Internal-Caller", required = false) String caller,
             @RequestHeader(value = "X-Correlation-Id", required = false) String cid,
+            HttpServletRequest request,
             @RequestBody AuditEventsBody body) {
         if (cid != null) CorrelationIdHolder.set(cid);
-        if (!internalSigVerifier.verify(internalSig, cid)) {
-            log.warn("[OidcAudit] X-Internal-Sig 검증 실패: caller={} cid={}", caller, cid);
+        // 내부 서명은 필터가 본다(본문을 읽기 전에 — 묶음의 크기 상한도 거기 있다). 필터를 거치지 않은 요청은 받지 않는다
+        if (!InternalSignatureFilter.verified(request)) {
+            log.warn("[OidcAudit] 내부 서명을 확인하지 않은 요청을 거절했다: cid={}", cid);
             throw new PlatformException(PlatformErrorCode.IDP_SIGNATURE_MISMATCH, cid);
         }
         List<AuditEvent> events = body == null || body.events() == null ? List.of() : body.events();

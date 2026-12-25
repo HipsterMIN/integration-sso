@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
+import io.github.hipstermin.idem.common.internal.InternalSignature;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionEnded;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
@@ -120,11 +121,11 @@ class OidcSessionEndIntegrationTest extends IntegrationTestBase {
             String cid = request.getHeader("X-Correlation-Id");
             assertThat(cid).matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
             assertThat(request.getHeader("X-Internal-Caller")).isEqualTo("idem-hub");
-            List<String> valid = new ArrayList<>();
-            for (long t = before; t <= after; t++) {
-                valid.add(CryptoProviders.current().hmacSha256Hex(SIG_SECRET.getBytes(StandardCharsets.UTF_8), cid + ":" + t));
-            }
-            assertThat(valid).contains(request.getHeader("X-Internal-Sig"));
+            // 내부 서명(v2, 2.0 fix-12): 받는 쪽(gate) · 메서드 · 경로 · 시각 · 1회용 값 · 본문의 해시 위에 있다 — gate 가 같은 값을 다시 계산한다
+            long ts = Long.parseLong(request.getHeader("X-Internal-Ts"));
+            assertThat(ts).isBetween(before, after);
+            assertThat(request.getHeader("X-Internal-Sig")).isEqualTo(InternalSignature.compute(SIG_SECRET.getBytes(StandardCharsets.UTF_8),
+                    InternalSignature.HUB, InternalSignature.GATE, "POST", request.getUrl(), ts, request.getHeader("X-Internal-Nonce"), request.getBody()));
         }
         // 세션은 끝났고, 보낸 줄은 지워진다
         assertThat(sessions.findBySid(loggedOut.getSid())).isEmpty();

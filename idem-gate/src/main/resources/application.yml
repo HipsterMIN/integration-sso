@@ -173,10 +173,11 @@ idem.gate:
   # IdO 내부 통신 설정
   hub:
     base-url: ${IDEM_HUB_BASE_URL:http://localhost:8083}
-    # X-Internal-Sig HMAC-SHA256 공유 비밀키 (ido와 동일 값, IDEM_HUB_INTERNAL_SIG_SECRET 필수)
+    # 내부 서명(X-Internal-Sig v2, 2.0 fix-12)의 공유 비밀 — hub 와 같은 값(IDEM_HUB_INTERNAL_SIG_SECRET). 받는 쪽 · 메서드 · 경로 · 시각 ·
+    # 1회용 값 · 본문의 해시를 묶는다. base-url 은 hub 를 바로 가리킨다 — 사이에서 경로를 고치는 프록시를 두면 서명이 맞지 않는다
     internal-sig-secret: ${IDEM_HUB_INTERNAL_SIG_SECRET:}
+    # 서명의 시각이 어긋나도 받는 폭(초, 양쪽). 1회용 값은 이 두 배보다 조금 더 기억한다(Redis)
     internal-sig-ttl-seconds: 60
-    # (D2) internal-sig-strict-mode 는 삭제됨 — 서명 검증은 항상 strict (non-strict 경로 없음). IDEM_GATE_INTERNAL_SIG_STRICT 는 무시된다.
     connect-timeout-ms: 3000
     read-timeout-ms: 5000
   # Kafka 토픽

@@ -112,7 +112,7 @@ public class IssuerSecurityConfiguration {
     HubGateway issuerHubGateway(RestTemplate restTemplate, ObjectMapper objectMapper, IssuerProperties props,
                                 @Value("${idem.gate.hub.base-url:http://localhost:8083}") String hubBaseUrl,
                                 @Value("${idem.gate.hub.internal-sig-secret:}") String internalSigSecret) {
-        return new HubHttpGateway(restTemplate, objectMapper, CryptoProviders.current(), Clock.systemUTC(), hubBaseUrl, internalSigSecret,
+        return new HubHttpGateway(restTemplate, objectMapper, Clock.systemUTC(), hubBaseUrl, internalSigSecret,
                 props.hub().clientCacheTtl());
     }
 

@@ -2,11 +2,9 @@ package io.github.hipstermin.idem.hub.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.hub.audit.anomaly.AnomalyRules;
 import io.github.hipstermin.idem.hub.audit.anomaly.AuditAnomalyScorer;
-import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -57,17 +55,18 @@ class OidcAuditIntegrationTest extends IntegrationTestBase {
         return "http://localhost:" + port + p;
     }
 
-    /** gate 와 같은 규격의 내부 서명 — HMAC("{cid}:{epoch}") */
+    @org.junit.jupiter.api.BeforeEach
+    void actAsGate() {
+        GateSigner.attach(rest.getRestTemplate());
+    }
+
+    /** gate 가 다는 내부 서명(v2) — 실제 서명은 보내는 순간에 GateSigner 가 한다(메서드 · 경로 · 본문을 묶는다). */
     private static HttpHeaders signed(String secret) {
         String cid = UUID.randomUUID().toString();
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         h.set("X-Correlation-Id", cid);
-        h.set("X-Internal-Caller", "idem-gate");
-        if (secret != null) {
-            h.set("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(secret.getBytes(StandardCharsets.UTF_8),
-                    cid + ":" + (System.currentTimeMillis() / 1000L)));
-        }
+        if (secret != null) GateSigner.mark(h, secret);      // 보내는 순간에 서명한다 — 메서드 · 경로 · 본문 위에
         return h;
     }
 
@@ -165,15 +164,37 @@ class OidcAuditIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("내부 서명이 없거나 틀리면 받지 않는다(422). 읽지 못하는 사건이 하나라도 있으면 묶음을 통째로 받지 않는다(400) — 아무것도 적히지 않는다. "
+    @DisplayName("2.0 fix-12(4차 점검 M5): 서명은 그 묶음의 것이다 — 다른 묶음에 달린 서명을 붙이면 받지 않고, 받은 요청을 그대로 다시 보내도 받지 않는다. "
+            + "종전의 서명은 본문을 묶지 않아, 서명 하나로 감사 행을 꾸며 넣을 수 있었다")
+    void signatureBindsTheBatch() throws Exception {
+        String agency = "AG_OIDC_AUDIT_BOUND";
+        Instant t = Instant.now().minusSeconds(30).truncatedTo(ChronoUnit.MILLIS);
+        Map<String, Object> good = event(t, "OIDC_TOKEN_ISSUED", "SUCCESS", "USER", "qim-2e4-0003", agency);
+        String body = om.writeValueAsString(Map.of("events", List.of(good)));
+        String otherBody = om.writeValueAsString(Map.of("events", List.of(event(t, "OIDC_TOKEN_REVOKED", "SUCCESS", "USER", "qim-2e4-0003", agency))));
+        HttpHeaders forOther = GateSigner.signedFor(SIG_SECRET, HttpMethod.POST, PATH, otherBody);
+        forOther.setContentType(MediaType.APPLICATION_JSON);
+        assertThat(rest.exchange(url(PATH), HttpMethod.POST, new HttpEntity<>(body, forOther), String.class).getStatusCode().value())
+                .as("다른 본문의 서명").isEqualTo(401);
+        HttpHeaders once = GateSigner.signedFor(SIG_SECRET, HttpMethod.POST, PATH, body);
+        once.setContentType(MediaType.APPLICATION_JSON);
+        assertThat(rest.exchange(url(PATH), HttpMethod.POST, new HttpEntity<>(body, once), String.class).getStatusCode().value()).isEqualTo(200);
+        assertThat(rest.exchange(url(PATH), HttpMethod.POST, new HttpEntity<>(body, once), String.class).getStatusCode().value())
+                .as("같은 요청을 다시(1회용 값)").isEqualTo(401);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idem_hub.audit_log WHERE agency_code = ?", Long.class, agency))
+                .as("한 번 받은 묶음의 한 줄뿐이다").isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("내부 서명이 없거나 틀리면 받지 않는다(401). 읽지 못하는 사건이 하나라도 있으면 묶음을 통째로 받지 않는다(400) — 아무것도 적히지 않는다. "
             + "이 길로 다른 분류의 감사를 꾸며 넣지 못하고, 시각과 무관한 id · 앞날의 시각을 넣지 못한다")
     void refusals() throws Exception {
         String agency = "AG_OIDC_AUDIT_BAD";
         Instant t = Instant.now().minusSeconds(30).truncatedTo(ChronoUnit.MILLIS);
         Map<String, Object> good = event(t, "OIDC_TOKEN_ISSUED", "SUCCESS", "USER", "qim-2e4-0002", agency);
 
-        assertThat(send(List.of(good), signed(null)).getStatusCode().value()).isEqualTo(422);
-        assertThat(send(List.of(good), signed("not-the-secret")).getStatusCode().value()).isEqualTo(422);
+        assertThat(send(List.of(good), signed(null)).getStatusCode().value()).isEqualTo(401);
+        assertThat(send(List.of(good), signed("not-the-secret")).getStatusCode().value()).isEqualTo(401);
 
         List<Map<String, Object>> bad = new ArrayList<>();
         bad.add(with(good, "action", "ADMIN_LOGIN_SUCCESS"));                       // 다른 분류의 사건 이름

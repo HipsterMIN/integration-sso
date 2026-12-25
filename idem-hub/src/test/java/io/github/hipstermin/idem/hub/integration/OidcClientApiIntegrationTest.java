@@ -68,6 +68,7 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
     @BeforeEach
     void setUp() {
         wireMockServer.resetAll();     // 이 클래스는 바깥을 부르지 않는다 — 다른 클래스가 남긴 대역만 치운다
+        GateSigner.attach(rest.getRestTemplate());
         for (String code : List.of(CODE, HANDOFF)) {
             jdbc.update("DELETE FROM idem_hub.agency_meta_history WHERE agency_code = ?", code);
             jdbc.update("DELETE FROM idem_hub.agency_meta WHERE agency_code = ?", code);     // secret 행은 FK 가 함께 지운다
@@ -177,21 +178,43 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
         putProfile(CODE, oidcProfile("ACTIVE", ""));
         rotate("");
 
+        String path = "/api/internal/v1/oidc/clients/";
         HttpHeaders none = new HttpHeaders();
         none.set("X-Correlation-Id", UUID.randomUUID().toString());
         HttpHeaders wrongKey = signed("another-internal-secret-of-32-chars!!");
         HttpHeaders garbage = signed(SIG_SECRET);
-        garbage.set("X-Internal-Sig", "00".repeat(32));
-        HttpHeaders noCorrelationId = signed(SIG_SECRET);
-        noCorrelationId.remove("X-Correlation-Id");
+        garbage.set("X-Internal-Sig", "v2=" + "00".repeat(32));
+        // 종전 꼴(v1): HMAC(상관관계 ID:시각) — 요청의 어느 것도 묶지 않던 서명
+        HttpHeaders oldForm = new HttpHeaders();
+        String cid = UUID.randomUUID().toString();
+        oldForm.set("X-Correlation-Id", cid);
+        oldForm.set("X-Internal-Caller", "idem-gate");
+        oldForm.set("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(SIG_SECRET.getBytes(StandardCharsets.UTF_8), cid + ":" + (System.currentTimeMillis() / 1000L)));
+        HttpHeaders stale = signed(SIG_SECRET);
+        stale.set("X-Internal-Ts", Long.toString(System.currentTimeMillis() / 1000L - 3600));
 
-        for (HttpHeaders headers : List.of(none, wrongKey, garbage, noCorrelationId)) {
+        for (HttpHeaders headers : List.of(none, wrongKey, garbage, oldForm, stale)) {
             for (String client : List.of(CODE, "IT_2D1_NOPE")) {
-                ResponseEntity<String> res = rest.exchange(url("/api/internal/v1/oidc/clients/" + client), HttpMethod.GET, new HttpEntity<>(headers), String.class);
-                assertThat(res.getStatusCode().value()).as("client=%s body=%s", client, res.getBody()).isEqualTo(422);
-                assertThat(res.getBody()).contains("E-IDP-403").doesNotContain("secretHashes").doesNotContain("redirectUris");
+                ResponseEntity<String> res = rest.exchange(url(path + client), HttpMethod.GET, new HttpEntity<>(headers), String.class);
+                assertThat(res.getStatusCode().value()).as("client=%s body=%s", client, res.getBody()).isEqualTo(401);
+                assertThat(res.getBody()).as("있는 client 와 없는 client 의 답이 같다 — 본문이 없다").isNull();
+                assertThat(res.getHeaders().getFirst("X-Internal-Responder")).as("서명을 확인하지 않은 요청에는 이름을 대지 않는다").isNull();
             }
         }
+        // 2.0 fix-12: 서명은 그 경로의 것이다 — 한 client 를 묻는 서명으로 다른 client 를 묻지 못하고, 받은 요청을 그대로 다시 보내지 못한다
+        HttpHeaders forNope = GateSigner.signedFor(SIG_SECRET, HttpMethod.GET, path + "IT_2D1_NOPE", null);
+        assertThat(rest.exchange(url(path + CODE), HttpMethod.GET, new HttpEntity<>(forNope), String.class).getStatusCode().value())
+                .as("다른 경로의 서명").isEqualTo(401);
+        HttpHeaders once = GateSigner.signedFor(SIG_SECRET, HttpMethod.GET, path + CODE, null);
+        ResponseEntity<String> first = rest.exchange(url(path + CODE), HttpMethod.GET, new HttpEntity<>(once), String.class);
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        assertThat(first.getHeaders().getFirst("X-Internal-Responder")).as("hub 는 서명을 확인한 요청의 답에 제 이름을 붙인다").isEqualTo("idem-hub");
+        assertThat(rest.exchange(url(path + CODE), HttpMethod.GET, new HttpEntity<>(once), String.class).getStatusCode().value())
+                .as("같은 요청을 다시(1회용 값)").isEqualTo(401);
+        // 없는 client 의 404 에도 이름이 붙는다 — gate 는 이것이 있는 404 만 "그런 client 는 없다" 로 읽는다
+        ResponseEntity<String> absent = client("IT_2D1_NOPE");
+        assertThat(absent.getStatusCode().value()).isEqualTo(404);
+        assertThat(absent.getHeaders().getFirst("X-Internal-Responder")).isEqualTo("idem-hub");
     }
 
     @Test
@@ -477,14 +500,12 @@ class OidcClientApiIntegrationTest extends IntegrationTestBase {
         return page;
     }
 
-    /** gate 와 같은 규격의 내부 서명 — HMAC("{cid}:{epoch}"). cid 는 hub 의 규격(36자 이내) 안이어야 한다. */
+    /** gate 가 다는 내부 서명(v2) — 실제 서명은 보내는 순간에 GateSigner 가 한다(메서드 · 경로 · 본문을 묶는다). */
     private static HttpHeaders signed(String secret) {
         String cid = UUID.randomUUID().toString();
         HttpHeaders h = new HttpHeaders();
         h.set("X-Correlation-Id", cid);
-        h.set("X-Internal-Caller", "idem-gate");
-        h.set("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(secret.getBytes(StandardCharsets.UTF_8),
-                cid + ":" + (System.currentTimeMillis() / 1000L)));
+        GateSigner.mark(h, secret);      // 보내는 순간에 서명한다 — 메서드 · 경로 · 본문 위에
         return h;
     }
 
