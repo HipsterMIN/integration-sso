@@ -656,4 +656,22 @@ class HandoffLoginControllerTest {
         verify(consentClient, never()).agree(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
         assertThat(mem).containsKey(req);
     }
+
+    @Test
+    @DisplayName("2.0 fix-16 — 브로커에서 돌아오는 길의 안내 화면: 끝났는데 돌아갈 서비스가 없으면 200 의 안내, 끝내지 못했으면 400 의 안내. "
+            + "주소에 적힌 코드 · 추적 ID 는 꼴이 맞을 때만 보인다(이 주소는 누구나 지어 열 수 있다)")
+    void brokerReturnPages() {
+        ResponseEntity<String> signedIn = sut.signedIn();
+        assertThat(signedIn.getStatusCode().value()).isEqualTo(200);
+        assertThat(signedIn.getBody()).contains("로그인되었습니다").contains("서비스로 돌아가");
+
+        ResponseEntity<String> failed = sut.failed("MISSING_TX_ID", "cid-1");
+        assertThat(failed.getStatusCode().value()).isEqualTo(400);
+        assertThat(failed.getBody()).contains("로그인을 끝내지 못했습니다").contains("MISSING_TX_ID").contains("cid-1");
+
+        ResponseEntity<String> forged = sut.failed("<script>alert(1)</script>", "x\" onmouseover=\"y");
+        assertThat(forged.getStatusCode().value()).isEqualTo(400);
+        assertThat(forged.getBody()).contains("LOGIN_FAILED").doesNotContain("script>alert").doesNotContain("onmouseover");
+        assertThat(sut.failed(null, null).getBody()).contains("LOGIN_FAILED");
+    }
 }

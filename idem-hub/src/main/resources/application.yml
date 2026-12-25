@@ -189,17 +189,8 @@ idem.hub:
     # 로컬 개발: docker-compose.yml에서 IDEM_HUB_REGISTRY_INTERNAL_API_KEY=ido-internal 설정
     # ⚠️ 미설정 시 Q-IM API 호출 시 X-Internal-Api-Key 헤더 누락 → Q-IM 서버 401 응답
     internal-api-key: ${IDEM_HUB_REGISTRY_INTERNAL_API_KEY:}
-    # Q-IM 외부 API 키 — ExtProxyController가 FE 대신 X-Ext-Api-Key 헤더로 주입 (Q3=B)
-    # FE webpack DefinePlugin EXT_API_KEY 번들 노출 문제 해결:
-    # FE extInstance → beApiInstance 전환 후 이 환경변수로 API Key 관리
-    # 운영: K8s Secret / Vault → IDEM_HUB_REGISTRY_EXT_API_KEY 환경변수로 주입
-    ext-api-key: ${IDEM_HUB_REGISTRY_EXT_API_KEY:}
-    # ── Q-IM → IdO 아웃바운드 수신 API (SP 역할) ─────────────────────────
-    # Q-IM 관리 콘솔에서 발급한 API Key PBKDF2 해시
-    # 포맷: pbkdf2:{iterations}:{saltBase64}:{hashBase64}
-    # 생성: scripts/generate-api-key-hash.sh 스크립트 사용
-    # 운영: IDEM_REGISTRY_INBOUND_API_KEY_HASH 환경변수 필수 설정 (미설정 시 모든 SP API 거부)
-    inbound-api-key-hash: ${IDEM_REGISTRY_INBOUND_API_KEY_HASH:}
+    # 2.0 fix-16: ext-api-key(포털이 쓰던 /api/ext/** 프록시)와 inbound-api-key-hash(SP 수신 API /api/v1/sp/**)는 없어졌다 —
+    # 두 엔드포인트가 부르는 곳이 없어 지워졌다(4차 적대적 점검)
     # Q-IM과 협의하여 발급받은 AES-256 공유키 (Base64 인코딩, 32바이트 디코드)
     # [합의 필요 #1] Q-IM 팀과 암호화 스펙(transformation/IV 방식) 협의 후 확정
     # 운영: IDEM_REGISTRY_AES_SHARED_KEY 환경변수 필수 설정 (미설정 시 AES 복호화 불가)

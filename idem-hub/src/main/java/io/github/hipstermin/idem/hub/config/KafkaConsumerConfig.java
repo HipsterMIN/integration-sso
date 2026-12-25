@@ -178,7 +178,7 @@ public class KafkaConsumerConfig {
 
     // ── Q-IM 회원 이벤트 컨슈머 팩토리 (idem.registry.user.events / QIM-OUTBOX-SPEC-001) ──
     //    QimSpMemberEventConsumer 가 BIZ/PERSONAL_MEMBER_CONVERTED/REGISTERED/WITHDRAWN 처리
-    //    payload 는 QimSpReceiverService 가 Map<String,Object> 구조로 INSERT했으므로
+    //    payload 는 1.x 의 SP 수신 서비스(2.0 fix-16 에서 없어졌다) 가 Map<String,Object> 구조로 INSERT했으므로
     //    String → 컨슈머 내에서 ObjectMapper 역직렬화 (JacksonJsonDeserializer 타입 불일치 방지)
 
     @Bean("qimMemberConsumerFactory")

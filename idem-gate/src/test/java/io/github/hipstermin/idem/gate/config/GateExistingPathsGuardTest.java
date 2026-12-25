@@ -80,8 +80,9 @@ class GateExistingPathsGuardTest {
     /** {요청, 기대 상태, 기대 헤더 이름} — Spring Security 를 넣기 전에 잰 값. */
     private static final String[][] BEFORE_SPRING_SECURITY = {
             // 내부 API 는 gate 의 서명 검증이 막는다(Spring Security 가 아니다). 2.0 fix-12 에서 달라졌다: 서명은 컨트롤러 앞의 필터가 본다 —
-            // 서명 없는 요청은 본문을 읽기 전에 401 이고 본문이 없다(종전에는 "필수 헤더가 없다" 의 400 이었다)
-            {"POST /api/v1/auth/broker-input {}", "401", UNSIGNED_INTERNAL},
+            // 서명 없는 요청은 본문을 읽기 전에 401 이고 본문이 없다(종전에는 "필수 헤더가 없다" 의 400 이었다).
+            // 2.0 fix-16: 1.x 의 인증 정규화 입력(/api/v1/auth/broker-input)은 경로째 없어졌다 — 내부 경로는 세션 종료 통지 하나다
+            {"POST /api/v1/internal/oidc/session-end {}", "401", UNSIGNED_INTERNAL},
             {"GET /no/such/path", "404", FULL},
             {"GET /api/v1/auth/a%2Fb", "400", "[content-language, content-type]"},      // 인코딩된 슬래시 — Tomcat 이 막는다
             // 관리 포트가 따로 뜨면 앱 포트의 actuator 는 없다
@@ -240,9 +241,13 @@ class GateExistingPathsGuardTest {
     }
 
     @Test
-    @DisplayName("지운 경로는 없다 — POST /api/v1/auth/oidc (서명 검증 없이 인증 성공 기록을 만들던 경로)")
-    void unauthenticatedOidcEndpointIsGone() throws Exception {
-        Seen seen = call(port, "POST", "/api/v1/auth/oidc", "{\"providerCode\":\"KAKAO_OIDC\",\"idToken\":\"a.eyJzdWIiOiJ4In0.c\",\"requestedLevel\":\"L1\"}");
-        assertThat(seen.status()).isEqualTo(405);      // 같은 자리의 GET /{authResultId} 만 남았다
+    @DisplayName("지운 경로는 없다 — 1.x 의 인증 API(/api/v1/auth/**) 전부: 서명 검증 없이 인증 성공 기록을 만들던 POST /oidc(2b), "
+            + "부르는 곳이 없던 내부 입력 POST /broker-input 과 인증 없이 인증 결과를 내주던 GET /{id}(fix-16)")
+    void legacyAuthEndpointsAreGone() throws Exception {
+        Seen oidc = call(port, "POST", "/api/v1/auth/oidc", "{\"providerCode\":\"KAKAO_OIDC\",\"idToken\":\"a.eyJzdWIiOiJ4In0.c\",\"requestedLevel\":\"L1\"}");
+        assertThat(oidc.status()).as("같은 자리에 남은 것이 없다(종전 405 — GET /{id} 가 남아 있었다)").isEqualTo(404);
+        assertThat(call(port, "POST", "/api/v1/auth/broker-input", "{}").status()).isEqualTo(404);
+        assertThat(call(port, "GET", "/api/v1/auth/018f6f2e-0000-7000-8000-000000000001", null).status())
+                .as("인증 없이 인증 결과(식별자의 해시 · 인증 수준 · 수단)를 내주던 조회").isEqualTo(404);
     }
 }

@@ -18,12 +18,12 @@ class GateInternalApiConfigurationTest {
     final GateInternalApiConfiguration sut = new GateInternalApiConfiguration();
 
     @Test
-    @DisplayName("문은 hub 가 부르는 경로에 선다 — 세션 종료 통지(/api/v1/internal/**)와 1.x 의 인증 정규화 입력")
+    @DisplayName("문은 hub 가 부르는 경로에 선다 — 세션 종료 통지(/api/v1/internal/**). 1.x 의 인증 정규화 입력은 경로째 없어졌다(fix-16)")
     void filterCoversTheInternalPaths() {
         FilterRegistrationBean<InternalSignatureFilter> registration = sut.internalSignatureFilter("a-secret-of-at-least-32-characters!", 60,
                 InternalNonceStore.inMemory(Clock.systemUTC()), new MockEnvironment());
 
-        assertThat(registration.getUrlPatterns()).containsExactlyInAnyOrder("/api/v1/internal/*", "/api/v1/auth/broker-input");
+        assertThat(registration.getUrlPatterns()).containsExactly("/api/v1/internal/*");
         assertThat(registration.getFilter()).isNotNull();
     }
 

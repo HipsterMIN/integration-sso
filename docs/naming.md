@@ -135,7 +135,7 @@ Gradle 태스크 경로는 그대로 따라간다 (`:ido:bootJar` → `:idem-hub
 | 1.x | 2.0 | 개수 | 무엇 |
 |---|---|---|---|
 | `/api/v1/admin/agencies/**` | `/api/v1/admin/services/**` | 11 | hub 관리 API — 서비스(기관)의 등록 기록: 등록 · 목록 · 단건 · 수정 · 활성화 · 비활성화 · API Key 회전 · 웹훅 상태 · 웹훅 서명 비밀 회전 · 변경 이력 · 통계 |
-| `/api/qim/sp/v1/member/{query,register,withdraw}` | `/api/v1/sp/member/{query,register,withdraw}` | 3 | hub 의 SP 수신 API |
+| `/api/qim/sp/v1/member/{query,register,withdraw}` | `/api/v1/sp/member/{query,register,withdraw}` | 3 | hub 의 SP 수신 API — **2.0 fix-16 에서 없어졌다**(부르는 곳이 없었다. 옮긴 경로도 이제 404 다) |
 
 - **하위 경로와 요청 · 응답은 그대로다.** 1.x 의 `POST /api/v1/admin/agencies/{code}/rotate-key` 는 2.0 의 `POST /api/v1/admin/services/{code}/rotate-key` 다. 프로파일(`…/services/{code}/profile`) · OIDC client · 할당 · SCIM 이 이미 쓰던 자리와 합쳐졌고 겹치는 경로는 없다.
 - **권한은 그대로다.** 두 자리 모두 관리자 인가의 "그 외" 규칙(읽기는 전 역할, 쓰기는 SYSTEM · POLICY)이고 테넌트 범위는 서비스 층이 본다(`admin-auth.md` §4).

@@ -130,7 +130,7 @@ docs/
 
 | 파일 | 내용 |
 |---|---|
-| [`ext_api_proxy_guide.md`](ext_api_proxy_guide.md) | `/api/ext/**` 프록시 구조 및 Q-IM 연동 가이드 |
+| [`_archive/2026-12-25/ext_api_proxy_guide.md`](_archive/2026-12-25/ext_api_proxy_guide.md) | (보관) `/api/ext/**` 프록시 가이드 — 그 프록시는 2.0 에서 없어졌다(회원 포털이 쓰던 것. 받는 쪽 API 도 저장소에 없었다) |
 | [`kafka_easy_guide_for_developers.md`](kafka_easy_guide_for_developers.md) | Kafka 가이드 — 개발자용 |
 | [`kafka_easy_guide_for_managers.md`](kafka_easy_guide_for_managers.md) | Kafka 가이드 — 관리자/사무관용 |
 

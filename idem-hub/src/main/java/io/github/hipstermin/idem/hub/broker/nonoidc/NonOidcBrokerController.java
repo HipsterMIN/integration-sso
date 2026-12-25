@@ -6,6 +6,7 @@ import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.common.util.UuidV7;
+import io.github.hipstermin.idem.hub.broker.BrokerReturn;
 import io.github.hipstermin.idem.hub.broker.IdpBrokerResult;
 import io.github.hipstermin.idem.hub.broker.IdpBrokerService;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
@@ -18,7 +19,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -59,9 +59,9 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class NonOidcBrokerController {
 
-    private static final String COOKIE_NAME = io.github.hipstermin.idem.hub.fe.session.FeSessionCookie.NAME;
-
     private final IdpBrokerService idpBrokerService;   // NonOidcBrokerAdapter 주입
+    /** 돌아갈 곳 · 세션 쿠키 · 실패의 화면 — 코어가 정한다(2.0 fix-16, 4차 점검 M9) */
+    private final BrokerReturn brokerReturn;
     private final FeSessionService feSessionService;
     private final NonOidcAuthService nonOidcAuthService; // 실패 카운트용 직접 참조
 
@@ -89,6 +89,12 @@ public class NonOidcBrokerController {
 
         log.info("[NonOidcBrokerController] 인증 시작: provider={} providerCode={} cid={}",
                 provider, providerCode, cid);
+
+        // 받는 returnUrl 은 hub 로그인 프런트의 주소뿐이다 — 그 밖의 주소로는 시작하지 않는다(인증 뒤의 오픈 리다이렉트를 막는다)
+        if (brokerReturn.refuses(returnUrl)) {
+            log.warn("[NonOidcBrokerController] 받지 않는 returnUrl 로 시작한 요청을 거절했다: provider={} cid={}", providerCode, cid);
+            return redirectToError(BrokerReturn.CODE_RETURN_URL, cid);
+        }
 
         try {
             String callbackUrl = buildCallbackUrl(provider, returnUrl, cid);
@@ -123,10 +129,10 @@ public class NonOidcBrokerController {
         } catch (PlatformException e) {
             log.error("[NonOidcBrokerController] 인증 시작 오류: code={} cid={}",
                     e.getErrorCode().getCode(), cid, e);
-            return redirectToError(e.getErrorCode().getCode(), e.getMessage());
+            return redirectToError(e.getErrorCode().getCode(), cid);
         } catch (Exception e) {
             log.error("[NonOidcBrokerController] 예상치 못한 오류: cid={}", cid, e);
-            return redirectToError("INTERNAL_ERROR", "internal server error");
+            return redirectToError("INTERNAL_ERROR", cid);
         }
     }
 
@@ -165,17 +171,17 @@ public class NonOidcBrokerController {
         if (error != null) {
             log.warn("[NonOidcBrokerController] 사업자 인증 오류: error={} desc={} cid={}",
                     error, errorDescription, cid);
-            return redirectToError("NONOIDC_AUTH_FAILED", error);
+            return redirectToError("NONOIDC_AUTH_FAILED", cid);
         }
 
         // ── 필수 파라미터 검증 ──────────────────────────────────────────
         if (txId == null || txId.isBlank()) {
             log.warn("[NonOidcBrokerController] txId 없음: cid={}", cid);
-            return redirectToError("MISSING_TX_ID", "transaction id is missing");
+            return redirectToError("MISSING_TX_ID", cid);
         }
         if (identifier == null || identifier.isBlank()) {
             log.warn("[NonOidcBrokerController] identifier 없음: cid={}", cid);
-            return redirectToError("MISSING_IDENTIFIER", "identifier is missing");
+            return redirectToError("MISSING_IDENTIFIER", cid);
         }
 
         log.info("[NonOidcBrokerController] 콜백 수신: provider={} txId={} cid={}", provider, txId, cid);
@@ -202,20 +208,15 @@ public class NonOidcBrokerController {
                     identifierHash,
                     authResultId,
                     authLevel,
-                    returnUrl
+                    brokerReturn.accepted(returnUrl)
             );
 
-            // ── feSessionId 쿠키 발급 ────────────────────────────────────
-            ResponseCookie cookie = ResponseCookie.from(COOKIE_NAME, feSession.getFeSessionId())
-                    .httpOnly(true)
-                    .secure(true)
-                    .sameSite("Lax")
-                    .path("/")
-                    .build();
-            httpResponse.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+            // ── feSessionId 쿠키 발급 — 이름과 속성은 코어의 한 곳이 정한다 ──────────
+            httpResponse.addHeader(HttpHeaders.SET_COOKIE, brokerReturn.sessionCookie(feSession.getFeSessionId()));
 
-            String redirectTarget = (returnUrl != null && !returnUrl.isBlank())
-                    ? returnUrl : "/conversion/complete";
+            // 콜백의 returnUrl 은 사업자를 거쳐 돌아온 쿼리 값이다(요청이 고쳐 쓸 수 있다) — 여기서 다시 본다.
+            // 받는 주소가 아니면 hub 의 안내 화면으로 보낸다(종전의 /conversion/complete 는 설치본에 없는 회원 포털의 경로였다)
+            String redirectTarget = brokerReturn.target(returnUrl);
 
             log.info("[NonOidcBrokerController] 인증 완료: feSessionId={}... redirectUrl={} cid={}",
                     feSession.getFeSessionId().substring(0, Math.min(8, feSession.getFeSessionId().length())),
@@ -229,10 +230,10 @@ public class NonOidcBrokerController {
             recordFailureIfNeeded(e, identifier, providerCode, cid);
             log.error("[NonOidcBrokerController] 콜백 처리 오류: code={} cid={}",
                     e.getErrorCode().getCode(), cid, e);
-            return redirectToError(e.getErrorCode().getCode(), e.getMessage());
+            return redirectToError(e.getErrorCode().getCode(), cid);
         } catch (Exception e) {
             log.error("[NonOidcBrokerController] 예상치 못한 오류: cid={}", cid, e);
-            return redirectToError("INTERNAL_ERROR", "internal server error");
+            return redirectToError("INTERNAL_ERROR", cid);
         }
     }
 
@@ -290,11 +291,13 @@ public class NonOidcBrokerController {
         }
     }
 
-    private ResponseEntity<Object> redirectToError(String code, String detail) {
-        String errorUrl = "/error?code=" + code
-                + (detail != null ? "&detail=" + encodeParam(detail) : "");
+    /**
+     * 실패의 화면으로 — hub 의 안내 화면(로그인 프런트). 코드와 추적 ID 만 싣는다: 종전에는 {@code /error?code=…&detail=…} 로 보냈다
+     * (설치본에 없는 회원 포털의 경로이고, 예외의 글 · 사업자의 오류 글이 주소에 실렸다).
+     */
+    private ResponseEntity<Object> redirectToError(String code, String correlationId) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setLocation(URI.create(errorUrl));
+        headers.setLocation(URI.create(brokerReturn.failureUrl(code, correlationId)));
         return ResponseEntity.status(HttpStatus.FOUND).headers(headers).build();
     }
 
