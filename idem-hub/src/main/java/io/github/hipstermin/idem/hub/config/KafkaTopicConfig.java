@@ -312,7 +312,7 @@ public class KafkaTopicConfig {
     /**
      * Q-IM SP 회원 이벤트 토픽 (기존 토픽 — 마이그레이션 완료 후 폐기 예정)
      *
-     * <p>기존 QimSpReceiverService → QimSpMemberEventConsumer 경로에서 사용.
+     * <p>기존 1.x 의 SP 수신 서비스(2.0 fix-16 에서 없어졌다) → QimSpMemberEventConsumer 경로에서 사용.
      * idem.registry.user.events로 완전 전환 후 이 토픽은 폐기한다.
      *
      * @deprecated idem.registry.user.events로 대체됨 (QIM-OUTBOX-SPEC-001)

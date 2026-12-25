@@ -3,7 +3,9 @@ package io.github.hipstermin.idem.plugin.anyid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,8 +53,17 @@ class AnyIdControllerTest {
         props.setSrvcNo("SRVC-TEST");
         props.setAgencyCode("AG-TEST");
         props.setAgencyName("테스트기관");
+        // 실패의 화면은 코어가 준다 — 코드와 추적 ID 만 싣는다
+        when(completion.failureUrl(any(), any())).thenAnswer(inv ->
+                "https://hub.example.test/api/v1/handoff/login/failed?code=" + inv.getArgument(0));
         mvc = MockMvcBuilders.standaloneSetup(
                 new AnyIdController(adapter, decryptorProvider, completion, props, new ObjectMapper())).build();
+    }
+
+    /** 코어가 돌려주는 결과 — 돌아갈 곳과 세션 쿠키({@code feSessionId}, Secure)는 코어가 짓는다. */
+    static BrokerAuthCompletion.Result result(String authResultId, String feSessionId, String returnTo) {
+        return new BrokerAuthCompletion.Result(authResultId, feSessionId, returnTo,
+                "feSessionId=" + feSessionId + "; Path=/; Secure; HttpOnly; SameSite=Lax");
     }
 
     @Test
@@ -94,10 +105,10 @@ class AnyIdControllerTest {
     class UnifiedSsob {
 
         @Test
-        @DisplayName("복호화 성공 → 코어 완료 포트 호출, 2000 + fe_session 쿠키, ci 는 authResultId")
+        @DisplayName("복호화 성공 → 코어 완료 포트 호출, 2000 + 코어가 지은 세션 쿠키(feSessionId · Secure), ci 는 authResultId")
         void success() throws Exception {
             when(decryptor.decrypt("SSOB", "TX-1")).thenReturn(Map.of("ci", "CI-RAW", "authLvl", "2", "name", "홍길동"));
-            when(completion.complete(any())).thenReturn(new BrokerAuthCompletion.Result("AR-1", "FS-1"));
+            when(completion.complete(any())).thenReturn(result("AR-1", "FS-1", "https://hub.example.test/api/v1/handoff/login/signed-in"));
 
             mvc.perform(post("/api/v1/anyid/ssob").contentType(MediaType.APPLICATION_JSON)
                             .header("X-Correlation-Id", "cid-9")
@@ -107,7 +118,9 @@ class AnyIdControllerTest {
                     .andExpect(jsonPath("$.ci").value("AR-1"))
                     .andExpect(jsonPath("$.authLevel").value("L2"))
                     .andExpect(jsonPath("$.name").value("홍길동"))
-                    .andExpect(header().string("Set-Cookie", containsString("fe_session=FS-1")));
+                    .andExpect(header().string("Set-Cookie", containsString("feSessionId=FS-1")))
+                    .andExpect(header().string("Set-Cookie", containsString("Secure")))
+                    .andExpect(header().string("Set-Cookie", not(containsString("fe_session"))));
 
             ArgumentCaptor<BrokerAuthCompletion.Command> cmd = ArgumentCaptor.forClass(BrokerAuthCompletion.Command.class);
             verify(completion).complete(cmd.capture());
@@ -156,7 +169,7 @@ class AnyIdControllerTest {
     @DisplayName("POST /{provider}/ssob → status=success, provider 정규화, 쿠키")
     void providerSsob() throws Exception {
         when(decryptor.decrypt("SSOB", "TX-2")).thenReturn(Map.of("ci", "CI-RAW", "authLvl", "3"));
-        when(completion.complete(any())).thenReturn(new BrokerAuthCompletion.Result("AR-2", "FS-2"));
+        when(completion.complete(any())).thenReturn(result("AR-2", "FS-2", "https://hub.example.test/api/v1/handoff/login/signed-in"));
 
         mvc.perform(post("/api/v1/anyid/financial-cert/ssob").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"ssob\":\"SSOB\",\"tag\":\"TX-2\"}"))
@@ -165,17 +178,50 @@ class AnyIdControllerTest {
                 .andExpect(jsonPath("$.provider").value("FINANCIAL_CERT"))
                 .andExpect(jsonPath("$.authLevel").value("L3"))
                 .andExpect(jsonPath("$.authResultId").value("AR-2"))
-                .andExpect(cookie().value("fe_session", "FS-2"));
+                .andExpect(cookie().value("feSessionId", "FS-2"))
+                .andExpect(cookie().secure("feSessionId", true));
     }
 
     @Test
-    @DisplayName("GET /{provider}/callback: txId 없음 → /error 로 302, error 파라미터 → ANYID_AUTH_FAILED")
+    @DisplayName("GET /{provider}/callback: txId 없음 · error 파라미터 → 코어의 안내 화면으로 302(2.0 fix-16). 사업자가 준 오류 글은 주소에 싣지 않는다")
     void callbackErrors() throws Exception {
         mvc.perform(get("/api/v1/anyid/easy-sign/callback"))
                 .andExpect(status().isFound())
-                .andExpect(header().string("Location", containsString("code=MISSING_TX_ID")));
-        mvc.perform(get("/api/v1/anyid/easy-sign/callback").param("error", "denied"))
+                .andExpect(header().string("Location", "https://hub.example.test/api/v1/handoff/login/failed?code=MISSING_TX_ID"));
+        mvc.perform(get("/api/v1/anyid/easy-sign/callback").param("error", "denied<script>").param("error_description", "비밀스러운 글"))
                 .andExpect(status().isFound())
-                .andExpect(header().string("Location", containsString("code=ANYID_AUTH_FAILED")));
+                .andExpect(header().string("Location", "https://hub.example.test/api/v1/handoff/login/failed?code=ANYID_AUTH_FAILED"));
+    }
+
+    @Test
+    @DisplayName("2.0 fix-16 (4차 점검 M9) — 콜백은 요청이 준 returnUrl 이 아니라 코어가 정한 곳으로 보낸다: 남의 주소를 대도 Location 에 닿지 않는다. "
+            + "쿠키는 코어가 지은 것이다(로그인 프런트가 읽는 이름 · Secure)")
+    void callbackGoesWhereTheCoreSays() throws Exception {
+        when(adapter.verifySsoToken(eq("TX-9"), any())).thenReturn(new ObjectMapper().readTree("{\"userId\":\"u-1\",\"authLevel\":\"L2\"}"));
+        when(completion.complete(any())).thenReturn(result("AR-9", "FS-9", "https://hub.example.test/api/v1/handoff/login/signed-in"));
+
+        mvc.perform(get("/api/v1/anyid/easy-sign/callback").param("txId", "TX-9").param("returnUrl", "https://evil.example.org/phish"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "https://hub.example.test/api/v1/handoff/login/signed-in"))
+                .andExpect(cookie().value("feSessionId", "FS-9"))
+                .andExpect(cookie().secure("feSessionId", true));
+
+        // 요청이 준 주소는 코어에 넘긴다 — 받을지는 코어가 본다
+        ArgumentCaptor<BrokerAuthCompletion.Command> cmd = ArgumentCaptor.forClass(BrokerAuthCompletion.Command.class);
+        verify(completion).complete(cmd.capture());
+        assertThat(cmd.getValue().returnUrl()).isEqualTo("https://evil.example.org/phish");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-16 — SSO 로그인(귀환 주소가 없는 길)도 코어가 정한 곳으로 보낸다. 종전의 /conversion/complete 는 설치본에 없는 회원 포털의 경로였다")
+    void ssoLoginGoesWhereTheCoreSays() throws Exception {
+        when(decryptor.decrypt("SSOB", "TX-7")).thenReturn(Map.of("ci", "CI-RAW", "authLvl", "2"));
+        when(completion.complete(any())).thenReturn(result("AR-7", "FS-7", "https://hub.example.test/api/v1/handoff/login/signed-in"));
+        String data = java.util.Base64.getEncoder().encodeToString("{\"txId\":\"TX-7\",\"ssob\":\"SSOB\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        mvc.perform(get("/api/v1/anyid/oidc/ssoLogin").param("data", data))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "https://hub.example.test/api/v1/handoff/login/signed-in"))
+                .andExpect(cookie().value("feSessionId", "FS-7"));
     }
 }

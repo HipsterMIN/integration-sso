@@ -81,7 +81,7 @@ public class AnyIdController {
      * Any-ID 인증 시작 — provider별 인증 UI 리다이렉트
      *
      * @param provider       인증 수단 (mobile-id / easy-sign / joint-cert / financial-cert / pid)
-     * @param returnUrl      인증 완료 후 기관 귀환 URL
+     * @param returnUrl      인증을 마치고 돌아올 곳 — 코어의 로그인 프런트 주소만 통한다(끝에서 코어가 본다 — {@link BrokerAuthCompletion.Result#returnTo()})
      * @param requestedLevel 요청 인증 수준 (L1/L2/L3)
      * @param correlationId  흐름 추적 ID (없으면 자동 생성)
      * @param socialProvider 민간ID 경우 소셜 provider (kakao / naver 등, optional)
@@ -107,7 +107,7 @@ public class AnyIdController {
 
         } catch (Exception e) {
             log.error("[AnyIdController] 인증 시작 실패: provider={} cid={} err={}", provider, cid, e.getMessage());
-            return redirectToError("ANYID_INIT_FAILED", e.getMessage());
+            return redirectToError("ANYID_INIT_FAILED", cid);
         }
     }
 
@@ -132,12 +132,12 @@ public class AnyIdController {
 
         if (error != null) {
             log.warn("[AnyIdController] 인증 실패 콜백: error={} desc={} cid={}", error, errorDescription, cid);
-            return redirectToError("ANYID_AUTH_FAILED", error);
+            return redirectToError("ANYID_AUTH_FAILED", cid);
         }
 
         if (txId == null || txId.isBlank()) {
             log.warn("[AnyIdController] txId 없음: cid={}", cid);
-            return redirectToError("MISSING_TX_ID", "transaction id is missing");
+            return redirectToError("MISSING_TX_ID", cid);
         }
 
         log.info("[AnyIdController] SSO 콜백 수신: provider={} txId={} cid={}", provider, txId, cid);
@@ -151,19 +151,17 @@ public class AnyIdController {
             BrokerAuthCompletion.Result result = completion.complete(new BrokerAuthCompletion.Command(
                     cid, normalizeProviderCode(provider), txId, userId, authLevel, returnUrl));
 
-            String redirectTarget = (returnUrl != null && !returnUrl.isBlank())
-                    ? returnUrl : "/conversion/complete";
-
+            // 돌아갈 곳은 코어가 정한다(2.0 fix-16 — 4차 점검 M9): 요청의 returnUrl 이 hub 로그인 프런트의 주소면 그 주소, 아니면 hub 의 안내 화면.
+            // 종전에는 returnUrl 을 대조 없이 Location 에 넣었다(인증 뒤의 오픈 리다이렉트) — 없으면 설치본에 없는 /conversion/complete 로 보냈다
             HttpHeaders headers = new HttpHeaders();
-            headers.setLocation(URI.create(redirectTarget));
-            headers.add(HttpHeaders.SET_COOKIE,
-                    buildSessionCookie(result.feSessionId(), anyIdProperties.getSso().getSessionTtlSeconds()));
+            headers.setLocation(URI.create(result.returnTo()));
+            headers.add(HttpHeaders.SET_COOKIE, result.sessionCookie());
             return ResponseEntity.status(HttpStatus.FOUND).headers(headers).build();
 
         } catch (Exception e) {
             log.error("[AnyIdController] SSO 콜백 처리 실패: provider={} cid={} err={}",
                     provider, cid, e.getMessage());
-            return redirectToError("ANYID_CALLBACK_ERROR", e.getMessage());
+            return redirectToError("ANYID_CALLBACK_ERROR", cid);
         }
     }
 
@@ -218,8 +216,7 @@ public class AnyIdController {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.add(HttpHeaders.SET_COOKIE,
-                    buildSessionCookie(result.feSessionId(), anyIdProperties.getSso().getSessionTtlSeconds()));
+            headers.add(HttpHeaders.SET_COOKIE, result.sessionCookie());
 
             Map<String, Object> response = Map.of(
                     "status",       "success",
@@ -268,7 +265,7 @@ public class AnyIdController {
 
         SsobDecryptor decryptor = ssobDecryptor.getIfAvailable();
         if (decryptor == null) {
-            return redirectToError("ANYID_SDK_UNAVAILABLE", "AnyID SDK 미탑재");
+            return redirectToError("ANYID_SDK_UNAVAILABLE", cid);
         }
 
         try {
@@ -287,14 +284,13 @@ public class AnyIdController {
                     cid, "EASY_SIGN", txId, ci, authLevel, null));   // SSO 경로는 간편인증으로 처리
 
             HttpHeaders headers = new HttpHeaders();
-            headers.setLocation(URI.create("/conversion/complete"));
-            headers.add(HttpHeaders.SET_COOKIE,
-                    buildSessionCookie(result.feSessionId(), anyIdProperties.getSso().getSessionTtlSeconds()));
+            headers.setLocation(URI.create(result.returnTo()));   // 귀환 주소가 없는 길 — 코어의 안내 화면
+            headers.add(HttpHeaders.SET_COOKIE, result.sessionCookie());
             return ResponseEntity.status(HttpStatus.FOUND).headers(headers).build();
 
         } catch (Exception e) {
             log.error("[AnyIdController] SSO 로그인 실패: cid={} err={}", cid, e.getMessage());
-            return redirectToError("ANYID_SSO_LOGIN_FAILED", e.getMessage());
+            return redirectToError("ANYID_SSO_LOGIN_FAILED", cid);
         }
     }
 
@@ -388,8 +384,7 @@ public class AnyIdController {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.add(HttpHeaders.SET_COOKIE,
-                    buildSessionCookie(result.feSessionId(), anyIdProperties.getSso().getSessionTtlSeconds()));
+            headers.add(HttpHeaders.SET_COOKIE, result.sessionCookie());
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("resultCode", "2000");
@@ -469,11 +464,6 @@ public class AnyIdController {
         return sb.toString();
     }
 
-    /** feSessionId 쿠키 — SameSite=Lax, HttpOnly, Max-Age */
-    static String buildSessionCookie(String feSessionId, long ttlSeconds) {
-        return String.format("fe_session=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d", feSessionId, ttlSeconds);
-    }
-
     /** FE provider 경로변수 → provider_code 정규화 */
     static String normalizeProviderCode(String provider) {
         if (provider == null) return "EASY_SIGN";
@@ -503,11 +493,13 @@ public class AnyIdController {
         };
     }
 
-    private ResponseEntity<Void> redirectToError(String code, String detail) {
-        String errorUrl = "/error?code=" + code
-                + (detail != null ? "&detail=" + encodeParam(detail) : "");
+    /**
+     * 실패의 화면으로 — 코어의 안내 화면({@link BrokerAuthCompletion#failureUrl}). 코드와 추적 ID 만 싣는다: 종전에는
+     * {@code /error?code=…&detail=…} 로 보냈다(설치본에 없는 회원 포털의 경로이고, 예외의 글이 주소에 실렸다).
+     */
+    private ResponseEntity<Void> redirectToError(String code, String correlationId) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setLocation(URI.create(errorUrl));
+        headers.setLocation(URI.create(completion.failureUrl(code, correlationId)));
         return ResponseEntity.status(HttpStatus.FOUND).headers(headers).build();
     }
 

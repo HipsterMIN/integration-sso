@@ -34,7 +34,7 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p><b>payload 역직렬화 전략 (QIM-OUTBOX-SPEC-001 대응)</b>:
  * 이전에는 {@code AuthEvent} 타입으로 고정 역직렬화하였으나,
- * {@code QimSpReceiverService}가 {@code BIZ_MEMBER_CONVERTED} 등 QIM 이벤트를
+ * 1.x 의 SP 수신 서비스(2.0 fix-16 에서 없어졌다)가 {@code BIZ_MEMBER_CONVERTED} 등 QIM 이벤트를
  * 동일한 {@code idem.hub.outbox}에 INSERT하면서 타입 불일치({@code ClassCastException}) 위험이
  * 발생하였다.
  *

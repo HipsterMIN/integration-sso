@@ -27,10 +27,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  *
  * <p>내부 서명({@link InternalSignature})을 확인한 요청만 들인다. 종전에는 컨트롤러가 제각기 {@code HMAC(상관관계 ID:시각)} 을 봤다 —
  * 요청의 어느 것도 묶지 않는 서명이었고, hub 로 가는 서명이 gate 에서도 통했다.
- * <ul>
- *   <li>{@code /api/v1/internal/**} — 세션 종료 통지</li>
- *   <li>{@code /api/v1/auth/broker-input} — 1.x 의 인증 정규화 입력(부르는 곳이 없다 — 경로는 fix-16 에서 정리한다)</li>
- * </ul>
+ * 문이 서는 곳은 {@code /api/v1/internal/**}(세션 종료 통지) 하나다. 1.x 의 인증 API({@code /api/v1/auth/broker-input} · 서명 없이 인증 결과를
+ * 내주던 {@code GET /api/v1/auth/{id}})는 부르는 곳이 없어 fix-16 에서 지웠다.
  * 컨트롤러는 필터가 남긴 표시를 다시 본다({@link InternalSignatureFilter#verified}).
  */
 @Configuration
@@ -73,7 +71,7 @@ public class GateInternalApiConfiguration {
                 InternalSignature.GATE, Set.of(InternalSignature.HUB), secret, Duration.ofSeconds(ttlSeconds), nonces, Clock.systemUTC(),
                 InternalSignatureFilter.DEFAULT_MAX_BODY));
         registration.setName("internalSignatureFilter");
-        registration.addUrlPatterns("/api/v1/internal/*", "/api/v1/auth/broker-input");
+        registration.addUrlPatterns("/api/v1/internal/*");
         return registration;
     }
 

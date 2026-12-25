@@ -45,7 +45,8 @@ class NamingGuardTest {
             Pattern.compile("X-IDO-API-Key|\\bIDO_(API_KEY|API_ENDPOINT|BASE_URL)\\b|'ucube-qsign'|'onepassCli'|\\bQSIGN_(REALM|CLIENT_ID)\\b"),
             // 2.0 PR-2.0-3b: 오류 코드의 옛 모듈 접두 — 모듈 이름의 접두(HUB · GATE · REGISTRY)로 바뀌었고 번호는 그대로다 (docs/naming.md §5)
             Pattern.compile("\\bE-(IDO|QS|IM|QIM)-[0-9]"),
-            // 2.0 PR-2.0-3c: 옮긴 API 경로 — 관리 API 의 기관 경로는 /api/v1/admin/services 로, SP 수신 API 는 /api/v1/sp 로 (docs/naming.md §5.2)
+            // 2.0 PR-2.0-3c: 옮긴 API 경로 — 관리 API 의 기관 경로는 /api/v1/admin/services 로 (docs/naming.md §5.2).
+            // SP 수신 API 는 /api/v1/sp 로 옮겼다가 fix-16 에서 지웠다 — 옛 경로도 새 경로도 없다(RemovedEndpointsGuardTest)
             Pattern.compile("/api/v1/admin/agencies|/api/qim/sp")
     );
 

@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.broker.nonoidc;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.spi.broker.BrokerAuthCompletion;
+import io.github.hipstermin.idem.hub.broker.BrokerReturn;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,8 @@ public class DirectBrokerAuthCompletion implements BrokerAuthCompletion {
 
     private final NonOidcAuthService nonOidcAuthService;
     private final FeSessionService   feSessionService;
+    /** 돌아갈 곳 · 세션 쿠키 · 실패의 화면 — 플러그인이 아니라 코어가 정한다(2.0 fix-16, 4차 점검 M9) */
+    private final BrokerReturn       brokerReturn;
 
     @Override
     public Result complete(Command c) {
@@ -39,7 +42,7 @@ public class DirectBrokerAuthCompletion implements BrokerAuthCompletion {
         String feSessionId;
         try {
             feSessionId = feSessionService
-                    .create(authResultId, authResultId, c.authLevel(), c.returnUrl())
+                    .create(authResultId, authResultId, c.authLevel(), brokerReturn.accepted(c.returnUrl()))
                     .getFeSessionId();
         } catch (Exception e) {
             // D2 fail-secure: 세션을 못 만들면 가짜 ID 를 돌려주지 않는다 (503). AuthResult 는 저장돼 있으므로 재시도 가능.
@@ -48,6 +51,11 @@ public class DirectBrokerAuthCompletion implements BrokerAuthCompletion {
             throw new PlatformException(PlatformErrorCode.IDO_SESSION_UNAVAILABLE, c.correlationId(),
                     "FE 세션 발급 실패: " + e.getMessage());
         }
-        return new Result(authResultId, feSessionId);
+        return new Result(authResultId, feSessionId, brokerReturn.target(c.returnUrl()), brokerReturn.sessionCookie(feSessionId));
+    }
+
+    @Override
+    public String failureUrl(String code, String correlationId) {
+        return brokerReturn.failureUrl(code, correlationId);
     }
 }

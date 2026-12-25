@@ -31,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * [해결 흐름]
  *   Q-IM → IdO SP API (회원 등록/조회/탈퇴)
- *     → QimSpReceiverService
+ *     → 1.x 의 SP 수신 서비스(2.0 fix-16 에서 없어졌다)
  *         → Outbox → Kafka(idem.registry.sp.member.events)
  *             → [이 클래스] 수신
  *                 → WebhookDispatcherService.enqueueForMemberXxx()
@@ -182,7 +182,7 @@ public class QimSpMemberEventHandler {
     /**
      * MEMBER_WITHDRAWN 처리
      *
-     * <p>탈퇴 시 세션 무효화는 QimSpReceiverService.handleMemberWithdraw()에서
+     * <p>탈퇴 시 세션 무효화는 1.x 의 SP 수신 서비스(handleMemberWithdraw — 2.0 fix-16 에서 없어졌다)에서
      * 동기적으로 처리됨. 본 핸들러는 비동기 후처리 담당:
      * <ol>
      *   <li>기관 webhook 발송 (탈퇴 통보)</li>

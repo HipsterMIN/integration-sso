@@ -13,6 +13,7 @@ import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.common.web.PublicUrl;
 import io.github.hipstermin.idem.hub.admin.auth.AdminAuthFilter;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
+import io.github.hipstermin.idem.hub.broker.BrokerReturn;
 import io.github.hipstermin.idem.hub.config.SecurityHeadersFilter;
 import io.github.hipstermin.idem.hub.consent.ConsentItem;
 import io.github.hipstermin.idem.hub.consent.ConsentRegistryClient;
@@ -660,6 +661,28 @@ public class HandoffLoginController {
         Map<String, String> query = new LinkedHashMap<>(params);
         if (state != null && !state.isBlank()) query.put("state", state);
         return RegisteredUrl.withQuery(url, query);
+    }
+
+    // ── 브로커에서 돌아오는 길의 안내 화면 (2.0 fix-16 — 4차 점검 M9, BrokerReturn) ─────────────────
+
+    /**
+     * 브로커 로그인은 끝났는데 돌아갈 서비스가 없다 — 로그인 프런트를 거치지 않고 브로커를 바로 열었거나, 받지 않는 귀환 주소를 댔다.
+     * 종전에는 {@code /conversion/complete}(설치본에 없는 회원 포털의 경로)로 보냈다.
+     */
+    @GetMapping("/signed-in")
+    public ResponseEntity<String> signedIn() {
+        return html(HttpStatus.OK, LoginPages.signedIn());
+    }
+
+    /**
+     * 브로커 로그인을 끝내지 못했다. 코드와 추적 ID 는 꼴이 맞을 때만 보인다 — 주소에 적힌 글자를 화면에 그대로 싣지 않는다
+     * (이 주소는 누구나 지어 열 수 있다).
+     */
+    @GetMapping("/failed")
+    public ResponseEntity<String> failed(@RequestParam(value = "code", required = false) String code,
+                                         @RequestParam(value = "cid", required = false) String cid) {
+        return errorPage(HttpStatus.BAD_REQUEST, BrokerReturn.token(code, "LOGIN_FAILED"),
+                "로그인을 끝내지 못했습니다. 이용하려던 서비스에서 처음부터 다시 시도하세요.", BrokerReturn.token(cid, null));
     }
 
     private static ResponseEntity<String> redirect(String url) {

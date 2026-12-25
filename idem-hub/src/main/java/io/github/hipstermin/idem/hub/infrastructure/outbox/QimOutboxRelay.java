@@ -29,7 +29,7 @@ import tools.jackson.databind.ObjectMapper;
  * <table border="1">
  *   <tr><th>항목</th><th>IdoOutboxRelay</th><th>QimOutboxRelay (이 클래스)</th></tr>
  *   <tr><td>대상 이벤트</td><td>idem.gate.auth.events (인증)</td><td>idem.registry.user.events (회원)</td></tr>
- *   <tr><td>INSERT 주체</td><td>KeycloakOidcService / NonOidcAuthService</td><td>QimSpReceiverService</td></tr>
+ *   <tr><td>INSERT 주체</td><td>KeycloakOidcService / NonOidcAuthService</td><td>1.x 의 SP 수신 서비스(2.0 fix-16 에서 없어졌다)</td></tr>
  *   <tr><td>폴링 주기</td><td>500ms</td><td>1,000ms (회원 이벤트는 실시간성 요구 낮음)</td></tr>
  *   <tr><td>토픽 필터</td><td>없음 (topic 컬럼 기반 발행)</td><td>idem.registry.user.events 만 처리</td></tr>
  * </table>
@@ -37,8 +37,8 @@ import tools.jackson.databind.ObjectMapper;
  * <h2>데이터 흐름</h2>
  * <pre>
  * [Q-IM / Q-Sign]
- *   └─► POST /api/v1/sp/member/register  (QimSpReceiverController)
- *         └─► QimSpReceiverService.handleMemberRegister()
+ *   └─► (1.x) POST /api/v1/sp/member/register — SP 수신 API. 2.0 fix-16 에서 없어졌다(부르는 곳이 없었다)
+ *         └─► (1.x) 수신 서비스가 이 아웃박스에 적었다
  *               └─► INSERT idem.hub.outbox (topic='idem.registry.user.events', status='PENDING')
  *
  * [이 클래스 — 1000ms 폴링]

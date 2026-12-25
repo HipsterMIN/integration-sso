@@ -109,6 +109,14 @@ final class LoginPages {
         return sb.toString();
     }
 
+    /** 브로커 로그인은 끝났는데 돌아갈 서비스가 없다(로그인 프런트를 거치지 않고 시작했다) — 2.0 fix-16. */
+    static String signedIn() {
+        return head("Idem 로그인")
+                + "<h1>로그인되었습니다</h1>"
+                + "<p>이용하려는 서비스로 돌아가 다시 시작하세요. 이 창은 닫아도 됩니다.</p>"
+                + "</body></html>";
+    }
+
     static String loggedOut() {
         return head("Idem 로그아웃")
                 + "<h1>로그아웃되었습니다</h1>"

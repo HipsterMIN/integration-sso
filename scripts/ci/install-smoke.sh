@@ -149,8 +149,18 @@ for probe in "POST $GATE_URL/api/v1/internal/session/logout" "POST $GATE_URL/api
   esac
 done
 # 외부 OIDC 사업자(카카오 등)는 중계할 곳이 없다 — 브로커 진입이 거절한다(직접 브로커로 흘려보내지 않는다)
-code=$(curl -s -o /tmp/smoke-broker.json -w '%{http_code}' -H "X-Correlation-Id: $CID" "$HUB_URL/api/v1/broker/KAKAO_OIDC/authorize?returnUrl=https%3A%2F%2Ffe.local%2Freturn")
+code=$(curl -s -o /tmp/smoke-broker.json -w '%{http_code}' -H "X-Correlation-Id: $CID" "$HUB_URL/api/v1/broker/KAKAO_OIDC/authorize")
 [ "$code" = "502" ] && grep -q 'E-IDP-401' /tmp/smoke-broker.json && ok "외부 OIDC 사업자의 브로커 진입은 거절 (502 E-IDP-401)" || fail "외부 OIDC 사업자의 브로커 진입이 $code: $(head -c 300 /tmp/smoke-broker.json)"
+# 2.0 fix-16 (4차 점검 M9): 브로커 진입이 받는 returnUrl 은 hub 로그인 프런트의 주소뿐이다 — 남의 주소로는 시작하지 않고 hub 의 안내 화면으로 보낸다.
+# 그 주소는 Location 에 닿지 않는다(종전에는 인증을 마친 브라우저를 그 주소로 보냈다)
+loc=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "X-Correlation-Id: $CID" "$HUB_URL/api/v1/broker/KAKAO_OIDC/authorize?returnUrl=https%3A%2F%2Ffe.local%2Freturn")
+case "$loc" in
+  *fe.local*) fail "브로커 진입이 남의 returnUrl 을 Location 에 실었다: $loc" ;;
+  "302 "*"/api/v1/handoff/login/failed?code=RETURN_URL_NOT_ALLOWED"*) ok "브로커 진입 — 남의 returnUrl 로는 시작하지 않는다(안내 화면으로 302)" ;;
+  *) fail "브로커 진입이 남의 returnUrl 에 $loc" ;;
+esac
+code=$(curl -s -o /tmp/smoke-broker-failed.html -w '%{http_code}' -H "X-Correlation-Id: $CID" "$HUB_URL/api/v1/handoff/login/failed?code=RETURN_URL_NOT_ALLOWED")
+[ "$code" = "400" ] && grep -q 'RETURN_URL_NOT_ALLOWED' /tmp/smoke-broker-failed.html && ok "브로커 귀환의 안내 화면(400 — 코드만 보인다)" || fail "브로커 귀환의 안내 화면이 $code"
 
 echo "⑤ Mock 본인확인 → registry 등록 라운드트립"
 h=(-H 'Content-Type: application/json' -H "X-Correlation-Id: $CID")
