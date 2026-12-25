@@ -191,7 +191,8 @@ ingress:
     console: {}
   # 호스트는 global.publicUrl 에서 뽑는다. TLS Secret 이름만 준다 (비면 TLS 블록 없음). 인증서는 세 host 를 다 담는다
   tlsSecretName: ""
-  # 공개 host 로 넘기는 경로(Prefix) — 2.0 fix-15: gate · hub 는 공개 경로만 넘긴다. 종전에는 host 마다 "/" 하나여서 관리 API
+  # 공개 host 로 넘기는 경로(접두 일치 — pathType 은 Prefix. 영숫자 · "-" · "_" · "/" 밖의 글자가 든 경로("/.well-known")만
+  # ImplementationSpecific 으로 낸다: ingress-nginx 의 경로 검사가 그런 경로를 Prefix 로 받지 않는다) — 2.0 fix-15: gate · hub 는 공개 경로만 넘긴다. 종전에는 host 마다 "/" 하나여서 관리 API
   # (/api/v1/admin — 콘솔의 nginx 가 hub 로 넘긴다)와 내부 API(/api/internal · /api/v1/internal — gate ↔ hub)가 공개 host 로 닿았다.
   # 콘솔 host 는 언제나 "/" 다. 전부 내보내려면 ["/"] 를 명시한다.
   paths:

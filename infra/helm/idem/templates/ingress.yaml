@@ -50,7 +50,9 @@ spec:
           {{- $svc := .svc }}{{ $port := .port }}
           {{- range .paths }}
           - path: {{ . }}
-            pathType: Prefix
+            {{- /* ingress-nginx 의 경로 검사(strict-validate-path-type)는 Prefix · Exact 의 경로에 영숫자 · "-" · "_" · "/" 만 받는다 —
+                   "/.well-known" 은 거절된다(K8s 리허설이 잡았다). 그런 경로는 ImplementationSpecific 으로 낸다(ingress-nginx 는 접두 일치로 다룬다). */}}
+            pathType: {{ if regexMatch "^/[A-Za-z0-9_/-]*$" . }}Prefix{{ else }}ImplementationSpecific{{ end }}
             backend:
               service:
                 name: {{ $svc }}
