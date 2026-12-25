@@ -10,6 +10,7 @@ import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.identity.AttributeCatalog;
 import io.github.hipstermin.idem.common.identity.SubjectScheme;
 import io.github.hipstermin.idem.common.json.JsonNodes;
+import io.github.hipstermin.idem.hub.infrastructure.AgencyCredentialStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -67,7 +68,7 @@ public class ServiceProfileValidator {
     static List<String> semanticViolations(JsonNode profile) {
         List<String> out = new ArrayList<>();
         out.addAll(oidcViolations(profile.get("protocol")));
-        out.addAll(scimViolations(profile.get("protocol")));
+        out.addAll(scimViolations(profile.get("protocol"), JsonNodes.asText(profile.path("service").path("code"), null)));
         out.addAll(endpointViolations(profile.get("protocol")));
         JsonNode identity = profile.get("identity");
         if (identity == null || identity.isNull()) return out;
@@ -120,10 +121,17 @@ public class ServiceProfileValidator {
      * 1.1 SCIM 아웃바운드: 켜져 있으면 baseUrl 은 http(s) 의 절대 URL 이어야 하고, 사설·루프백·이름만인 호스트는 거부한다
      * (백채널 로그아웃 URI 와 같은 SSRF 규칙 — 설치본이 사설망 기관을 허용하려면 {@code idem.hub.scim.allow-private-hosts=true}).
      */
-    static List<String> scimViolations(JsonNode protocol) {
+    static List<String> scimViolations(JsonNode protocol, String serviceCode) {
         List<String> out = new ArrayList<>();
         JsonNode scim = protocol != null ? protocol.get("scim") : null;
-        if (scim == null || scim.isNull() || !JsonNodes.asBoolean(scim.path("enabled"), false)) return out;
+        if (scim == null || scim.isNull()) return out;
+        // 2.0 fix-10(4차 점검 H4): 자격증명 참조는 이 서비스의 SCIM 토큰만 가리킨다 — 꺼 둔 블록에 적힌 것도 본다(켤 때 다시 보지 않아도 되게).
+        // 참조는 환경변수로 읽혀 baseUrl 로 나간다. 남의 기관을 가리키는 참조를 받으면 그 기관의 토큰이 이 서비스가 적은 주소로 간다
+        String ref = JsonNodes.asText(scim.path("credentialRef"), null);
+        if (ref != null && serviceCode != null && !ref.equals(AgencyCredentialStore.scimTokenRef(serviceCode))) {
+            out.add("protocol.scim.credentialRef: 이 서비스의 SCIM 토큰만 가리킬 수 있습니다 — " + AgencyCredentialStore.scimTokenRef(serviceCode));
+        }
+        if (!JsonNodes.asBoolean(scim.path("enabled"), false)) return out;
         String base = JsonNodes.asText(scim.path("baseUrl"), null);
         if (base == null || base.isBlank()) return out;   // 스키마(then.required)가 잡는다
         java.net.URI uri;

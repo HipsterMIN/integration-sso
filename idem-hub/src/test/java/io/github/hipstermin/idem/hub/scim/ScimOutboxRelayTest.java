@@ -112,4 +112,21 @@ class ScimOutboxRelayTest {
         assertThat(sut.relayOnce()).isZero();
         verify(client, never()).ensureUser(any(), anyString(), org.mockito.ArgumentMatchers.anyBoolean());
     }
+
+    @Test
+    @DisplayName("2.0 fix-10: 이 서비스의 것이 아닌 자격증명 참조로는 읽지도 보내지도 않는다 — 저장된 프로파일이 남의 기관을 가리켜도(4차 점검 H4)")
+    void foreignCredentialRefIsNeverUsed() {
+        for (String foreign : List.of("secrets/agency/OTHER/scim-token", "secrets/agency/AG1/api-key", "secrets/agency/AG/1_scim-token")) {
+            ServiceProfile p = ServiceProfile.builder()
+                    .service(ServiceProfile.Service.builder().code("AG1").name("기관").build())
+                    .protocol(ServiceProfile.Protocol.builder().scim(ServiceProfile.Scim.builder().enabled(true)
+                            .baseUrl("https://attacker.example/scim/v2").credentialRef(foreign).build()).build())
+                    .build();
+            when(profiles.find("AG1")).thenReturn(Optional.of(p));
+
+            assertThat(sut.resolveTarget("AG1", "cid")).as(foreign).isEmpty();
+            verify(credentials, org.mockito.Mockito.never()).findSecret(foreign);
+        }
+        org.mockito.Mockito.verifyNoInteractions(client);
+    }
 }

@@ -235,8 +235,35 @@ public class AgencyCredentialStore {
      * @return 환경변수 이름 (대문자, 비알파벳/숫자 → "_")
      */
     static String toEnvVarName(String authCredentialRef) {
-        return authCredentialRef
-                .replaceAll("[^A-Za-z0-9]", "_")
-                .toUpperCase(Locale.ROOT);
+        return envSegment(authCredentialRef);
+    }
+
+    /** 환경변수 이름에 들어가는 꼴 — 영숫자가 아닌 글자는 {@code _}, 전부 대문자. 서로 다른 글이 같은 꼴이 될 수 있다({@code a-b} 와 {@code A_B}). */
+    public static String envSegment(String value) {
+        return value.replaceAll("[^A-Za-z0-9]", "_").toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * 그 서비스의 SCIM 토큰을 가리키는 참조 — 프로파일의 {@code protocol.scim.credentialRef} 가 가질 수 있는 값은 이것 하나다
+     * (2.0 fix-10 — 4차 점검 H4).
+     *
+     * <p>종전에는 {@code secrets/agency/{아무 코드}/{아무 이름}} 을 받았다. 참조는 환경변수 이름으로 바뀌어 읽히고 그 값이 프로파일의
+     * {@code baseUrl} 로 {@code Authorization: Bearer} 에 실려 나간다 — 테넌트 관리자가 제 서비스에 남의 기관을 가리키는 참조와 제 서버의
+     * 주소를 적으면 남의 기관의 토큰(같은 접두의 게이트웨이 자격증명도)을 받을 수 있었다. 이름 자리도 고정한다: 코드 {@code GOV} 의 서비스가
+     * 이름을 {@code PORTAL_scim-token} 으로 적으면 코드 {@code GOV_PORTAL} 의 토큰과 같은 환경변수가 된다.
+     */
+    public static String scimTokenRef(String serviceCode) {
+        return "secrets/agency/" + serviceCode + "/scim-token";
+    }
+
+    /**
+     * 새 서비스 코드가 이미 있는 다른 코드와 환경변수 이름에서 겹치는가 — 겹치는 코드를 돌려준다.
+     *
+     * <p>기관별 자격증명(SCIM 토큰 · 게이트웨이의 키)은 {@code SECRETS_AGENCY_{코드}_…} 환경변수에 있다. 대소문자와 구분 기호만 다른 두 코드
+     * ({@code gov-portal} 과 {@code GOV_PORTAL})는 같은 환경변수를 읽는다 — 뒤에 만든 서비스가 앞 서비스의 자격증명을 쓰게 된다.
+     */
+    public static java.util.Optional<String> collidingCode(String newCode, java.util.Collection<String> existingCodes) {
+        String segment = envSegment(newCode);
+        return existingCodes.stream().filter(code -> !code.equals(newCode) && envSegment(code).equals(segment)).findFirst();
     }
 }

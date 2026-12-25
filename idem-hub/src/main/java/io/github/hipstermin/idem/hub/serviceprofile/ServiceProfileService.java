@@ -5,6 +5,7 @@ import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
+import io.github.hipstermin.idem.hub.infrastructure.AgencyCredentialStore;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEntity;
 import io.github.hipstermin.idem.hub.infrastructure.jpa.repository.AgencyMetaJpaRepository;
 import io.github.hipstermin.idem.hub.oidc.client.OidcClientSecretStore;
@@ -81,6 +82,13 @@ public class ServiceProfileService {
 
         Optional<AgencyMetaJpaEntity> existing = jpaRepository.findById(serviceCode);
         boolean created = existing.isEmpty();
+        if (created) {
+            // 2.0 fix-10: 대소문자 · 구분 기호만 다른 코드는 같은 자격증명 환경변수를 읽는다 — 뒤에 만든 서비스가 앞 서비스의 것을 쓰게 된다
+            AgencyCredentialStore.collidingCode(serviceCode, jpaRepository.findAllCodes()).ifPresent(other -> {
+                throw new PlatformException(PlatformErrorCode.IDO_INVALID_TENANT_PROFILE, correlationId,
+                        "서비스 코드가 이미 있는 서비스(" + other + ")와 대소문자 · 구분 기호만 다릅니다 — 다른 코드를 쓰세요");
+            });
+        }
         AgencyMetaJpaEntity entity = existing.orElseGet(() -> AgencyMetaJpaEntity.builder().agencyCode(serviceCode).build());
 
         // 변경 전 스냅샷 (신규면 요청 본문 자체)

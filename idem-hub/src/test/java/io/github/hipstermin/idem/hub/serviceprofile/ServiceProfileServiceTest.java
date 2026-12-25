@@ -186,4 +186,18 @@ class ServiceProfileServiceTest {
                 .hasMessageContaining("NOPE_T");
         verify(jpaRepository, never()).save(any());
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("2.0 fix-10: 새 서비스의 코드가 이미 있는 코드와 대소문자 · 구분 기호만 다르면 만들지 않는다 — 같은 자격증명 환경변수를 읽게 된다")
+    void put_newCodeCollidingInTheCredentialNamespace_rejected() throws Exception {
+        given(jpaRepository.findById("gov-portal")).willReturn(Optional.empty());
+        given(jpaRepository.findAllCodes()).willReturn(java.util.List.of("AG1", "GOV_PORTAL"));
+        given(tenantRepository.existsById(org.mockito.ArgumentMatchers.anyString())).willReturn(true);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.put("gov-portal",
+                        om.readTree("{\"schemaVersion\":1,\"service\":{\"code\":\"gov-portal\",\"name\":\"겹치는 코드\"},\"protocol\":{\"type\":\"DIRECT\"},\"policy\":{\"minAuthLevel\":\"L1\"}}"),
+                        "admin", null, "cid"))
+                .isInstanceOf(io.github.hipstermin.idem.common.error.PlatformException.class).hasMessageContaining("GOV_PORTAL");
+        verify(jpaRepository, never()).save(any());
+    }
 }
