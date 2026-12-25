@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.slo;
 
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
+import io.github.hipstermin.idem.hub.fe.session.FeSessionCookie;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import io.github.hipstermin.idem.hub.metrics.SloMetrics;
 import jakarta.servlet.http.HttpServletResponse;
@@ -75,7 +76,7 @@ public class SloController {
 
             // ① feSession 즉시 만료 (세션 존재 여부 무관 — 방어적 처리)
             feSessionService.expire(feSessionId);
-            log.info("[SLO] feSession 만료: feSessionId={} correlationId={}", feSessionId, cid);
+            log.info("[SLO] feSession 만료: session={} correlationId={}", FeSessionCookie.ref(feSessionId), cid);
             sloMetrics.incrementSloCompleted();
 
             // ② SLO 오케스트레이션 실행 (Webhook + 감사로그)
@@ -83,7 +84,7 @@ public class SloController {
                 sloService.executeSlo(session, cid);
             } else {
                 log.warn("[SLO] feSession 조회 실패 (이미 만료?) — SLO 오케스트레이션 스킵: " +
-                         "feSessionId={} correlationId={}", feSessionId, cid);
+                         "session={} correlationId={}", FeSessionCookie.ref(feSessionId), cid);
             }
         } else {
             sloMetrics.incrementSloSkipped();

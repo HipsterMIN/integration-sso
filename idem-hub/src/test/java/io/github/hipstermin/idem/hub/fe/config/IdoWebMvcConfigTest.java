@@ -64,4 +64,33 @@ class IdoWebMvcConfigTest {
         assertThat(applies(agencyKey, "GET", "/api/v1/handoff/logout")).isFalse();
         assertThat(applies(agencyKey, "POST", "/api/v1/handoff/logout")).isFalse();
     }
+
+    // ── 2.0 fix-8: 허용 출처 (4차 점검 H1) ──────────────────────────────────────────────
+
+    @Test
+    @DisplayName("허용 출처에는 hub 자신의 공개 출처가 언제나 들어간다 — 프록시 뒤에서 같은 출처의 form 제출이 '다른 출처' 로 읽혀도 통과한다")
+    void ownPublicOriginIsAlwaysAllowed() {
+        org.springframework.mock.env.MockEnvironment none = new org.springframework.mock.env.MockEnvironment();
+        assertThat(IdoWebMvcConfig.allowedOrigins(none, "https://hub.example.org")).containsExactly("https://hub.example.org");
+        assertThat(IdoWebMvcConfig.allowedOrigins(none, "https://hub.example.org/")).containsExactly("https://hub.example.org");
+        assertThat(IdoWebMvcConfig.allowedOrigins(none, "https://Hub.Example.org:443/base")).as("브라우저가 Origin 에 적는 꼴 — 기본 포트는 없다").containsExactly("https://hub.example.org");
+        assertThat(IdoWebMvcConfig.allowedOrigins(none, "http://localhost:8083")).containsExactly("http://localhost:8083");
+        assertThat(IdoWebMvcConfig.allowedOrigins(null, "https://hub.example.org")).containsExactly("https://hub.example.org");
+        assertThat(IdoWebMvcConfig.allowedOrigins(none, "not a url")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("설정한 허용 출처를 실제로 읽는다 — YAML 목록(application.yml 의 꼴)이든 쉼표로 나눈 글자든. 빈 항목은 버린다")
+    void configuredOriginsAreRead() {
+        org.springframework.mock.env.MockEnvironment yamlList = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("idem.hub.cors.allowed-origins[0]", "http://localhost:3000")
+                .withProperty("idem.hub.cors.allowed-origins[1]", "");          // ${CORS_ORIGIN_PROD:} 가 비었을 때
+        assertThat(IdoWebMvcConfig.allowedOrigins(yamlList, "https://hub.example.org"))
+                .containsExactly("http://localhost:3000", "https://hub.example.org");
+
+        org.springframework.mock.env.MockEnvironment commaSeparated = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("idem.hub.cors.allowed-origins", "https://a.example.org, https://b.example.org");
+        assertThat(IdoWebMvcConfig.allowedOrigins(commaSeparated, "https://hub.example.org"))
+                .containsExactly("https://a.example.org", "https://b.example.org", "https://hub.example.org");
+    }
 }

@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.hub.login;
 
+import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.HandoffTicket;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
@@ -116,6 +117,7 @@ public class HandoffLoginController {
     private final ConsentRegistryClient consentClient;
     private final AuditLogPublisher auditLogPublisher;
     private final OidcLoginService oidcLogin;
+    private final LoginBrowserBinding binding;
     private final String publicUrl;
     private final List<String> brokerProviders;
 
@@ -131,6 +133,7 @@ public class HandoffLoginController {
                                   ConsentRegistryClient consentClient,
                                   AuditLogPublisher auditLogPublisher,
                                   OidcLoginService oidcLogin,
+                                  LoginBrowserBinding binding,
                                   @Value("${idem.hub.public-url:http://localhost:8083}") String publicUrl,
                                   @Value("${idem.hub.handoff.login.broker-providers:}") String brokerProviders) {
         this.store = store;
@@ -145,6 +148,7 @@ public class HandoffLoginController {
         this.consentClient = consentClient;
         this.auditLogPublisher = auditLogPublisher;
         this.oidcLogin = oidcLogin;
+        this.binding = binding;
         this.publicUrl = publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl;
         this.brokerProviders = Arrays.stream(brokerProviders.split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
@@ -159,6 +163,13 @@ public class HandoffLoginController {
                                         @RequestParam(value = "level", required = false) String level,
                                         @RequestParam(value = "state", required = false) String state,
                                         HttpServletRequest request) {
+        // 2.0 fix-8: 이 로그인을 시작한 브라우저에 묶는다 — 뒤 걸음(start · continue · consent)은 이 브라우저에서 온 것만 받는다
+        LoginBrowserBinding.Issued browser = binding.ensure(request);
+        return browser.attach(enter(service, callback, provider, level, state, request, browser.value()));
+    }
+
+    private ResponseEntity<String> enter(String service, String callback, String provider, String level, String state,
+                                         HttpServletRequest request, String browserValue) {
         String cid = CorrelationIdHolder.generate();
         CorrelationIdHolder.set(cid);
 
@@ -194,6 +205,7 @@ public class HandoffLoginController {
                 .state(state)
                 .correlationId(cid)
                 .createdAt(Instant.now())
+                .bindingHash(LoginBrowserBinding.hash(browserValue))
                 .build();
         store.save(req);
         log.info("[HandoffLogin] 진입: req={} service={} level={} cid={}", req.requestId(), service, requestedLevel, cid);
@@ -234,6 +246,18 @@ public class HandoffLoginController {
         String cid = req.correlationId();
         CorrelationIdHolder.set(cid);
 
+        // 2.0 fix-8: 요청은 gate 가 서버 사이에서 등록한다 — 브라우저가 처음 닿는 곳이 여기다. 처음 연 브라우저에 묶고,
+        // 이미 묶였으면 그 브라우저만 다시 열 수 있다
+        if (req.bindingHash() != null) {
+            return binding.owns(request, req) ? oidcEnter(req, request, cid) : otherBrowserPage(cid);
+        }
+        LoginBrowserBinding.Issued browser = binding.ensure(request);
+        req = req.toBuilder().bindingHash(LoginBrowserBinding.hash(browser.value())).build();
+        store.save(req);
+        return browser.attach(oidcEnter(req, request, cid));
+    }
+
+    private ResponseEntity<String> oidcEnter(HandoffLoginRequest req, HttpServletRequest request, String cid) {
         // 살아 있는 세션이 조건에 맞으면 화면 없이 넘어간다(SSO). 조건: prompt=login · max_age · 인증 수준
         Optional<FeSession> existing = currentSession(request);
         if (existing.isPresent() && oidcLogin.satisfies(req, existing.get())) {
@@ -260,12 +284,16 @@ public class HandoffLoginController {
 
     @GetMapping("/start")
     public ResponseEntity<String> start(@RequestParam(PARAM_REQ) String requestId,
-                                        @RequestParam("provider") String provider) {
+                                        @RequestParam("provider") String provider,
+                                        HttpServletRequest request) {
         Optional<HandoffLoginRequest> req = store.find(requestId);
         if (req.isEmpty()) {
             return expiredPage(null);
         }
         CorrelationIdHolder.set(req.get().correlationId());
+        if (!binding.owns(request, req.get())) {
+            return otherBrowserPage(req.get().correlationId());
+        }
         return start(req.get(), provider.trim(), req.get().correlationId());
     }
 
@@ -326,6 +354,13 @@ public class HandoffLoginController {
         HandoffLoginRequest req = found.get();
         String cid = req.correlationId();
         CorrelationIdHolder.set(cid);
+
+        // 2.0 fix-8: 다른 브라우저가 연 복귀 주소로는 세션을 만들지도, 있던 세션을 끝내지도 않는다(4차 점검 H2 — 로그인 CSRF).
+        // 인증 수단의 결과(1회용 값)도 꺼내지 않는다 — 시작한 브라우저가 뒤에 올 수 있다
+        if (!binding.owns(request, req)) {
+            log.warn("[HandoffLogin] 다른 브라우저의 복귀 — 거절: req={} cid={}", req.requestId(), cid);
+            return otherBrowserPage(cid);
+        }
 
         Optional<FeSession> session = currentSession(request);
         if (session.isPresent() && (!req.usesOidc() || oidcLogin.satisfies(req, session.get()))) {
@@ -389,6 +424,9 @@ public class HandoffLoginController {
         HandoffLoginRequest req = found.get();
         String cid = req.correlationId();
         CorrelationIdHolder.set(cid);
+        if (!binding.owns(request, req)) {
+            return otherBrowserPage(cid);
+        }
 
         Optional<FeSession> session = currentSession(request);
         if (session.isEmpty()) {
@@ -396,6 +434,13 @@ public class HandoffLoginController {
                     "로그인 세션이 없습니다. 처음부터 다시 시도하세요.", cid);
         }
         FeSession fe = session.get();
+        // 2.0 fix-8: 동의의 답은 동의 화면을 본 세션에서 온 것만 받는다(4차 점검 M6). 화면은 세션이 조건(prompt · max_age · 인증 수준)에
+        // 맞은 뒤에만 그려진다 — 인증 화면에 서 있는 요청에 답만 보내 결과 전달로 건너뛰지 못한다
+        if (req.consentAskedOf() == null
+                || !CryptoProviders.current().constantTimeEquals(req.consentAskedOf(), LoginBrowserBinding.hash(fe.getFeSessionId()))) {
+            log.warn("[HandoffLogin] 동의 화면을 거치지 않은 제출 — 거절: req={} cid={}", req.requestId(), cid);
+            return errorPage(HttpStatus.FORBIDDEN, "E-HUB-400", "동의 화면을 거치지 않은 제출입니다. 서비스에서 처음부터 다시 시도하세요.", cid);
+        }
         List<ConsentItem> missing;
         try {
             missing = missingConsents(req, fe, cid);
@@ -419,7 +464,7 @@ public class HandoffLoginController {
         Set<String> agreed = agree == null ? Set.of() : new HashSet<>(agree);
         boolean requiredLeft = missing.stream().anyMatch(i -> i.required() && !agreed.contains(i.versionId()));
         if (requiredLeft) {
-            return consentPage(req, missing, "필수 항목에 모두 동의해야 계속할 수 있습니다.");
+            return consentPage(req, fe, missing, "필수 항목에 모두 동의해야 계속할 수 있습니다.");
         }
         List<ConsentItem> toRecord = missing.stream().filter(i -> agreed.contains(i.versionId())).toList();
         String ip = AdminAuthFilter.clientIp(request);
@@ -455,7 +500,12 @@ public class HandoffLoginController {
         return missing;
     }
 
-    private ResponseEntity<String> consentPage(HandoffLoginRequest req, List<ConsentItem> missing, String error) {
+    private ResponseEntity<String> consentPage(HandoffLoginRequest req, FeSession fe, List<ConsentItem> missing, String error) {
+        // 이 화면을 본 세션을 요청에 적는다 — 답은 이 세션에서 온 것만 받는다(consent)
+        String askedOf = LoginBrowserBinding.hash(fe.getFeSessionId());
+        if (!askedOf.equals(req.consentAskedOf())) {
+            store.save(req.toBuilder().consentAskedOf(askedOf).build());
+        }
         String serviceName = agencyMetaRepository.findByCode(req.agencyCode()).map(AgencyMeta::getOfficialName).orElse(req.agencyCode());
         String action = publicUrl + "/api/v1/handoff/login/consent";
         if (!req.usesOidc()) {
@@ -526,7 +576,7 @@ public class HandoffLoginController {
                 return redirect(oidcLogin.refuse(req, OidcLoginOutcome.CONSENT_REQUIRED, null, cid));   // 화면을 보일 수 없다
             }
             log.info("[HandoffLogin] 동의 필요: req={} service={} missing={} cid={}", req.requestId(), req.agencyCode(), missing.size(), cid);
-            return consentPage(req, missing, null);
+            return consentPage(req, fe, missing, null);
         }
         return issue(req, fe, cid, AdminAuthFilter.clientIp(request), false);
     }
@@ -621,6 +671,11 @@ public class HandoffLoginController {
 
     private static ResponseEntity<String> errorPage(HttpStatus status, String code, String message, String cid) {
         return html(status, LoginPages.error(code, message, cid));
+    }
+
+    /** 요청을 시작한 브라우저가 아니다 — 무엇도 바꾸지 않고 끝낸다(요청은 그대로 둔다. 시작한 브라우저가 이어 갈 수 있다). */
+    private static ResponseEntity<String> otherBrowserPage(String cid) {
+        return errorPage(HttpStatus.GONE, "E-HUB-400", "이 브라우저에서 시작한 로그인이 아닙니다. 서비스에서 처음부터 다시 시도하세요.", cid);
     }
 
     private static ResponseEntity<String> expiredPage(String cid) {

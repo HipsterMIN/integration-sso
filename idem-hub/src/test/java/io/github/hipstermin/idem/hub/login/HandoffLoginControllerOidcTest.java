@@ -96,7 +96,7 @@ class HandoffLoginControllerOidcTest {
         lenient().doAnswer(inv -> mem.remove(inv.<String>getArgument(0))).when(store).delete(anyString());
         return new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), new IdentityProviderRegistry(providers),
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test/", brokers);
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, binding, "http://hub.test/", brokers);
     }
 
     private static IdentityVerificationProvider provider(String code) {
@@ -111,7 +111,8 @@ class HandoffLoginControllerOidcTest {
         HandoffLoginRequest req = HandoffLoginRequest.builder().requestId("req-oidc").agencyCode(SVC)
                 .callbackUrl("https://sso.example.org/oidc/login/callback").requestedLevel("L1")
                 .correlationId("cid-gate").createdAt(Instant.now())
-                .oidc(new HandoffLoginRequest.Oidc("tx-1", promptNone, null)).build();
+                .oidc(new HandoffLoginRequest.Oidc("tx-1", promptNone, null))
+                .bindingHash(LoginBrowserBinding.hash(BROWSER)).build();       // 이 테스트의 브라우저가 이미 연 요청
         mem.put(req.requestId(), req);
         return req.requestId();
     }
@@ -122,9 +123,21 @@ class HandoffLoginControllerOidcTest {
                 .sid("sid-" + id).providerCode("MOCK").authTime(Instant.now()).build();
     }
 
+    /** 이 테스트의 브라우저가 가진 묶음 값(2.0 fix-8) */
+    private static final String BROWSER = "a".repeat(64);
+
+    private final LoginBrowserBinding binding = new LoginBrowserBinding("http://hub.test/");
+
     private MockHttpServletRequest browserWith(String feSessionId) {
+        return browser(BROWSER, feSessionId);
+    }
+
+    private MockHttpServletRequest browser(String bindingValue, String feSessionId) {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        if (feSessionId != null) request.setCookies(new Cookie(FeSessionCookie.NAME, feSessionId));
+        List<Cookie> cookies = new java.util.ArrayList<>();
+        if (bindingValue != null) cookies.add(new Cookie(binding.cookieName(), bindingValue));
+        if (feSessionId != null) cookies.add(new Cookie(FeSessionCookie.NAME, feSessionId));
+        if (!cookies.isEmpty()) request.setCookies(cookies.toArray(Cookie[]::new));
         request.setRemoteAddr("203.0.113.9");
         return request;
     }
@@ -241,7 +254,7 @@ class HandoffLoginControllerOidcTest {
         sut = controller(List.of(provider("MOCK")), "mobile-id");
         String req = oidcRequest(false);
 
-        ResponseEntity<String> r = sut.start(req, "broker:mobile-id");
+        ResponseEntity<String> r = sut.start(req, "broker:mobile-id", browserWith(null));
 
         assertThat(r.getStatusCode().value()).isEqualTo(400);
         assertThat(location(r)).isNull();
@@ -354,6 +367,7 @@ class HandoffLoginControllerOidcTest {
         lenient().when(feSessionService.findById("fe-1")).thenReturn(Optional.of(session));
         lenient().when(oidcLogin.satisfies(any(), eq(session))).thenReturn(true);
         consentRequired();
+        mem.put(req, mem.get(req).toBuilder().consentAskedOf(LoginBrowserBinding.hash("fe-1")).build());   // 동의 화면이 이 세션에 그려졌다
         return req;
     }
 
@@ -451,5 +465,121 @@ class HandoffLoginControllerOidcTest {
         }
 
         assertThat(response.getHeader("Content-Security-Policy")).isEqualTo("default-src 'none'; form-action 'self'; frame-ancestors 'none'");
+    }
+
+    // ── 2.0 fix-8: 요청은 그것을 시작한 브라우저의 것이다 (4차 점검 H2 · M6) ───────────────────
+
+    /** gate 가 막 등록한 요청 — 아직 어느 브라우저에도 묶이지 않았다 */
+    private String unboundOidcRequest() {
+        String req = oidcRequest(false);
+        mem.put(req, mem.get(req).toBuilder().bindingHash(null).build());
+        return req;
+    }
+
+    @Test
+    @DisplayName("진입: gate 가 등록한 요청은 처음 연 브라우저에 묶인다 — 쿠키가 없던 브라우저에는 쿠키를 심는다")
+    void entry_bindsTheFirstBrowser() {
+        String req = unboundOidcRequest();
+        given(identityLoginService.initiate(eq("MOCK"), anyString(), any(), anyString()))
+                .willReturn(new VerificationStart("MOCK", "tx-spi", "http://provider/x", Map.of()));
+
+        ResponseEntity<String> r = sut.oidcEntry(req, browser(null, null));
+
+        String cookie = r.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        assertThat(cookie).startsWith(binding.cookieName() + "=").contains("HttpOnly").contains("SameSite=Lax");
+        String value = cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';'));
+        assertThat(mem.get(req).bindingHash()).isEqualTo(LoginBrowserBinding.hash(value));
+        assertThat(location(r)).isEqualTo("http://provider/x");
+    }
+
+    @Test
+    @DisplayName("진입: 이미 다른 브라우저에 묶인 요청은 열리지 않는다(410) — 세션이 조건에 맞아도 결과를 내지 않는다")
+    void entry_requestOfAnotherBrowser() {
+        String req = oidcRequest(false);                                // BROWSER 가 연 요청
+        FeSession session = fe("fe-9", "u9");
+        lenient().when(feSessionService.findById("fe-9")).thenReturn(Optional.of(session));
+        lenient().when(oidcLogin.satisfies(any(), any())).thenReturn(true);
+
+        ResponseEntity<String> r = sut.oidcEntry(req, browser("b".repeat(64), "fe-9"));
+
+        assertThat(r.getStatusCode().value()).isEqualTo(410);
+        verify(oidcLogin, never()).approve(any(), any(), any(), anyString());
+        assertThat(mem.get(req).bindingHash()).isEqualTo(LoginBrowserBinding.hash(BROWSER));
+    }
+
+    @Test
+    @DisplayName("복귀(로그인 CSRF): 공격자가 제 계정으로 인증을 마친 요청의 복귀 주소를 피해자가 열어도 — 세션을 만들지 않고, 피해자의 세션을 끝내지 않는다")
+    void resume_fromAnotherBrowserChangesNothing() {
+        String req = startedOidcRequest();                              // 공격자의 브라우저(BROWSER)가 열고 인증 수단까지 다녀왔다
+        MockHttpServletRequest victim = browser("b".repeat(64), "fe-victim");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        ResponseEntity<String> r = sut.resume(req, Map.of("req", req, "lp", "proof-of-the-attacker"), victim, response);
+
+        assertThat(r.getStatusCode().value()).isEqualTo(410);
+        assertThat(r.getBody()).contains("이 브라우저에서 시작한 로그인이 아닙니다");
+        assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).as("공격자 계정의 세션 쿠키가 심기지 않는다").isNull();
+        verify(identityLoginService, never()).complete(anyString(), anyString(), any(), anyString());
+        verify(feSessionService, never()).findById(anyString());
+        verify(feSessionService, never()).expire(anyString(), anyString());
+        verify(feSessionService, never()).create(anyString(), anyString(), anyString(), any(), anyString());
+        verify(oidcLogin, never()).approve(any(), any(), any(), anyString());
+        assertThat(mem).containsKey(req);
+    }
+
+    @Test
+    @DisplayName("인증 수단 시작: 아직 묶이지 않은 요청(진입을 거치지 않았다)과 다른 브라우저의 요청은 410")
+    void start_onlyTheBoundBrowser() {
+        String unbound = unboundOidcRequest();
+        assertThat(sut.start(unbound, "MOCK", browserWith(null)).getStatusCode().value()).isEqualTo(410);
+
+        String req = oidcRequest(false);
+        assertThat(sut.start(req, "MOCK", browser("b".repeat(64), null)).getStatusCode().value()).isEqualTo(410);
+        assertThat(sut.start(req, "MOCK", browser(null, null)).getStatusCode().value()).isEqualTo(410);
+        verify(identityLoginService, never()).initiate(anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    @DisplayName("동의 제출(재인증 건너뛰기): 인증 화면에 서 있는 요청에 답만 보내면 403 — prompt=login · max_age · acr_values 를 비켜 가지 못한다")
+    void consent_cannotSkipReauthentication() {
+        String req = oidcRequest(false);                                // 세션이 조건에 맞지 않아 인증 화면으로 간 요청 — 동의 화면은 그려지지 않았다
+        FeSession old = fe("fe-1", "u1");
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(old));
+
+        ResponseEntity<String> r = sut.consent(req, null, null, browserWith("fe-1"));
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+        assertThat(r.getBody()).contains("동의 화면을 거치지 않은 제출");
+        verify(oidcLogin, never()).approve(any(), any(), any(), anyString());
+        assertThat(mem).containsKey(req);
+    }
+
+    @Test
+    @DisplayName("동의 제출: 동의 화면을 본 세션이 아니면 403 — 다른 세션의 답으로 결과를 내지 않는다")
+    void consent_onlyTheSessionThatWasAsked() {
+        String req = oidcRequest(false);
+        mem.put(req, mem.get(req).toBuilder().consentAskedOf(LoginBrowserBinding.hash("fe-1")).build());   // fe-1 에 그려졌다
+        FeSession other = fe("fe-2", "u2");
+        given(feSessionService.findById("fe-2")).willReturn(Optional.of(other));
+
+        ResponseEntity<String> r = sut.consent(req, List.of("v-terms"), null, browserWith("fe-2"));
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+        verify(oidcLogin, never()).approve(any(), any(), any(), anyString());
+    }
+
+    @Test
+    @DisplayName("동의 화면을 그리면 그 세션을 요청에 적는다 — 답은 그 세션에서만 온다")
+    void consentPageRemembersTheSession() {
+        String req = oidcRequest(false);
+        FeSession session = fe("fe-1", "u1");
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(session));
+        given(oidcLogin.satisfies(any(), eq(session))).willReturn(true);
+        consentRequired();
+
+        ResponseEntity<String> page = sut.oidcEntry(req, browserWith("fe-1"));
+
+        assertThat(page.getStatusCode().value()).isEqualTo(200);
+        assertThat(mem.get(req).consentAskedOf()).isEqualTo(LoginBrowserBinding.hash("fe-1"));
     }
 }

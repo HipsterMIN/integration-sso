@@ -59,6 +59,17 @@ class HandoffLoginControllerTest {
 
     private static final String AG = "AG1";
     private static final String CB = "https://agency.example.org/cb";
+    /** 이 테스트의 브라우저가 가진 묶음 값(2.0 fix-8) — 진입한 브라우저와 뒤 걸음의 브라우저가 같다 */
+    private static final String BROWSER = "a".repeat(64);
+
+    private final LoginBrowserBinding binding = new LoginBrowserBinding("http://hub.test/");
+
+    /** 묶음 쿠키만 가진 브라우저(세션 없음) */
+    private MockHttpServletRequest browser() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setCookies(new Cookie(binding.cookieName(), BROWSER));
+        return request;
+    }
 
     @Mock AgencyMetaRepository agencyMetaRepository;
     @Mock IdentityLoginService identityLoginService;
@@ -91,7 +102,7 @@ class HandoffLoginControllerTest {
 
         sut = new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), registry,
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test/", "");
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, binding, "http://hub.test/", "");
     }
 
     private void agency(IntegrationType type, boolean active) {
@@ -115,7 +126,7 @@ class HandoffLoginControllerTest {
     @DisplayName("없거나 비활성 기관 → 404 오류 화면, 콜백으로 보내지 않는다")
     void entry_unknownAgency() {
         given(agencyMetaRepository.findByCode(AG)).willReturn(Optional.empty());
-        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
+        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, browser());
         assertThat(r.getStatusCode().value()).isEqualTo(404);
         assertThat(r.getBody()).contains("E-AGENCY-307");
         assertThat(location(r)).isNull();
@@ -125,7 +136,7 @@ class HandoffLoginControllerTest {
     @DisplayName("OIDC_RP 기관 → 400 E-HUB-121 (표준 OIDC 로 안내)")
     void entry_oidcRpAgency() {
         agency(IntegrationType.OIDC_RP, true);
-        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
+        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, browser());
         assertThat(r.getStatusCode().value()).isEqualTo(400);
         assertThat(r.getBody()).contains("E-HUB-121");
     }
@@ -134,7 +145,7 @@ class HandoffLoginControllerTest {
     @DisplayName("화이트리스트 밖 콜백 → 403 오류 화면 (open redirect 방지), 진입 상태 저장 없음")
     void entry_callbackNotWhitelisted() {
         agency(IntegrationType.DIRECT, true);
-        ResponseEntity<String> r = sut.entry(AG, "https://evil.example.org/cb", null, null, null, new MockHttpServletRequest());
+        ResponseEntity<String> r = sut.entry(AG, "https://evil.example.org/cb", null, null, null, browser());
         assertThat(r.getStatusCode().value()).isEqualTo(403);
         assertThat(r.getBody()).contains("E-AGENCY-304");
         assertThat(mem).isEmpty();
@@ -155,7 +166,7 @@ class HandoffLoginControllerTest {
         given(identityLoginService.initiate(eq("MOCK"), anyString(), any(), anyString()))
                 .willAnswer(inv -> new VerificationStart("MOCK", "tx-1", inv.<String>getArgument(1) + "&mockTxId=tx-1", Map.of()));
 
-        ResponseEntity<String> r = sut.entry(AG, CB, null, "L2", "st-1", new MockHttpServletRequest());
+        ResponseEntity<String> r = sut.entry(AG, CB, null, "L2", "st-1", browser());
 
         assertThat(r.getStatusCode().value()).isEqualTo(302);
         assertThat(location(r)).startsWith("http://hub.test/api/v1/handoff/login/continue?req=").contains("&mockTxId=tx-1");
@@ -172,9 +183,9 @@ class HandoffLoginControllerTest {
     void entry_chooser() {
         sut = new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), registry,
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test", "mobile-id");
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, binding, "http://hub.test", "mobile-id");
         agency(IntegrationType.DIRECT, true);
-        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
+        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, browser());
         assertThat(r.getStatusCode().value()).isEqualTo(200);
         assertThat(r.getBody()).contains("테스트 기관").contains("provider=MOCK").contains("provider=broker:mobile-id");
         verify(identityLoginService, never()).initiate(any(), any(), any(), any());
@@ -185,26 +196,26 @@ class HandoffLoginControllerTest {
     void start_broker() {
         sut = new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), registry,
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test", "mobile-id");
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, binding, "http://hub.test", "mobile-id");
         agency(IntegrationType.DIRECT, true);
-        sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
+        sut.entry(AG, CB, null, null, null, browser());
         String req = mem.keySet().iterator().next();
 
-        ResponseEntity<String> r = sut.start(req, "broker:mobile-id");
+        ResponseEntity<String> r = sut.start(req, "broker:mobile-id", browser());
         assertThat(r.getStatusCode().value()).isEqualTo(302);
         assertThat(location(r)).startsWith("http://hub.test/api/v1/broker/mobile-id/authorize?returnUrl=")
                 .contains("continue%3Freq%3D" + req).contains("requestedLevel=L1");
         assertThat(mem.get(req).providerCode()).isEqualTo("broker:mobile-id");
 
-        ResponseEntity<String> bad = sut.start(req, "broker:other");
+        ResponseEntity<String> bad = sut.start(req, "broker:other", browser());
         assertThat(bad.getStatusCode().value()).isEqualTo(400);
     }
 
     @Test
     @DisplayName("만료·미존재 요청 → 410 오류 화면")
     void start_expired() {
-        assertThat(sut.start("nope", "MOCK").getStatusCode().value()).isEqualTo(410);
-        assertThat(sut.resume("nope", Map.of(), new MockHttpServletRequest(), new MockHttpServletResponse()).getStatusCode().value()).isEqualTo(410);
+        assertThat(sut.start("nope", "MOCK", browser()).getStatusCode().value()).isEqualTo(410);
+        assertThat(sut.resume("nope", Map.of(), browser(), new MockHttpServletResponse()).getStatusCode().value()).isEqualTo(410);
     }
 
     // ── 복귀 → 발급 → 콜백 ────────────────────────────────────────────────────
@@ -213,7 +224,7 @@ class HandoffLoginControllerTest {
         agency(IntegrationType.DIRECT, true);
         given(identityLoginService.initiate(eq("MOCK"), anyString(), any(), anyString()))
                 .willReturn(new VerificationStart("MOCK", "tx-1", "http://provider/x", Map.of()));
-        sut.entry(AG, CB, null, "L1", "st-9", new MockHttpServletRequest());
+        sut.entry(AG, CB, null, "L1", "st-9", browser());
         return mem.keySet().iterator().next();
     }
 
@@ -229,7 +240,7 @@ class HandoffLoginControllerTest {
         given(handoffService.issue(any())).willReturn(HandoffTicket.builder().ticketId("t-123").agencyCode(AG).qimUserId("u1").build());
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        ResponseEntity<String> r = sut.resume(req, Map.of("req", req, "mockTxId", "tx-1"), new MockHttpServletRequest(), response);
+        ResponseEntity<String> r = sut.resume(req, Map.of("req", req, "mockTxId", "tx-1"), browser(), response);
 
         assertThat(r.getStatusCode().value()).isEqualTo(302);
         assertThat(location(r)).isEqualTo(CB + "?ticketId=t-123&state=st-9");
@@ -254,7 +265,7 @@ class HandoffLoginControllerTest {
         agency(IntegrationType.DIRECT, true);
         given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L2")));
         given(handoffService.issue(any())).willReturn(HandoffTicket.builder().ticketId("t-9").agencyCode(AG).qimUserId("u1").build());
-        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletRequest request = browser();
         request.setCookies(new Cookie(FeSessionCookie.NAME, "fe-1"));
 
         ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, request);
@@ -278,7 +289,7 @@ class HandoffLoginControllerTest {
         given(feSessionService.create("u1", "tx-1", "L1", null, "MOCK")).willReturn(fe("L1"));
         given(handoffService.issue(any())).willThrow(new PlatformException(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED, "cid"));
 
-        ResponseEntity<String> r = sut.resume(req, Map.of("req", req), new MockHttpServletRequest(), new MockHttpServletResponse());
+        ResponseEntity<String> r = sut.resume(req, Map.of("req", req), browser(), new MockHttpServletResponse());
 
         assertThat(r.getStatusCode().value()).isEqualTo(302);
         assertThat(location(r)).startsWith(CB + "?error=E-HUB-120&error_description=").endsWith("&state=st-9");
@@ -290,7 +301,7 @@ class HandoffLoginControllerTest {
         String req = startedRequest();
         given(identityLoginService.complete(eq("MOCK"), eq("tx-1"), any(), anyString()))
                 .willThrow(new PlatformException(PlatformErrorCode.IDO_AUTH_VERIFICATION_FAILED, "cid"));
-        ResponseEntity<String> r = sut.resume(req, Map.of("req", req), new MockHttpServletRequest(), new MockHttpServletResponse());
+        ResponseEntity<String> r = sut.resume(req, Map.of("req", req), browser(), new MockHttpServletResponse());
         assertThat(r.getStatusCode().value()).isEqualTo(400);
         assertThat(r.getBody()).contains("E-HUB-110");
         verify(feSessionService, never()).create(any(), any(), any(), any());
@@ -302,12 +313,12 @@ class HandoffLoginControllerTest {
     void resume_brokerWithoutCookie() {
         sut = new HandoffLoginController(store, agencyMetaRepository, new CallbackUrlValidator(), registry,
                 identityLoginService, feSessionService, feSessionPolicyEnforcer, handoffService,
-                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, "http://hub.test", "mobile-id");
+                serviceProfileService, consentClient, auditLogPublisher, oidcLogin, binding, "http://hub.test", "mobile-id");
         agency(IntegrationType.DIRECT, true);
-        sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
+        sut.entry(AG, CB, null, null, null, browser());
         String req = mem.keySet().iterator().next();
-        sut.start(req, "broker:mobile-id");
-        ResponseEntity<String> r = sut.resume(req, Map.of("req", req), new MockHttpServletRequest(), new MockHttpServletResponse());
+        sut.start(req, "broker:mobile-id", browser());
+        ResponseEntity<String> r = sut.resume(req, Map.of("req", req), browser(), new MockHttpServletResponse());
         assertThat(r.getStatusCode().value()).isEqualTo(401);
         assertThat(r.getBody()).contains("E-HUB-107");
     }
@@ -324,7 +335,7 @@ class HandoffLoginControllerTest {
 
     private MockHttpServletRequest withCookie() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setCookies(new Cookie(FeSessionCookie.NAME, "fe-1"));
+        request.setCookies(new Cookie(binding.cookieName(), BROWSER), new Cookie(FeSessionCookie.NAME, "fe-1"));
         request.setRemoteAddr("203.0.113.9");
         return request;
     }
@@ -476,7 +487,7 @@ class HandoffLoginControllerTest {
         given(consentClient.missing(eq("u1"), eq(AG), anyString())).willReturn(List.of(TERMS));
         sut.entry(AG, CB, null, null, null, withCookie());
         String req = mem.keySet().iterator().next();
-        ResponseEntity<String> noCookie = sut.consent(req, List.of("v-terms"), null, new MockHttpServletRequest());
+        ResponseEntity<String> noCookie = sut.consent(req, List.of("v-terms"), null, browser());
         assertThat(noCookie.getStatusCode().value()).isEqualTo(401);
         assertThat(noCookie.getBody()).contains("E-HUB-107");
 
@@ -531,7 +542,7 @@ class HandoffLoginControllerTest {
         given(handoffService.issue(any())).willReturn(HandoffTicket.builder().ticketId("t-9").agencyCode(AG).qimUserId("u1").build());
 
         for (String state : List.of("a+b", "a b", "{\"n\":1}", "{n}", "한글/값?", "a&b=c#d", "100%", "a%2Bb", "YWJj+/8=", "AbC-_.~*'()!$,;:@")) {
-            MockHttpServletRequest request = new MockHttpServletRequest();
+            MockHttpServletRequest request = browser();
             request.setCookies(new Cookie(FeSessionCookie.NAME, "fe-1"));
 
             ResponseEntity<String> r = sut.entry(AG, CB, null, null, state, request);
@@ -548,7 +559,7 @@ class HandoffLoginControllerTest {
         agency(IntegrationType.DIRECT, true);
         given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L2")));
         given(handoffService.issue(any())).willThrow(new PlatformException(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED, "cid"));
-        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletRequest request = browser();
         request.setCookies(new Cookie(FeSessionCookie.NAME, "fe-1"));
 
         ResponseEntity<String> r = sut.entry(AG, CB, null, null, "s+1 {x}", request);
@@ -557,5 +568,68 @@ class HandoffLoginControllerTest {
         assertThat(received(location(r), "error")).isEqualTo("E-HUB-120");
         assertThat(received(location(r), "error_description")).isEqualTo(PlatformErrorCode.IDO_ASSIGNMENT_REQUIRED.getDefaultMessage());
         assertThat(received(location(r), "state")).isEqualTo("s+1 {x}");
+    }
+
+    // ── 2.0 fix-8: 요청은 그것을 시작한 브라우저의 것이다 (4차 점검 H2) ─────────────────────────
+
+    @Test
+    @DisplayName("진입: 묶음 쿠키가 없던 브라우저에는 쿠키를 심고(HttpOnly · SameSite=Lax), 요청에는 그 해시만 적는다")
+    void entry_bindsTheRequestToTheBrowser() {
+        agency(IntegrationType.DIRECT, true);
+        given(identityLoginService.initiate(eq("MOCK"), anyString(), any(), anyString()))
+                .willReturn(new VerificationStart("MOCK", "tx-1", "http://provider/x", Map.of()));
+
+        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, new MockHttpServletRequest());
+
+        String cookie = r.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        assertThat(cookie).startsWith(binding.cookieName() + "=").contains("HttpOnly").contains("SameSite=Lax").contains("Path=/");
+        String value = cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';'));
+        HandoffLoginRequest saved = mem.values().iterator().next();
+        assertThat(saved.bindingHash()).isEqualTo(LoginBrowserBinding.hash(value)).isNotEqualTo(value);
+        assertThat(location(r)).as("쿠키를 실어도 응답은 그대로다").isEqualTo("http://provider/x");
+
+        // 이미 쿠키가 있는 브라우저에는 다시 심지 않는다 — 값은 브라우저마다 하나다
+        assertThat(sut.entry(AG, CB, null, null, null, browser()).getHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+    }
+
+    @Test
+    @DisplayName("다른 브라우저의 복귀 · 시작 · 동의는 410 — 인증 결과를 꺼내지 않고, 세션을 만들지도 끝내지도 않고, 요청은 그대로 둔다")
+    void otherBrowserCannotContinue() {
+        String req = startedRequest();                                  // 이 브라우저(BROWSER)가 시작했다
+        MockHttpServletRequest other = new MockHttpServletRequest();   // 공격자가 건넨 주소를 연 피해자의 브라우저 — 세션이 있다
+        other.setCookies(new Cookie(binding.cookieName(), "b".repeat(64)), new Cookie(FeSessionCookie.NAME, "fe-victim"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        ResponseEntity<String> resumed = sut.resume(req, Map.of("req", req, "mockTxId", "tx-1"), other, response);
+
+        assertThat(resumed.getStatusCode().value()).isEqualTo(410);
+        assertThat(resumed.getBody()).contains("이 브라우저에서 시작한 로그인이 아닙니다");
+        assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).as("세션 쿠키를 심지 않는다").isNull();
+        verify(identityLoginService, never()).complete(anyString(), anyString(), any(), anyString());
+        verify(feSessionService, never()).create(anyString(), anyString(), anyString(), any(), anyString());
+        verify(feSessionService, never()).expire(anyString(), anyString());
+        verify(feSessionService, never()).findById(anyString());
+        assertThat(mem).as("요청은 그대로 — 시작한 브라우저가 이어 갈 수 있다").containsKey(req);
+
+        assertThat(sut.start(req, "MOCK", other).getStatusCode().value()).isEqualTo(410);
+        assertThat(sut.consent(req, List.of("v-terms"), null, other).getStatusCode().value()).isEqualTo(410);
+        // 쿠키가 아예 없는 요청(다른 사이트가 낸 요청, 스크립트)도 같다
+        assertThat(sut.resume(req, Map.of("req", req), new MockHttpServletRequest(), new MockHttpServletResponse()).getStatusCode().value()).isEqualTo(410);
+        verify(handoffService, never()).issue(any());
+    }
+
+    @Test
+    @DisplayName("동의 제출: 동의 화면을 거치지 않은 요청에 답만 보내면 403 — 발급하지 않는다")
+    void consent_withoutHavingBeenAsked() {
+        String req = startedRequest();                                  // 인증 수단으로 떠난 요청 — 동의 화면은 아직 그려지지 않았다
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L1")));
+
+        ResponseEntity<String> r = sut.consent(req, List.of("v-terms"), null, withCookie());
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+        assertThat(r.getBody()).contains("동의 화면을 거치지 않은 제출");
+        verify(handoffService, never()).issue(any());
+        verify(consentClient, never()).agree(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        assertThat(mem).containsKey(req);
     }
 }

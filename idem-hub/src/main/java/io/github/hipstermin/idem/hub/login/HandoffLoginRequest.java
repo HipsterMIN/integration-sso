@@ -16,6 +16,10 @@ import lombok.Builder;
  * @param correlationId 이 진입의 상관관계 ID
  * @param oidc         2.0: gate(자체 발급 엔진)가 등록한 표준 OIDC 로그인이면 그 조건. Handoff 진입이면 null —
  *                     이 값이 결과를 어디로 어떻게 돌려줄지를 가른다(Handoff 티켓 → 기관 콜백 / 1회용 결과 코드 → gate 콜백)
+ * @param bindingHash  2.0 fix-8: 이 요청을 시작한 브라우저의 묶음 값의 해시({@link LoginBrowserBinding}). 뒤 걸음은 그 브라우저에서 온 것만 받는다.
+ *                     Handoff 진입은 만들 때, 표준 OIDC 는 gate 가 등록한 뒤 처음 연 브라우저에 묶인다(그 전에는 null)
+ * @param consentAskedOf 2.0 fix-8: 동의 화면을 그려 준 세션의 해시. 동의의 답은 그 화면을 본 세션에서 온 것만 받는다 —
+ *                     화면에 이르지 않은 요청(재인증이 필요한데 하지 않은 요청)에 답만 보내 결과 전달로 건너뛰지 못한다
  */
 @Builder(toBuilder = true)
 public record HandoffLoginRequest(
@@ -28,7 +32,9 @@ public record HandoffLoginRequest(
         String state,
         String correlationId,
         Instant createdAt,
-        Oidc oidc) {
+        Oidc oidc,
+        String bindingHash,
+        String consentAskedOf) {
 
     public static final String BROKER_PREFIX = "broker:";
 

@@ -7,7 +7,7 @@
 ## 0. 지금 (2026-12-25 — 4b 의 점검 문서를 올렸고 수리를 한다)
 
 - **할 일 1 은 끝났다**: #337 머지(main `cce3b74`). PR 실행 48682895919 · main 실행 48685647023 모두 초록.
-- **할 일 2(PR-2.0-4b)**: 점검은 끝났다 — **`docs/analysis/adversarial-review-2.0.md`**(HIGH 4 · MED 14 · LOW 30 안팎). 남은 것은 수리다: **fix-8 ~ fix-16**(그 문서의 §5 — 위험 순). 끝난 수리는 플랜 §6 의 분할표와 §9 에 적는다.
+- **할 일 2(PR-2.0-4b)**: 점검은 끝났다 — **`docs/analysis/adversarial-review-2.0.md`**(HIGH 4 · MED 14 · LOW 30 안팎). 남은 것은 수리다: **fix-8 ~ fix-16**(그 문서의 §5 — 위험 순). 끝난 수리는 플랜 §6 의 분할표와 §9 에 적는다. **끝난 것**: #338(점검 문서, main `58a9ba9`) · fix-8(hub 로그인 프런트 — H1 · H2 · M6). **다음**: fix-9(gate 발급 엔진 — H3 · M1 · M2).
 - **사용자 결정(2026-12-25)**: 점검 문서를 수리보다 먼저 올린다 · 수리의 방향은 AI 가 정한다(정한 것 넷은 점검 문서 §5 — 사용자가 거두면 되돌린다).
 - 이 저장소는 **공개 저장소**다. 재현 스크립트는 넣지 않았다(점검 문서에는 요청의 꼴만 있다).
 - 샌드박스 스택과 스크래치의 도우미는 세션(컨테이너)이 바뀌면 없다. 스택은 `scripts/ci/start-apps.sh` 와 `scripts/ci/install-smoke.sh` 로 다시 띄운다(§6). Gradle 캐시도 비어 있을 수 있다 — 첫 빌드가 오래 걸린다.
@@ -66,7 +66,7 @@
 | #336 | 이미지 빌드의 Gradle 호출에 재시도(fix-7) — Maven Central 429 로 CI 가 네 번 실패했다 |
 | #337 | 동결 범위 정리(4a) — 7단계의 첫 PR |
 
-설치본은 컨테이너 일곱(postgres · redis · gate · hub · registry · authz · console), 설치 입력값 53개다.
+설치본은 컨테이너 일곱(postgres · redis · gate · hub · registry · authz · console), 설치 입력값 52개다(fix-8 에서 `IDEM_PUBLIC_URL_CONSOLE` 이 빠졌다).
 
 ## 4. 사용자 결정 (이번 세션 — 플랜과 `CLAUDE.md` 에도 적혀 있다)
 

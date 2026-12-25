@@ -80,7 +80,7 @@ class LocalLoginServiceTest {
             return tx == null || !tx.expiresAt().isAfter(now) ? Optional.empty() : Optional.of(tx);
         }
 
-        @Override public void delete(String txId) { map.remove(txId); }
+        @Override public boolean delete(String txId) { return map.remove(txId) != null; }
 
         @Override public boolean consumeTotpStep(String accountId, long step, Duration ttl) { return steps.add(accountId + ":" + step); }
     }

@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.slo;
 
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
+import io.github.hipstermin.idem.hub.fe.session.FeSessionCookie;
 import io.github.hipstermin.idem.hub.qim.sp.domain.InstMbrIdMapping;
 import io.github.hipstermin.idem.hub.qim.sp.infrastructure.InstMbrIdMappingRepository;
 import io.github.hipstermin.idem.hub.webhook.WebhookDispatcherService;
@@ -48,8 +49,8 @@ public class SloServiceImpl implements SloService {
         String qimUserId    = session.getQimUserId();
         String feSessionId  = session.getFeSessionId();
 
-        log.info("[SLO] SLO 시작: qimUserId={} feSessionId={} correlationId={}",
-                qimUserId, feSessionId, correlationId);
+        log.info("[SLO] SLO 시작: qimUserId={} session={} correlationId={}",
+                qimUserId, FeSessionCookie.ref(feSessionId), correlationId);
 
         // ① 기관 로그아웃 Webhook Outbox 적재 (비치명적)
         enqueueLogoutWebhookSafely(qimUserId, correlationId);

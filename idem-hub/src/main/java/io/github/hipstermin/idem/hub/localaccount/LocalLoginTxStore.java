@@ -11,7 +11,8 @@ public interface LocalLoginTxStore {
 
     Optional<LocalLoginTx> find(String txId);
 
-    void delete(String txId);
+    /** @return 이 호출이 지웠는가 — 이미 없었으면(다른 요청이 먼저 가져갔다) false */
+    boolean delete(String txId);
 
     /**
      * TOTP 스텝 1회 소비(RFC 6238 §5.2) — 이 계정이 이 스텝의 코드로 이미 지났으면 false.

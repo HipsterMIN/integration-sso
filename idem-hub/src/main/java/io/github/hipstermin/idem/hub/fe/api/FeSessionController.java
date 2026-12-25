@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.fe.api;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.hub.fe.config.InternalCallerAuthInterceptor;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
+import io.github.hipstermin.idem.hub.fe.session.FeSessionCookie;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -90,7 +91,7 @@ public class FeSessionController {
 
         if (feSessionId != null) {
             feSessionService.expire(feSessionId);
-            log.info("[FeSession] 로그아웃 feSessionId={}", feSessionId);
+            log.info("[FeSession] 로그아웃 session={}", FeSessionCookie.ref(feSessionId));
         }
 
         // feSessionId 쿠키 제거

@@ -61,7 +61,8 @@ public class LocalPasswordProvider implements IdentityVerificationProvider {
         }
         // 로그인이 끝나면 1회용 값을 붙여 이 주소로 보낸다 — 남의 주소를 받으면 hub 의 화면에서 인증한 이용자를 그 값과 함께 밖으로 보내게 된다.
         // 인증 수단의 API 로 시작한 요청도 여기서 걸린다
-        if (!request.returnUrl().startsWith(continuePrefix)) {
+        // 조각(#)이 든 주소도 받지 않는다 — 1회용 값이 조각 뒤에 붙으면 서버로 오지 않고 브라우저에만 남는다
+        if (!request.returnUrl().startsWith(continuePrefix) || request.returnUrl().indexOf('#') >= 0) {
             throw new IdentityVerificationException(CODE, "RETURN_URL_NOT_ALLOWED", "아이디 · 비밀번호 로그인은 hub 의 로그인 프런트로만 돌아간다");
         }
         AuthResult.AuthLevel requested = AuthResult.AuthLevel.parseOrDefault(request.param(PARAM_REQUESTED_LEVEL), AuthResult.AuthLevel.L1);

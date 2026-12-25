@@ -75,6 +75,8 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
         registry.add("idem.hub.public-url", () -> PUBLIC_URL);
         registry.add("idem.hub.oidc.issuer", () -> GATE);
         registry.add("idem.hub.gate.internal-sig-secret", () -> SIG_SECRET);
+        // 출처 검사(CORS 매핑)는 테스트 프로파일에서 꺼져 있다 — 설치본처럼 켠다(2.0 fix-8 의 출처 테스트). Origin 을 싣지 않는 요청에는 걸리지 않는다
+        registry.add("idem.hub.cors.enabled", () -> "true");
         // 로그인 프런트에는 IP 당 한도(초당 20 · 분당 100 · 하루 1,000)가 걸려 있다. 이 테스트는 한 주소에서 로그인을 수십 번 잇달아 한다 —
         // 빠르게 돌면 한도에 닿아 429 가 섞인다(테스트가 보려는 것이 아니다). 한도는 켜 둔 채 닿지 않을 만큼 올린다.
         registry.add("idem.hub.auth.rate-limit.tps", () -> "100000");
@@ -456,7 +458,12 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
 
         String loginUrl = register(tx(), "[]", null, "[]");
         String req = loginUrl.substring(loginUrl.indexOf("req=") + 4);
-        ResponseEntity<String> broker = http.getForEntity(URI.create(base + "/api/v1/handoff/login/start?req=" + req + "&provider=broker:mobile-id"), String.class);
+        String brokerStart = base + "/api/v1/handoff/login/start?req=" + req + "&provider=broker:mobile-id";
+        // 2.0 fix-8: 진입을 거치지 않은(어느 브라우저에도 묶이지 않은) 요청에는 인증 수단을 시작하지 못한다
+        assertThat(http.getForEntity(URI.create(brokerStart), String.class).getStatusCode().value()).isEqualTo(410);
+        Browser browser = new Browser();
+        browser.get(local(loginUrl));                // 진입 — 이 브라우저에 묶인다
+        ResponseEntity<String> broker = browser.get(brokerStart);
         assertThat(broker.getStatusCode().value()).isEqualTo(400);
         assertThat(location(broker)).isNull();
     }
@@ -491,24 +498,33 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
 
     /** 쿠키를 들고 다니는 브라우저 — 리다이렉트는 따라가지 않는다 */
     private final class Browser {
+        /** FE 세션 쿠키 */
         String cookie;
+        /** 로그인 프런트의 묶음 쿠키(2.0 fix-8) — 브라우저마다 하나다 */
+        String binding;
 
         ResponseEntity<String> get(String url) {
             HttpHeaders h = new HttpHeaders();
-            if (cookie != null) h.add(HttpHeaders.COOKIE, cookie);
+            carry(h);
             return remember(http.exchange(URI.create(url), HttpMethod.GET, new HttpEntity<>(h), String.class));
         }
 
         ResponseEntity<String> postForm(String url, MultiValueMap<String, String> form) {
             HttpHeaders h = new HttpHeaders();
             h.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
-            if (cookie != null) h.add(HttpHeaders.COOKIE, cookie);
+            carry(h);
             return remember(http.exchange(URI.create(url), HttpMethod.POST, new HttpEntity<>(form, h), String.class));
+        }
+
+        private void carry(HttpHeaders h) {
+            String both = java.util.stream.Stream.of(binding, cookie).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.joining("; "));
+            if (!both.isEmpty()) h.add(HttpHeaders.COOKIE, both);
         }
 
         private ResponseEntity<String> remember(ResponseEntity<String> res) {
             for (String c : res.getHeaders().getOrEmpty(HttpHeaders.SET_COOKIE)) {
                 if (c.startsWith(FeSessionCookie.NAME + "=")) cookie = c.substring(0, c.indexOf(';'));
+                if (c.startsWith("idemLoginBind=")) binding = c.substring(0, c.indexOf(';'));
             }
             return res;
         }
@@ -645,5 +661,66 @@ class OidcLoginIntegrationTest extends IntegrationTestBase {
             }
         });
         return t;
+    }
+
+    // ── 2.0 fix-8: 4차 점검 H1 · H2 ─────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("로그인 CSRF: 공격자가 인증만 마친 요청의 복귀 주소를 피해자가 열어도 — 피해자의 세션은 그대로고 공격자의 세션은 심기지 않는다. 시작한 브라우저는 이어 갈 수 있다")
+    void anotherBrowserCannotFinishMyLogin() throws Exception {
+        Browser victim = new Browser();
+        String victimSid = login(victim, "[]", null, "[]").path("sid").asString();
+        String victimCookie = victim.cookie;
+
+        // 공격자: 제 브라우저로 로그인을 시작해(prompt=login) 인증 수단까지 다녀온다 — 복귀 주소를 얻고 따라가지 않는다
+        registryKnows(OTHER_USER);
+        Browser attacker = new Browser();
+        String tx = tx();
+        ResponseEntity<String> entry = attacker.get(local(register(tx, "[\"login\"]", null, "[]")));
+        String toContinue = location(entry);
+        assertThat(toContinue).startsWith(PUBLIC_URL + "/api/v1/handoff/login/continue?req=");
+        assertThat(attacker.binding).as("진입한 브라우저에 묶음 쿠키").startsWith("idemLoginBind=");
+
+        // 피해자가 그 주소를 연다(링크 · 리다이렉트) — 세션 쿠키가 실린다
+        ResponseEntity<String> opened = victim.get(local(toContinue));
+
+        assertThat(opened.getStatusCode().value()).isEqualTo(410);
+        assertThat(opened.getBody()).contains("이 브라우저에서 시작한 로그인이 아닙니다");
+        assertThat(victim.cookie).as("피해자의 세션 쿠키는 그대로다").isEqualTo(victimCookie);
+        assertThat(feSessionService.findBySid(victimSid)).as("피해자의 세션은 끝나지 않았다").isPresent();
+
+        // 시작한 브라우저는 그대로 끝낼 수 있다 — 남이 열어 본 것이 요청을 없애지 않았다
+        ResponseEntity<String> finished = attacker.get(local(toContinue));
+        assertThat(location(finished)).startsWith(CALLBACK + "?tx=" + tx + "&code=");
+    }
+
+    @Test
+    @DisplayName("출처 검사: 프록시 뒤에서 같은 출처의 form 제출(Origin = 공개 주소)은 '다른 출처' 로 읽혀도 통과한다. 남의 출처는 403")
+    void formPostsFromThePublicOriginPassBehindAProxy() throws Exception {
+        // 이 테스트 서버가 보는 주소는 http://localhost:{port} 다 — 공개 주소와 다르다(TLS 를 끝내는 프록시 뒤와 같은 꼴).
+        // JDK 의 HTTP 클라이언트는 Origin 헤더를 조용히 뺀다 — 소켓으로 직접 보낸다(그래서 종전의 테스트가 이 결함을 보지 못했다)
+        for (String path : List.of("/api/v1/handoff/logout", "/api/v1/handoff/login/consent", "/api/v1/handoff/login/local/password")) {
+            assertThat(rawFormPost(path, null)).as(path + " — Origin 없음: 핸들러까지 간다").isNotEqualTo(403);
+            assertThat(rawFormPost(path, PUBLIC_URL)).as(path + " — 공개 주소의 출처: 핸들러까지 간다").isNotEqualTo(403);
+            assertThat(rawFormPost(path, "https://evil.example")).as(path + " — 남의 출처").isEqualTo(403);
+        }
+        assertThat(rawFormPost("/api/v1/handoff/logout", PUBLIC_URL)).as("없는 요청이라는 핸들러의 답").isEqualTo(410);
+    }
+
+    /** form POST 를 소켓으로 직접 보낸다 → 상태 코드. {@code origin} 이 있으면 Origin 헤더로 싣는다 */
+    private int rawFormPost(String path, String origin) throws Exception {
+        byte[] body = "req=no-such-request&tx=no-such-tx".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try (java.net.Socket socket = new java.net.Socket("localhost", port)) {
+            socket.setSoTimeout(10_000);
+            String head = "POST " + path + " HTTP/1.1\r\nHost: localhost:" + port + "\r\n"
+                    + (origin != null ? "Origin: " + origin + "\r\n" : "")
+                    + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n";
+            java.io.OutputStream out = socket.getOutputStream();
+            out.write(head.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            out.write(body);
+            out.flush();
+            String statusLine = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(), java.nio.charset.StandardCharsets.US_ASCII)).readLine();
+            return Integer.parseInt(statusLine.split(" ")[1]);
+        }
     }
 }

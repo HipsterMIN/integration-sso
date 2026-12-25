@@ -51,7 +51,7 @@ compose 는 아래 이름을 `install.env` 에서 읽어 컨테이너에 넘긴�
 |---|---|---|---|---|
 | 에디션 | `IDEM_EDITION` | `global.edition` (+ `values-kr.yaml`) | core | core / kr. hub·registry 이미지 `<tag>-<edition>` |
 | 벤더 SDK(kr) | `IDEM_VENDOR_LIBS_DIR` | 이미지 빌드 시 `--build-context vendor-libs=` | 없음 | OACX·Any-ID SDK jar 디렉터리 |
-| 공개 URL | `IDEM_PUBLIC_URL_GATE` / `_HUB` / `_CONSOLE` | `global.publicUrl.gate/hub/console` | localhost | gate URL = 표준 OIDC 의 issuer(경로 없이, 2.0). hub URL = 1.1 코어 로그인 프런트(`/api/v1/handoff/login`)·FE 세션 바인드가 브라우저를 되돌릴 주소 — 리버스 프록시 뒤에서는 바깥 주소 |
+| 공개 URL | `IDEM_PUBLIC_URL_GATE` / `_HUB` | `global.publicUrl.gate/hub/console` | localhost | gate URL = 표준 OIDC 의 issuer(경로 없이, 2.0). hub URL = 1.1 코어 로그인 프런트(`/api/v1/handoff/login`)·FE 세션 바인드가 브라우저를 되돌릴 주소 — 리버스 프록시 뒤에서는 바깥 주소. **브라우저가 보는 주소와 scheme · 호스트 · 포트가 같아야 한다**: hub 는 로그인 화면의 form 제출을 이 출처에서 온 것만 받고(2.0 fix-8), 쿠키의 `Secure` · `__Host-` 를 이 값의 scheme 에서 정한다. 콘솔의 공개 주소는 Helm 에만 있다(인그레스의 host) — compose 는 콘솔의 주소를 어느 앱에도 넘기지 않는다(종전의 `IDEM_PUBLIC_URL_CONSOLE` 은 hub 의 허용 출처로만 갔고 읽히지 않았다 — 2.0 fix-8 에서 뺐다) |
 | 포트 | `IDEM_PORT_*` | Service 고정 | 8081~ | compose 만 |
 | 시간대 | `IDEM_TZ` | `global.timezone` | Asia/Seoul | 일 단위 제한·점검 시간·파기 스케줄 기준 |
 | 플랫폼 코드 | `IDEM_PLATFORM_CODE` | `global.platformCode` | IDEM | 기관 간 SSO(CAST) sourceAgency |

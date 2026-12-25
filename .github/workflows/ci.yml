@@ -573,7 +573,7 @@ jobs:
             IDEM_PUBLIC_URL_GATE=http://localhost:8081 \
             IDEM_PLATFORM_CODE=IDEM IDEM_PLUGINS_NICE_OACX_ENABLED=false IDEM_PLUGINS_ANYID_ENABLED=false IDEM_PLUGINS_MOCK_AUTH_ENABLED=false \
             IDEM_HUB_KMS_ENABLED=true IDEM_HUB_KMS_PROVIDER=local IDEM_MANAGEMENT_PORT=9090 \
-            CORS_ORIGIN_DEV=http://localhost:3001 CORS_ORIGIN_PROD=http://localhost:3001 SPRING_PROFILES_ACTIVE=prod \
+            SPRING_PROFILES_ACTIVE=prod \
             nohup java -Xmx768m -jar "$(jar idem-hub)" --server.port=8083 > /tmp/idem/hub-prod.log 2>&1 &
           for i in $(seq 1 60); do
             m=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:9090/actuator/health || true)

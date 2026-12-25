@@ -66,10 +66,6 @@ spec:
               value: {{ .Values.global.publicUrl.gate | quote }}
             - name: IDEM_PUBLIC_URL_HUB
               value: {{ .Values.global.publicUrl.hub | quote }}
-            - name: CORS_ORIGIN_DEV
-              value: {{ .Values.global.publicUrl.console | quote }}
-            - name: CORS_ORIGIN_PROD
-              value: {{ .Values.global.publicUrl.console | quote }}
             # KR 벤더 플러그인 — kr 에디션 이미지에만 들어 있다. core 이미지에서는 값과 무관하게 없다
             - name: IDEM_PLUGINS_NICE_OACX_ENABLED
               value: {{ and (eq .Values.global.edition "kr") .Values.plugins.niceOacx | quote }}
