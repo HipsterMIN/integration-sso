@@ -20,6 +20,8 @@
      (2) compose.install.yml 이 `${이름}` 으로 읽어 컨테이너에 넘겨야 한다 — compose 는 environment 에 적힌 것만 넘기므로, 빠지면
      install.env 에 적어도 닿지 않는다(2.0 fix-5 · fix-6: 1.0.1 · 1.1 의 입력값 27개가 그랬다). 일부러 넘기지 않는 것은 I_NOT_PASSED 에 까닭과 함께 둔다.
      (3) compose 의 기본값(`${이름:-값}`)은 앱의 기본값과 같아야 한다 — 설치본이 일부러 다르게 주는 것은 I_INSTALL_OVERRIDES 에 둔다.
+     (4) 2.0 fix-15: 예시 환경 파일(install.env.example)의 값을 적는 줄에 줄 끝 주석이 없어야 한다(--from-env-file 이 값으로 넣는다),
+     compose 의 Redis 는 noeviction 이어야 한다, 관리 콘솔의 nginx 는 X-Forwarded-For 를 덧붙이지 않아야 한다.
 실행: python3 scripts/ci/docs-lint.py   (저장소 루트, 의존성 없음). 줄 끝에 `docs-lint:ignore` 가 있으면 그 줄은 N·E·L 검사에서 뺀다.
 """
 import glob
@@ -200,9 +202,14 @@ I_COMPOSE = 'infra/docker/compose.install.yml'
 I_NOT_PASSED = {
     'DB_SSLMODE': 'compose 안의 PostgreSQL 은 TLS 가 없다 — disable 로 고정',
     'IDEM_HUB_AUDIT_WAL_DIR': 'compose 는 볼륨 경로로 고정',
+    # 2.0 fix-15: 종전에는 provider 만 바꿀 수 있었고 vault 를 고르면 뜨지 않았다(VAULT_* 를 넘기는 길이 없다) — Vault 는 Helm 에서 쓴다
+    'IDEM_GATE_KMS_PROVIDER': 'compose 는 로컬 마스터 키 KMS 로 고정',
 }
-# 설치본이 앱의 기본값과 다르게 주는 것 — 설치본이 켜는 기능(2g)과 Vault 없이 뜨게 하는 로컬 KMS
-I_INSTALL_OVERRIDES = {'IDEM_GATE_ISSUER_ENABLED', 'IDEM_HUB_LOCAL_LOGIN_ENABLED', 'IDEM_HUB_KMS_PROVIDER'}
+# 설치본이 앱의 기본값과 다르게 주는 것 — 설치본이 켜는 기능(2g)
+I_INSTALL_OVERRIDES = {'IDEM_GATE_ISSUER_ENABLED', 'IDEM_HUB_LOCAL_LOGIN_ENABLED'}
+# 예시 환경 파일 — 값을 적는 줄(주석으로 둔 선택 입력값도)에 줄 끝 주석을 두지 않는다(2.0 fix-15, 4차 점검 M14):
+# kubectl create secret --from-env-file 은 줄 끝 주석을 값으로 넣고, 문서의 완료 판정은 `KEY=   # 생성 …` 꼴의 빈 줄을 보지 못했다
+I_ENV_EXAMPLE = 'infra/docker/install.env.example'
 
 compose_text = '\n'.join(re.sub(r'(^|\s)#.*$', '', l) for l in read(I_COMPOSE).split('\n'))   # 주석은 뺀다 — 주석에 나온 이름은 넘기는 것이 아니다
 compose_vars: dict[str, tuple[str, str]] = {}
@@ -255,6 +262,19 @@ for n in I_NOT_PASSED:
 for n, (op, default) in sorted(compose_vars.items()):
     if op == ':-' and app_defaults.get(n) and default not in app_defaults[n] and n not in I_INSTALL_OVERRIDES:
         err(I_COMPOSE, find_line(I_COMPOSE, '${' + n), f'[I] {n} 의 compose 기본값 "{default}" 가 앱의 기본값 {sorted(app_defaults[n])} 과 다르다')
+# 설치본의 고정값 — 조용히 되돌아가면 안 되는 둘(2.0 fix-15, 4차 점검):
+#  · compose 의 Redis 는 밀어내지 않는다. Idem 은 Redis 에 상태(세션과 그 색인 · 1회용 값)를 둔다 — 밀어내는 정책은 그것을 조용히 지운다
+#  · 관리 콘솔의 nginx 는 X-Forwarded-For 를 받은 그대로 넘긴다. 덧붙이면 관리 API 로 가는 길만 프록시가 한 겹 더 많아진다
+if 'maxmemory' in compose_text and '--maxmemory-policy noeviction' not in compose_text:
+    err(I_COMPOSE, find_line(I_COMPOSE, 'maxmemory'), '[I] compose 의 Redis 는 --maxmemory-policy noeviction 이어야 한다 — 밀어내는 정책은 세션의 색인 · 1회용 값을 조용히 지운다')
+I_CONSOLE_NGINX = 'idem-console-admin/nginx/default.conf'
+nginx_text = '\n'.join(l for l in read(I_CONSOLE_NGINX).split('\n') if not l.lstrip().startswith('#'))
+if '$proxy_add_x_forwarded_for' in nginx_text:
+    err(I_CONSOLE_NGINX, find_line(I_CONSOLE_NGINX, 'proxy_add_x_forwarded_for'),
+        '[I] 관리 콘솔의 nginx 는 X-Forwarded-For 를 그대로 넘긴다($http_x_forwarded_for) — 덧붙이면 겹 수 하나로 공개 경로와 관리 경로를 함께 맞출 수 없다')
+for i, l in enumerate(read(I_ENV_EXAMPLE).split('\n'), 1):
+    if re.match(r'^#?[A-Z][A-Z0-9_]*=.*\s#', l):
+        err(I_ENV_EXAMPLE, i, '[I] 값을 적는 줄에 줄 끝 주석이 있다 — 설명은 윗줄로 올린다(--from-env-file 이 주석을 값으로 넣는다)')
 n_inputs = len(input_names)
 
 # ── 운영 문서 집합 (E·N·L)─────────────────────────────────────────────

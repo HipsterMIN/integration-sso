@@ -4,13 +4,15 @@ Idem {{ .Chart.AppVersion }} — 에디션 {{ .Values.global.edition }} — 릴�
   SSO(gate, 표준 OIDC issuer)   : {{ .Values.global.publicUrl.gate }}   (경로 없이 — client_id 는 서비스 코드)
   hub                          : {{ .Values.global.publicUrl.hub }}
   관리 콘솔                     : {{ .Values.global.publicUrl.console }}
-{{- if not .Values.ingress.enabled }}
-  (ingress.enabled=false — 위 주소로 트래픽을 보내는 Ingress/LB 는 따로 만든다)
+{{- if .Values.ingress.enabled }}
+  (gate · hub 의 host 는 공개 경로만 넘긴다 — ingress.paths. 관리 API 는 관리 콘솔의 host 로만 닿는다)
+{{- else }}
+  (ingress.enabled=false — 위 주소로 트래픽을 보내는 Ingress/LB 는 따로 만든다. 넘길 경로는 차트 README 의 "Ingress — 공개 경로만")
 {{- end }}
 
 확인
   kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
-  kubectl -n {{ .Release.Namespace }} port-forward svc/idem-hub 8083:8083 &  curl -s localhost:8083/actuator/health
+  kubectl -n {{ .Release.Namespace }} port-forward deploy/idem-hub {{ .Values.appDefaults.managementPort }}:{{ .Values.appDefaults.managementPort }} &  curl -s localhost:{{ .Values.appDefaults.managementPort }}/actuator/health   # actuator 는 관리 포트에만 있다
   curl -s {{ .Values.global.publicUrl.gate }}/.well-known/openid-configuration | jq .issuer
 
 첫 관리자 로그인 (docs/admin-auth.md, scripts/lib/admin-login.sh)

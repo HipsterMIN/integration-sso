@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.hub.config;
 
 import io.github.hipstermin.idem.common.json.JsonMappers;
+import io.github.hipstermin.idem.common.redis.RedisEvictionPolicyCheck;
 import io.github.hipstermin.idem.hub.broker.provider.ProviderConfig;
 import java.time.Duration;
 import org.springframework.cache.annotation.EnableCaching;
@@ -26,6 +27,12 @@ import tools.jackson.databind.ObjectMapper;
 @EnableCaching
 @Configuration
 public class RedisConfig {
+
+    /** 기동 때 Redis 의 밀어내기 정책을 본다 — 세션과 그 색인은 밀려나면 안 된다(2.0 fix-15). 알리기만 한다. */
+    @Bean
+    public RedisEvictionPolicyCheck redisEvictionPolicyCheck(RedisConnectionFactory factory) {
+        return new RedisEvictionPolicyCheck(factory);
+    }
 
     /**
      * 범용 RedisTemplate (String key, Object value)

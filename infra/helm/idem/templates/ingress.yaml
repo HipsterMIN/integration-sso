@@ -1,23 +1,35 @@
 {{- /*
-Ingress — 호스트는 global.publicUrl 에서 뽑는다.
+Ingress — 호스트는 global.publicUrl 에서 뽑는다. 호스트마다 Ingress 하나다(2.0 fix-15 — 4차 적대적 점검 M13).
   gate    : 기관 브라우저·RP 가 보는 SSO 주소 (표준 OIDC 의 issuer — 발급 엔드포인트가 여기에 있다)
   hub     : 로그인 프런트·Handoff·브로커 콜백 등 hub 공개 API
-  console : 관리 콘솔 (관리자만 — annotations 로 IP 제한 권장)
+  console : 관리 콘솔 (관리자만 — ingress.hostAnnotations.console 로 IP 제한 권장). 관리 API 는 콘솔의 nginx 가 hub 로 넘긴다
+
+gate · hub 는 **공개 경로만** 넘긴다(ingress.paths). 종전에는 host 마다 "/" 하나여서 관리 API(/api/v1/admin)와 내부 API
+(/api/internal · /api/v1/internal)가 공개 host 로 닿았다 — 콘솔 host 에 IP 제한을 걸어도 관리 API 는 hub host 로 열려 있었다.
+annotations 는 세 host 에 함께, hostAnnotations.<host> 는 그 host 에만 붙는다(같은 이름이면 host 의 것이 이긴다).
 */ -}}
 {{- if .Values.ingress.enabled }}
+{{- $root := . }}
 {{- $ing := .Values.ingress }}
+{{- $paths := $ing.paths | default dict }}
+{{- $hubPaths := $paths.hub | default list }}
+{{- if eq (.Values.global.edition | default "core") "kr" }}{{ $hubPaths = concat $hubPaths ($paths.hubKr | default list) }}{{ end }}
 {{- $hosts := list }}
-{{- if .Values.gate.enabled }}{{ $hosts = append $hosts (dict "host" (include "idem.host" .Values.global.publicUrl.gate) "svc" "idem-gate" "port" 8081) }}{{ end }}
-{{- if .Values.hub.enabled }}{{ $hosts = append $hosts (dict "host" (include "idem.host" .Values.global.publicUrl.hub) "svc" "idem-hub" "port" 8083) }}{{ end }}
-{{- if .Values.consoleAdmin.enabled }}{{ $hosts = append $hosts (dict "host" (include "idem.host" .Values.global.publicUrl.console) "svc" "idem-console-admin" "port" 80) }}{{ end }}
+{{- if .Values.gate.enabled }}{{ $hosts = append $hosts (dict "key" "gate" "host" (include "idem.host" .Values.global.publicUrl.gate) "svc" "idem-gate" "port" 8081 "paths" ($paths.gate | default list)) }}{{ end }}
+{{- if .Values.hub.enabled }}{{ $hosts = append $hosts (dict "key" "hub" "host" (include "idem.host" .Values.global.publicUrl.hub) "svc" "idem-hub" "port" 8083 "paths" $hubPaths) }}{{ end }}
+{{- if .Values.consoleAdmin.enabled }}{{ $hosts = append $hosts (dict "key" "console" "host" (include "idem.host" .Values.global.publicUrl.console) "svc" "idem-console-admin" "port" 80 "paths" (list "/")) }}{{ end }}
+{{- range $hosts }}
+{{- if not .paths }}{{ fail (printf "ingress.paths.%s 가 비어 있다 — 공개할 경로를 적는다(전부 내보내려면 [\"/\"] 를 명시한다)" .key) }}{{ end }}
+{{- $annotations := merge (dict) (index ($ing.hostAnnotations | default dict) .key | default dict) ($ing.annotations | default dict) }}
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: idem
-  namespace: {{ .Release.Namespace }}
+  name: idem-{{ .key }}
+  namespace: {{ $root.Release.Namespace }}
   labels:
-    {{- include "idem.labels" . | nindent 4 }}
-  {{- with $ing.annotations }}
+    {{- include "idem.labels" $root | nindent 4 }}
+  {{- with $annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
@@ -29,21 +41,23 @@ spec:
   tls:
     - secretName: {{ $ing.tlsSecretName }}
       hosts:
-        {{- range $hosts }}
         - {{ .host }}
-        {{- end }}
   {{- end }}
   rules:
-    {{- range $hosts }}
     - host: {{ .host }}
       http:
         paths:
-          - path: /
-            pathType: Prefix
+          {{- $svc := .svc }}{{ $port := .port }}
+          {{- range .paths }}
+          - path: {{ . }}
+            {{- /* ingress-nginx 의 경로 검사(strict-validate-path-type)는 Prefix · Exact 의 경로에 영숫자 · "-" · "_" · "/" 만 받는다 —
+                   "/.well-known" 은 거절된다(K8s 리허설이 잡았다). 그런 경로는 ImplementationSpecific 으로 낸다(ingress-nginx 는 접두 일치로 다룬다). */}}
+            pathType: {{ if regexMatch "^/[A-Za-z0-9_/-]*$" . }}Prefix{{ else }}ImplementationSpecific{{ end }}
             backend:
               service:
-                name: {{ .svc }}
+                name: {{ $svc }}
                 port:
-                  number: {{ .port }}
-    {{- end }}
+                  number: {{ $port }}
+          {{- end }}
+{{- end }}
 {{- end }}

@@ -64,6 +64,7 @@ public class LocalLoginService {
     static final String TOO_MANY = "이 로그인으로 너무 많이 시도했습니다. 처음부터 다시 시도하세요.";
     static final String CHANGED = "그사이 이 계정의 비밀번호나 2단계 인증이 바뀌었습니다. 처음부터 다시 로그인하세요.";
     static final String TEMP_EXPIRED = "임시 비밀번호의 유효 기간이 지났습니다. 관리자에게 새 임시 비밀번호를 요청하세요.";
+    static final String MFA_UNREADABLE = "이 계정의 2단계 인증 정보를 읽을 수 없습니다. 관리자에게 2단계 초기화를 요청하세요.";
     static final String ENROLL_CLOSED = "2단계 인증이 필요하지만 등록할 수 있는 기간이 지났습니다. 관리자에게 2단계 초기화를 요청하세요.";
     /** 해시를 계산할 차례를 기다리는 시간 — 넘으면 "잠시 뒤 다시" 로 답한다. */
     static final long HASH_WAIT_MS = 2_000;
@@ -298,7 +299,19 @@ public class LocalLoginService {
         Lockout lockout = props.lockout();
         int attempts = logins.reserveAttempt(account.getAccountId(), now);
         if (attempts == 0 || attempts > lockout.maxAttempts()) return overLimit(tx, account, attempts, lockout, ip, now);
-        String secret = sealer.open(sealed);
+        String secret;
+        try {
+            secret = sealer.open(sealed);
+        } catch (RuntimeException e) {
+            // 봉인을 열지 못한다 — 봉인 키(IDEM_HUB_ADMIN_SECRET_KEY)가 바뀌었다. 종전에는 이 걸음이 500 이었다(4차 점검 — fix-15).
+            // 이용자의 잘못이 아니므로 실패로 세지 않는다. 다시 등록하게 열지도 않는다 — 관리자가 2단계를 초기화해야 한다
+            logins.releaseAttempt(account.getAccountId(), now);
+            log.error("[LocalLogin] 2단계 비밀의 봉인을 열지 못했다 — 봉인 키(IDEM_HUB_ADMIN_SECRET_KEY)가 바뀌었는가. accountId={} 관리자가 이 계정의 "
+                    + "2단계를 초기화해야 한다(관리 콘솔 · POST /api/v1/admin/local-accounts/{id}/reset-mfa): {}", account.getAccountId(), e.toString());
+            record(ACTION_MFA_FAILED, false, account, ip, "totp secret unreadable");
+            txs.delete(txId);
+            return gone(txId, MFA_UNREADABLE);
+        }
         TotpCodes totp = props.totp();
         OptionalLong step = totp.matchedStep(secret, code == null ? null : code.trim(), now);
         if (step.isEmpty()) {

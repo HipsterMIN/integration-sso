@@ -24,10 +24,19 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      # 2.0 fix-15 (4차 점검): 이 Pod 만 보안 컨텍스트가 없었다. nginx 의 master 는 root 로 떠서 80 포트를 열고 worker 를 nginx 사용자로 낮춘다 —
+      # 그에 쓰는 권한 넷만 남기고 나머지는 버린다(이미지를 그대로 둔 채 확인한 최소 집합). 권한 상승은 막는다
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: nginx
           image: {{ include "idem.image" (dict "root" . "image" $c.image "edition" false) }}
           imagePullPolicy: {{ .Values.appDefaults.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "SETGID", "SETUID", "NET_BIND_SERVICE"]
           ports:
             - { name: http, containerPort: 80 }
           readinessProbe:

@@ -203,6 +203,13 @@ prod/stage 에서 **반드시 true** 여야 하는 것: `IDEM_HUB_AUDIT_DB_ENABL
 
 **표준 OIDC(OIDC_RP) 경로 (2.0 — gate 가 발급한다)**: 기관 RP 의 콜백에 `error=access_denied` 가 오면 `error_description` 첫 토큰이 위 코드다(정책 거부 — 로그인에서 판정한다). `temporarily_unavailable`(콜백의 오류 또는 토큰 엔드포인트의 503)은 gate 가 hub 의 내부 API(`/api/internal/v1/oidc/**`)에 닿지 못했거나 Redis 가 내려간 것이다 — gate 의 로그(`idem.gate.issuer` 패키지)와 hub 로그 `[OidcLogin]` · `[OidcAccess]` 를 본다. 토큰 요청이 전부 `401 invalid_client` 면 그 서비스의 client secret 을 발급하지 않았거나 회전 뒤 옛 값을 쓰는 것이다(콘솔 서비스 상세 → 표준 OIDC client). 발급 엔진의 사건(발급 · 거절 · refresh 재사용 · 폐기 · Back-Channel 결과)은 감사의 `OIDC` 범주에 남는다.
 
+### 3.5 Redis — 밀어내지 않는다 (2.0)
+
+Idem 은 Redis 에 캐시가 아니라 **상태**를 둔다: 세션과 그 색인, 1회용 값(내부 서명 · 로그인 왕복 · TOTP 코드의 재사용 방지), 요청 한도의 계수, 폴링 위치. Redis 는 `maxmemory-policy noeviction` 으로 둔다(compose 설치본의 기본 — 2.0 fix-15. 종전 `allkeys-lru`). 밀어내는 정책이면 메모리가 찼을 때 Redis 가 그것을 조용히 지운다 — 세션의 색인이 세션보다 먼저 지워지면 계정을 꺼도 그 세션이 끝나지 않고, 1회용 값이 지워지면 같은 요청이 다시 통한다. 바깥 Redis(Helm)가 밀어내는 정책이면 hub · gate 가 기동 때 WARN 으로 알린다(`Redis 의 밀어내기 정책이 … 다`).
+
+- **살핀다**: `docker exec idem-redis redis-cli info memory | grep -E 'used_memory_human|maxmemory_human|maxmemory_policy'`. `used_memory` 가 `maxmemory`(설치본 512MB)의 80% 를 넘으면 늘린다.
+- **차면**: 쓰기가 실패한다 — 새 로그인과 세션 갱신이 오류(5xx)로 끝나고, 로그에 Redis 의 `OOM command not allowed` 가 남는다. 있는 세션은 남고, 만료가 지나면 자리가 난다. 정책을 밀어내는 쪽으로 바꾸지 않는다 — `maxmemory` 를 늘린다(`redis-cli config set maxmemory 1gb`, compose 의 `command` 도 함께).
+
 ## 4. 데이터베이스 운영
 
 ### 4.1 Q-IM (PostgreSQL, 스키마 `qim` — D1 부터. 종전 MariaDB 는 이관 대상)

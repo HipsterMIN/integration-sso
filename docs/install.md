@@ -164,6 +164,17 @@ issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 g
 
 - [ ] `IDEM_PLUGINS_MOCK_AUTH_ENABLED=false` — 그리고 `IDEM_SPRING_PROFILE` 을 지워 `prod` 로(Mock 이 켜진 채 `prod` 면 hub 가 기동을 거부한다)
 - [ ] `IDEM_PUBLIC_URL_HUB/GATE` 를 실제 공개 주소(리버스 프록시·TLS)로. **브라우저가 보는 주소와 scheme · 호스트 · 포트가 같아야 한다** — hub 는 로그인 화면의 form 제출을 이 출처에서 온 것만 받고(다르면 403), 쿠키의 `Secure` 와 `__Host-` 도 이 값의 scheme 에서 정한다. 앱 포트는 127.0.0.1 바인딩이므로 프록시가 필요하다. 관리 콘솔(3001)은 관리자 망에만 공개하고, TLS 뒤에 둔다(관리 세션 쿠키가 Secure). **리버스 프록시는 `/actuator` 를 밖으로 내보내지 않는다** — compose 는 actuator 가 앱 포트에 같이 있다(Helm 은 관리 포트 9090 으로 분리). 앱은 기본 `prod` 프로파일(`IDEM_SPRING_PROFILE`)로 떠서 health 상세·flyway 가 비노출이지만 `metrics`·`prometheus` 는 열려 있다
+- [ ] **`IDEM_TRUSTED_PROXIES` 를 프록시의 겹 수로**(보통 1) — 공개 URL 을 바꿀 때 함께 바꾼다. 0 으로 두면 모든 요청이 프록시의 주소로 세어진다: 주소당 요청 한도가 전체의 한도가 되고, 감사에 남는 주소가 전부 같다(공개 URL 이 https 인데 0 이면 hub · gate 가 기동 때 WARN). 프록시는 `X-Forwarded-For` 에 요청을 보낸 쪽의 주소를 붙여야 한다(nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) — 붙이지 않는 프록시 뒤에서 겹 수를 적으면 요청이 주소를 지어낸다. `docs/install-inputs.md` §4
+- [ ] **프록시는 공개 경로만 넘긴다**(2.0 — Helm 차트의 Ingress 와 같은 표):
+
+  | 공개 host | 넘기는 경로(앞머리) | 보낼 곳 |
+  |---|---|---|
+  | gate(`IDEM_PUBLIC_URL_GATE`) | `/oauth2` · `/userinfo` · `/.well-known` · `/connect/logout` · `/oidc/login/callback` | `127.0.0.1:8081` |
+  | hub(`IDEM_PUBLIC_URL_HUB`) | `/api/v1/handoff` · `/api/v1/agency` · `/api/v1/fe-session` · `/api/v1/slo` · `/api/v1/auth` · `/api/v1/broker` (KR 에디션은 `/api/v1/anyid` · `/api/v1/conversion` · `/api/v1/member` 도) | `127.0.0.1:8083` |
+  | 관리 콘솔(관리자 망에만) | `/` — 관리 API(`/api/v1/admin`)는 콘솔의 nginx 가 hub 로 넘긴다 | `127.0.0.1:3001` |
+
+  **넘기지 않는 것**: hub 의 `/api/v1/admin`(관리 API — 콘솔 host 로만) · `/api/internal` 과 gate 의 `/api/v1/internal`(gate ↔ hub 내부 API — 서명 없이는 401 이지만 밖에 낼 까닭이 없다) · `/actuator` · registry(8082) · authz(8086) · PostgreSQL. hub 를 통째로(`/`) 넘기면 관리자 로그인이 공개 host 로 열린다 — 콘솔 host 에 건 IP 제한이 관리 API 를 덮지 못한다(4차 적대적 점검 M13)
+- [ ] Redis 를 바깥 것으로 바꿨다면 밀어내지 않게 둔다(`maxmemory-policy noeviction`) — Idem 은 Redis 에 세션과 그 색인 · 1회용 값을 둔다. 이 설치본의 Redis 는 그렇게 뜬다(512MB). 차면 쓰기가 실패하므로 사용량을 감시한다
 - [ ] `IDEM_PUBLIC_URL_GATE` 를 바꿨으면 gate·hub 를 함께 재기동한다 — 표준 OIDC 의 issuer 가 이 값이다. 이미 나간 토큰의 `iss` 와 달라지므로 기관 RP 의 issuer 설정도 함께 바꾼다. 기관 OIDC client 의 redirect URI 는 프로파일(`protocol.oidc.redirectUris`)로 관리한다
 - [ ] (S7) 부트스트랩 관리자의 첫 로그인(비밀번호 변경·2단계 등록)을 마쳤고, `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` 는 더 쓰이지 않는다(관리자가 있으면 무시된다). 운영 관리자는 인증 앱을 쓴다 — `admin-login.sh` 의 비밀 파일은 설치 확인용
 - [ ] (S7) 관리자 계정을 역할별로 나눈다(`SYSTEM_ADMIN` 최소 2명 — 한 명이 2단계를 잃으면 다른 한 명이 `reset-mfa`, `POLICY_ADMIN`, `AUDITOR`). `IDEM_HUB_ADMIN_COOKIE_SECURE=true`, `IDEM_HUB_ADMIN_MFA_REQUIRED=true` 가 기본이며 `prod`/`stage` 에서 false 면 기동 거부

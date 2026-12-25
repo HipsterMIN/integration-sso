@@ -12,7 +12,9 @@
 #
 # 환경 (전부 선택):
 #   CLUSTER=kind|existing     kind(기본): 클러스터를 만든다. existing: 현재 kubeconfig 컨텍스트를 쓴다 — Ingress 컨트롤러가 있고 HOST_* 가 그 주소로 풀려야 한다
-#   KIND_CLUSTER=idem-rehearsal  HTTP_PORT=80  HTTPS_PORT=443   (kind) 호스트 포트 — 80/443 이 막혀 있으면 8080/8443 같은 값으로
+#   KIND_CLUSTER=idem-rehearsal  HTTP_PORT=80  HTTPS_PORT=443   (kind) 호스트 포트. 적지 않았는데 80/443 을 누가 쥐고 있으면 누구인지 남기고
+#                                   빈 포트(8080/8443 부터)로 넘어간다 — 고른 값은 OUT_DIR/ports.env 에 적어 다음 단계가 같은 값을 쓴다.
+#                                   적은 값이 막혀 있으면 넘어가지 않고 실패한다(2.0 fix-15: CI 러너가 443 을 쥔 채 오는 일이 있었다)
 #   INGRESS_NGINX_MANIFEST=<URL|파일>  kind 용 ingress-nginx 매니페스트 (기본 controller-v1.12.1, 폐쇄망은 파일로)
 #   NS=idem  RELEASE=idem
 #   IMAGES=local|archive|registry   local(기본): 로컬 docker 이미지를 kind 에 싣는다 (idem-gate:$IMAGE_TAG, idem-hub:$IMAGE_TAG-core …)
@@ -35,6 +37,7 @@ CHART="$ROOT/infra/helm/idem"
 
 CLUSTER="${CLUSTER:-kind}"
 KIND_CLUSTER="${KIND_CLUSTER:-idem-rehearsal}"
+PORTS_GIVEN=0; { [ -n "${HTTP_PORT:-}" ] || [ -n "${HTTPS_PORT:-}" ]; } && PORTS_GIVEN=1
 HTTP_PORT="${HTTP_PORT:-80}"
 HTTPS_PORT="${HTTPS_PORT:-443}"
 INGRESS_NGINX_MANIFEST="${INGRESS_NGINX_MANIFEST:-https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.1/deploy/static/provider/kind/deploy.yaml}"
@@ -52,14 +55,62 @@ OUT_DIR="${OUT_DIR:-/tmp/idem-rehearsal}"
 KEEP="${KEEP:-0}"
 HELM_TIMEOUT="${HELM_TIMEOUT:-12m}"
 
-PORT_SUFFIX=""; [ "$HTTPS_PORT" != "443" ] && PORT_SUFFIX=":$HTTPS_PORT"
-GATE_PUBLIC="https://$HOST_GATE$PORT_SUFFIX"
-HUB_PUBLIC="https://$HOST_HUB$PORT_SUFFIX"
-CONSOLE_PUBLIC="https://$HOST_CONSOLE$PORT_SUFFIX"
-
 mkdir -p "$OUT_DIR/logs"
 LOGS="$OUT_DIR/logs"
 TIMINGS="$OUT_DIR/timings.txt"
+
+# ── 호스트 포트 (kind) ────────────────────────────────────────────────────
+# kind 노드의 80/443 을 호스트 포트로 낸다. 그 포트를 다른 것이 쥐고 있으면 클러스터가 만들어지지 않는다
+# ("failed to bind host port 0.0.0.0:443/tcp: address already in use" — CI 러너에서 간헐적으로 났다).
+port_busy() {   # 0 = 누가 듣고 있다
+  local p=$1
+  if command -v ss >/dev/null 2>&1; then [ -n "$(ss -Hltn "sport = :$p" 2>/dev/null)" ] && return 0; fi
+  (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null && return 0
+  return 1
+}
+port_holder() {   # 그 포트를 누가 쥐고 있는지 — 잡 출력에 남긴다(프로세스 이름은 root 여야 보인다)
+  local p=$1
+  { sudo -n ss -Hltnp "sport = :$p" 2>/dev/null || ss -Hltnp "sport = :$p" 2>/dev/null || true; } | sed 's/^/      /'
+  docker ps --format '{{.Names}}\t{{.Ports}}' 2>/dev/null | grep -E "[:.]$p->" | sed 's/^/      docker: /' || true
+}
+free_port() {   # 그 값부터 위로 빈 포트 하나
+  local p=$1 i
+  for i in $(seq 0 40); do port_busy $((p + i)) || { echo $((p + i)); return 0; }; done
+  return 1
+}
+choose_ports() {
+  [ "$CLUSTER" = kind ] || return 0
+  if [ -f "$OUT_DIR/ports.env" ] && kind get clusters 2>/dev/null | grep -qx "$KIND_CLUSTER"; then
+    # 이미 만든 클러스터 — 그때 고른 포트를 쓴다(단계를 나눠 부를 때)
+    # shellcheck disable=SC1091
+    . "$OUT_DIR/ports.env"
+    return 0
+  fi
+  kind get clusters 2>/dev/null | grep -qx "$KIND_CLUSTER" && return 0     # 재사용 — 적은 값(이나 기본값)이 그 클러스터의 포트다
+  local name p alt
+  for name in HTTP_PORT HTTPS_PORT; do
+    p=${!name}
+    port_busy "$p" || continue
+    echo "  ⚠ 호스트 포트 $p 을(를) 이미 쥐고 있다:" >&2
+    port_holder "$p" >&2
+    if [ "$PORTS_GIVEN" = 1 ]; then
+      echo "  ❌ $name=$p 이 막혀 있다 — 다른 값을 주거나 그 포트를 비운다" >&2; exit 1
+    fi
+    alt=$(free_port $((p + 8000))) || { echo "  ❌ 빈 포트를 찾지 못했다($((p + 8000)) 부터)" >&2; exit 1; }
+    echo "  → $name=$alt 로 넘어간다(공개 주소에 포트가 붙는다)" >&2
+    printf -v "$name" '%s' "$alt"
+  done
+  printf 'HTTP_PORT=%s\nHTTPS_PORT=%s\n' "$HTTP_PORT" "$HTTPS_PORT" > "$OUT_DIR/ports.env"
+}
+choose_ports
+
+set_public_urls() {   # 공개 주소 — 호스트 포트가 443 이 아니면 포트가 붙는다
+  PORT_SUFFIX=""; [ "$HTTPS_PORT" != "443" ] && PORT_SUFFIX=":$HTTPS_PORT"
+  GATE_PUBLIC="https://$HOST_GATE$PORT_SUFFIX"
+  HUB_PUBLIC="https://$HOST_HUB$PORT_SUFFIX"
+  CONSOLE_PUBLIC="https://$HOST_CONSOLE$PORT_SUFFIX"
+}
+set_public_urls
 
 say()  { echo; echo "━━ $*"; }
 ok()   { echo "  ✅ $*"; }
@@ -140,9 +191,24 @@ phase_up() {
     if kind get clusters 2>/dev/null | grep -qx "$KIND_CLUSTER"; then
       ok "kind 클러스터 $KIND_CLUSTER 가 이미 있다 — 재사용"
     else
-      sed -e "s/\${KIND_CLUSTER}/$KIND_CLUSTER/" -e "s/\${HTTP_PORT}/$HTTP_PORT/" -e "s/\${HTTPS_PORT}/$HTTPS_PORT/" "$HERE/kind-config.yaml" > "$OUT_DIR/kind-config.yaml"
-      kind create cluster --config "$OUT_DIR/kind-config.yaml" --wait 120s
+      kind_config() { sed -e "s/\${KIND_CLUSTER}/$KIND_CLUSTER/" -e "s/\${HTTP_PORT}/$HTTP_PORT/" -e "s/\${HTTPS_PORT}/$HTTPS_PORT/" "$HERE/kind-config.yaml" > "$OUT_DIR/kind-config.yaml"; }
+      kind_config
+      if ! kind create cluster --config "$OUT_DIR/kind-config.yaml" --wait 120s; then
+        # 살필 때는 비어 있던 포트를 그 사이에 누가 쥐었거나, 듣지 않고 쥐고만 있다 — 누구인지 남기고 다른 포트로 한 번 더 만든다
+        echo "  ⚠ kind 클러스터를 만들지 못했다. 호스트 포트 $HTTP_PORT/$HTTPS_PORT 를 쥔 것:" >&2
+        port_holder "$HTTP_PORT" >&2; port_holder "$HTTPS_PORT" >&2
+        [ "$PORTS_GIVEN" = 0 ] || fail "kind create cluster 실패 (HTTP_PORT/HTTPS_PORT 를 적어 주었으므로 다른 포트로 넘어가지 않는다)"
+        kind delete cluster --name "$KIND_CLUSTER" >/dev/null 2>&1 || true
+        HTTP_PORT=$(free_port $(( HTTP_PORT < 1024 ? HTTP_PORT + 8000 : HTTP_PORT + 1 ))) || fail "빈 포트를 찾지 못했다"
+        HTTPS_PORT=$(free_port $(( HTTPS_PORT < 1024 ? HTTPS_PORT + 8000 : HTTPS_PORT + 1 ))) || fail "빈 포트를 찾지 못했다"
+        printf 'HTTP_PORT=%s\nHTTPS_PORT=%s\n' "$HTTP_PORT" "$HTTPS_PORT" > "$OUT_DIR/ports.env"
+        set_public_urls
+        echo "  → 호스트 포트 $HTTP_PORT/$HTTPS_PORT 로 다시 만든다" >&2
+        kind_config
+        kind create cluster --config "$OUT_DIR/kind-config.yaml" --wait 120s || fail "kind create cluster 실패 (다른 포트로도)"
+      fi
       ok "kind 클러스터 $KIND_CLUSTER (host $HTTP_PORT/$HTTPS_PORT → node 80/443)"
+      [ "$HTTPS_PORT" = 443 ] || echo "  ℹ 호스트 포트 443 이 막혀 있어 $HTTPS_PORT 로 올렸다 — 공개 주소: $GATE_PUBLIC"
     fi
     kubectl config use-context "kind-$KIND_CLUSTER" >/dev/null
     kubectl apply -f "$INGRESS_NGINX_MANIFEST" > "$LOGS/ingress-nginx-apply.txt"
@@ -244,8 +310,22 @@ check_release() {   # check_release <기대 리비전> <기대 프로파일>
   # 1.0.1 M7: Service 는 앱 포트만 — 관리 포트 9090 은 밖으로 나가지 않는다
   local ports; ports=$(kc get svc idem-hub -o jsonpath='{.spec.ports[*].port}')
   [ "$ports" = "8083" ] && ok "Service idem-hub 포트 = $ports (관리 포트 9090 비노출)" || fail "Service idem-hub 포트: $ports"
-  local hosts; hosts=$(kc get ingress idem -o jsonpath='{.spec.rules[*].host}')
-  [ "$hosts" = "$HOST_GATE $HOST_HUB $HOST_CONSOLE" ] && ok "Ingress 호스트: $hosts (TLS $(kc get ingress idem -o jsonpath='{.spec.tls[0].secretName}'))" || fail "Ingress 호스트: $hosts"
+  # 2.0 fix-15 (4차 점검 M13): host 마다 Ingress 하나 — gate · hub 는 공개 경로만 넘긴다
+  local hosts; hosts=$(kc get ingress idem-gate idem-hub idem-console -o jsonpath='{.items[*].spec.rules[*].host}')
+  [ "$hosts" = "$HOST_GATE $HOST_HUB $HOST_CONSOLE" ] && ok "Ingress 호스트: $hosts (TLS $(kc get ingress idem-hub -o jsonpath='{.spec.tls[0].secretName}'))" || fail "Ingress 호스트: $hosts"
+  local hubpaths; hubpaths=$(kc get ingress idem-hub -o jsonpath='{.spec.rules[0].http.paths[*].path}')
+  case " $hubpaths " in *" / "*|*"/api/v1/admin"*|*"/api/internal"*) fail "hub 의 Ingress 가 관리 · 내부 경로를 넘긴다: $hubpaths";; *) ok "hub 의 Ingress 는 공개 경로만: $hubpaths";; esac
+}
+
+# 공개 host 로는 관리 API · 내부 API 가 닿지 않는다(Ingress 가 넘기지 않는다 — 404). 관리 API 는 콘솔 host 로만 닿는다(인증 없이는 401)
+public_surface() {
+  local code u
+  for u in "$HUB_PUBLIC/api/v1/admin/services" "$HUB_PUBLIC/api/internal/v1/oidc/clients/X" "$GATE_PUBLIC/api/v1/internal/oidc/session-end" "$HUB_PUBLIC/actuator/health" "$GATE_PUBLIC/actuator/health"; do
+    code=$(curl -s --cacert "$OUT_DIR/ca.crt" -o /dev/null -w '%{http_code}' "$u")
+    [ "$code" = 404 ] && ok "공개 host 로 닿지 않는다: ${u#https://} → 404" || fail "공개 host 가 넘긴다: $u → $code"
+  done
+  code=$(curl -s --cacert "$OUT_DIR/ca.crt" -o /dev/null -w '%{http_code}' "$CONSOLE_PUBLIC/api/v1/admin/services")
+  [ "$code" = 401 ] && ok "관리 API 는 콘솔 host 로 닿는다(인증 없이 401): ${CONSOLE_PUBLIC#https://}/api/v1/admin" || fail "콘솔 host 의 관리 API 가 $code"
 }
 
 mgmt_health() {   # 관리 포트(9090) health — Ready Pod 에 port-forward 로
@@ -317,8 +397,10 @@ phase_smoke() {
   [ "$code" = 200 ] && ok "관리 콘솔 $CONSOLE_PUBLIC → 200" || fail "관리 콘솔이 $code"
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST_GATE:$HTTP_PORT/.well-known/openid-configuration")
   case "$code" in 308|301|302) ok "HTTP → HTTPS 리다이렉트 ($code)";; *) echo "  ℹ HTTP 요청 응답 $code (컨트롤러 설정에 따라 다르다)";; esac
+  public_surface
+  # 관리 API 는 콘솔 host 로 부른다(ADMIN_URL) — hub 의 공개 host 는 넘기지 않는다
   CURL_CA_BUNDLE="$OUT_DIR/ca.crt" \
-  HUB_URL="$HUB_PUBLIC" GATE_URL="$GATE_PUBLIC" \
+  HUB_URL="$HUB_PUBLIC" GATE_URL="$GATE_PUBLIC" ADMIN_URL="$CONSOLE_PUBLIC" \
   REGISTRY_URL=http://127.0.0.1:18082 IDEM_AUTHZ_URL=http://127.0.0.1:18086 \
   HUB_MGMT_URL=http://127.0.0.1:19093 GATE_MGMT_URL=http://127.0.0.1:19091 REGISTRY_MGMT_URL=http://127.0.0.1:19092 IDEM_AUTHZ_MGMT_URL=http://127.0.0.1:19096 \
   IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD="$admin_pw" IDEM_REGISTRY_INTERNAL_API_KEY="$reg_key" IDEM_EDITION=core SERVICE_CODE=K8S_RP \
@@ -377,7 +459,7 @@ phase_down() {
   rm -f "$OUT_DIR/install.env" "$OUT_DIR/ca.key" "$OUT_DIR/tls.key" "$OUT_DIR/tls.csr" "$OUT_DIR/san.cnf" "$OUT_DIR"/*.srl
   if [ "$CLUSTER" = kind ]; then
     if [ "$KEEP" = 1 ]; then ok "KEEP=1 — kind 클러스터 $KIND_CLUSTER 유지 (네임스페이스 $NS 삭제)"; kubectl delete ns "$NS" --wait=false >/dev/null 2>&1 || true
-    else kind delete cluster --name "$KIND_CLUSTER" >/dev/null 2>&1; ok "kind 클러스터 $KIND_CLUSTER 삭제"; fi
+    else kind delete cluster --name "$KIND_CLUSTER" >/dev/null 2>&1; rm -f "$OUT_DIR/ports.env"; ok "kind 클러스터 $KIND_CLUSTER 삭제"; fi
   else
     kubectl delete ns "$NS" --wait=false >/dev/null 2>&1 || true; ok "네임스페이스 $NS 삭제 요청 (바깥 DB·Redis 는 그대로)"
   fi

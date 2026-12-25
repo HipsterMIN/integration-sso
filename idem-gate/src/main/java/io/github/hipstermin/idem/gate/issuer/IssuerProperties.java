@@ -1,5 +1,6 @@
 package io.github.hipstermin.idem.gate.issuer;
 
+import io.github.hipstermin.idem.common.web.PublicUrl;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -8,12 +9,22 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * {@code idem.gate.issuer.*} — 자체 발급 엔진(ADR-016, {@code docs/oidc-issuer-design.md}).
  *
  * @param enabled 발급 엔진을 켠다. 기본은 끔 — 설치본이 새 issuer 로 넘어가는 PR(2g)에서 켠다
- * @param issuer  issuer 식별자 = gate 의 공개 주소(경로 없이)
+ * @param issuer  issuer 식별자 = gate 의 공개 주소(경로 없이). 끝의 {@code /} 는 뗀다 — 아래
  */
 @ConfigurationProperties(prefix = "idem.gate.issuer")
 public record IssuerProperties(@DefaultValue("false") boolean enabled, String issuer, @DefaultValue Keys keys,
                                @DefaultValue Authorizations authorizations, @DefaultValue Hub hub,
                                @DefaultValue BackchannelLogout backchannelLogout, @DefaultValue Audit audit) {
+
+    /**
+     * issuer 끝의 {@code /} 를 뗀다(2.0 fix-15 — 4차 적대적 점검). issuer 는 글자 그대로 견주는 값이다: 설치 입력값
+     * ({@code IDEM_PUBLIC_URL_GATE})에 {@code https://sso.example.org/} 로 적으면 gate 는 그대로 토큰의 {@code iss} 와 Discovery 에 싣고
+     * (엔드포인트는 {@code …org//oauth2/authorize} 가 된다), hub 는 끝의 {@code /} 를 떼고 기관에 알려 준다 — 기관이 받은 issuer 와 토큰의
+     * {@code iss} 가 달라 RP 가 토큰을 받지 않는다. 두 쪽이 같은 꼴({@link PublicUrl#base})을 쓴다.
+     */
+    public IssuerProperties {
+        issuer = PublicUrl.base(issuer);
+    }
 
     /**
      * 서명 키의 회전.

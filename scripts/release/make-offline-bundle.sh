@@ -97,8 +97,8 @@ case "$IMAGES" in
       ENV_FILE="$tmp/install.env"
       echo "  install.env 없음 — 1회용 값으로 빌드 (이미지에는 들어가지 않는다)"
     fi
-    profile=(); [ "$EDITION" = "kr" ] && profile=(--profile kr)
-    IDEM_VERSION="$VERSION" IDEM_EDITION="$EDITION" docker compose --env-file "$ENV_FILE" -f "$COMPOSE" "${profile[@]}" build
+    # 에디션은 IDEM_EDITION 이 정한다(이미지의 빌드 인자). compose 에 kr 프로파일은 없다 — KR 회원 포털이 설치본에서 빠지면서 없어졌다(2.0 4a)
+    IDEM_VERSION="$VERSION" IDEM_EDITION="$EDITION" docker compose --env-file "$ENV_FILE" -f "$COMPOSE" build
     ;;
   pull)
     [ -n "${IMAGE_REGISTRY:-}" ] || fail "IMAGES=pull 에는 IMAGE_REGISTRY 가 필요합니다"

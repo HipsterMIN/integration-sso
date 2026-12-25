@@ -878,10 +878,45 @@ jobs:
           grep -q 'idem-hub:latest-core' /tmp/core.yaml && grep -q 'idem-hub:latest-kr' /tmp/kr.yaml
           # 2.0 (PR-2.0-4a): KR 회원 포털은 2.0.0 의 설치본에 없다 — 어느 렌더에도 나오지 않는다
           for f in core kr kafka ai; do ! grep -qi 'kr-portal' /tmp/$f.yaml || { echo "❌ $f 렌더에 KR 포털이 있다"; exit 1; }; done
+      - name: 2.0 fix-15 — Ingress 는 공개 경로만 (4차 점검 M13) · 콘솔 Pod 의 보안 컨텍스트
+        run: |
+          # host 마다 Ingress 하나. gate · hub 는 공개 경로만 넘긴다 — 관리 API(/api/v1/admin) · 내부 API · actuator 가 공개 host 로 나가지 않는다
+          helm template idem infra/helm/idem -n idem --set ingress.enabled=true -s templates/ingress.yaml > /tmp/ing-core.yaml
+          [ "$(grep -c '^kind: Ingress' /tmp/ing-core.yaml)" = 3 ] || { echo "❌ Ingress 가 셋이 아니다"; exit 1; }
+          ! grep -qE 'path: /api/v1/admin|path: /api/internal|path: /api/v1/internal|path: /actuator' /tmp/ing-core.yaml || { echo "❌ 관리 · 내부 경로를 넘긴다"; exit 1; }
+          [ "$(grep -c 'path: /$' /tmp/ing-core.yaml)" = 1 ] || { echo "❌ 통째로(/) 넘기는 host 는 콘솔 하나여야 한다"; exit 1; }
+          grep -q 'path: /oauth2' /tmp/ing-core.yaml && grep -q 'path: /oidc/login/callback' /tmp/ing-core.yaml && grep -q 'path: /api/v1/handoff' /tmp/ing-core.yaml
+          # pathType: ingress-nginx 의 경로 검사는 Prefix 의 경로에 영숫자 · - · _ · / 만 받는다 — 그 밖의 글자가 든 경로(/.well-known)는
+          # ImplementationSpecific 이어야 한다(Prefix 로 내면 admission webhook 이 Ingress 를 거절한다 — K8s 리허설이 잡았다)
+          awk '/- path: /{p=$3} /pathType: /{ if ($2=="Prefix" && p !~ /^\/[A-Za-z0-9_\/-]*$/) {print "❌ Prefix 로 낼 수 없는 경로: " p; bad=1} } END{exit bad}' /tmp/ing-core.yaml
+          grep -A1 'path: /.well-known$' /tmp/ing-core.yaml | grep -q 'pathType: ImplementationSpecific'
+          [ "$(grep -c 'pathType: ImplementationSpecific' /tmp/ing-core.yaml)" = 1 ] || { echo "❌ ImplementationSpecific 은 /.well-known 하나여야 한다"; exit 1; }
+          # KR 에디션의 경로는 KR 에서만
+          ! grep -q 'path: /api/v1/anyid' /tmp/ing-core.yaml
+          helm template idem infra/helm/idem -n idem -f infra/helm/idem/values-kr.yaml --set ingress.enabled=true -s templates/ingress.yaml | grep -q 'path: /api/v1/anyid'
+          # host 별 annotations — 콘솔 host 에만 붙는다(관리 API 도 그 host 로만 나가므로 IP 제한이 관리 API 를 덮는다)
+          helm template idem infra/helm/idem -n idem --set ingress.enabled=true \
+            --set-string 'ingress.hostAnnotations.console.nginx\.ingress\.kubernetes\.io/whitelist-source-range=10.0.0.0/8' -s templates/ingress.yaml > /tmp/ing-ann.yaml
+          [ "$(grep -c 'whitelist-source-range' /tmp/ing-ann.yaml)" = 1 ]
+          awk 'BEGIN{RS="---"} /whitelist-source-range/ && !/name: idem-console/ {bad=1} END{exit bad}' /tmp/ing-ann.yaml
+          # 경로를 비우면 렌더링이 실패한다 — 조용히 아무것도 넘기지 않는 Ingress 가 생기지 않는다
+          ! helm template idem infra/helm/idem -n idem --set ingress.enabled=true --set ingress.paths.hub=null -s templates/ingress.yaml > /dev/null 2>&1
+          # 콘솔 Pod: 권한 상승 금지 · 권한은 넷만(nginx 가 80 을 열고 worker 를 낮추는 데 쓰는 것)
+          helm template idem infra/helm/idem -n idem -s templates/deployment-console-admin.yaml > /tmp/console.yaml
+          grep -q 'allowPrivilegeEscalation: false' /tmp/console.yaml && grep -q 'drop: \["ALL"\]' /tmp/console.yaml && grep -q 'seccompProfile' /tmp/console.yaml
       - name: kubeconform (K8s 스키마 검사)
         run: |
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz -C /tmp kubeconform
-          for f in core kr kafka ai; do /tmp/kubeconform -strict -summary -kubernetes-version 1.29.0 /tmp/$f.yaml; done
+          # 스키마는 받은 것을 다시 쓰고(-cache), 받지 못하면 다시 한다 — 넷째 파일에서 raw.githubusercontent.com 이 끊겨 잡이 빨갛게 된 적이 있다(#346)
+          mkdir -p /tmp/kubeconform-cache
+          for f in core kr kafka ai; do
+            ok=0
+            for attempt in 1 2 3; do
+              if /tmp/kubeconform -strict -summary -cache /tmp/kubeconform-cache -kubernetes-version 1.29.0 /tmp/$f.yaml; then ok=1; break; fi
+              echo "kubeconform $f.yaml: 시도 $attempt 실패 — 스키마를 받지 못한 것이면 다시 한다"; sleep 15
+            done
+            [ "$ok" = 1 ] || exit 1
+          done
       - name: 1.0.1 설치본 회귀 (H4 숫자 UID · H5 레지스트리 접두 · M7 관리 포트) + 2.0 Keycloak 없음
         run: |
           helm template idem infra/helm/idem -n idem --set global.imageRegistry=ghcr.io/example > /tmp/reg.yaml

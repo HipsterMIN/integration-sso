@@ -8,6 +8,7 @@ dependencies {
     compileOnly("org.flywaydb:flyway-core")
     compileOnly("org.springframework.boot:spring-boot-autoconfigure")
     compileOnly("org.springframework.data:spring-data-redis")   // 내부 서명의 1회용 값 저장소(RedisInternalNonceStore) — 쓰는 모듈(gate · hub)의 Redis 를 쓴다
+    testImplementation("org.springframework.data:spring-data-redis")   // RedisEvictionPolicyCheckTest — 연결을 흉내 낸다(Redis 는 띄우지 않는다)
 
     api("org.springframework.boot:spring-boot-starter-webmvc")
     api("org.springframework.boot:spring-boot-starter-validation")

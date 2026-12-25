@@ -3,6 +3,7 @@ package io.github.hipstermin.idem.hub.oidc.login;
 import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
+import io.github.hipstermin.idem.common.web.PublicUrl;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionPolicyEnforcer;
@@ -300,6 +301,6 @@ public class OidcLoginService {
     }
 
     private static String trimSlash(String url) {
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        return PublicUrl.base(url);
     }
 }

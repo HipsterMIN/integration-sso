@@ -4,6 +4,7 @@ import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.event.AuditLogEvent;
+import io.github.hipstermin.idem.common.web.PublicUrl;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,7 +40,7 @@ public class OidcClientAdminService {
         this.directory = directory;
         this.secrets = secrets;
         this.auditLogPublisher = auditLogPublisher;
-        this.issuer = issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer;
+        this.issuer = PublicUrl.base(issuer);
     }
 
     /** 이 서비스의 client 상태. 표준 OIDC 가 아닌 서비스면 {@code provisioned=false} 다. */

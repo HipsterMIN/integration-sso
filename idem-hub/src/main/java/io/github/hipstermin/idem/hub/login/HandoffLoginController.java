@@ -10,6 +10,7 @@ import io.github.hipstermin.idem.common.spi.identity.IdentityProviderRegistry;
 import io.github.hipstermin.idem.common.spi.identity.IdentityVerificationProvider;
 import io.github.hipstermin.idem.common.spi.identity.VerificationStart;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
+import io.github.hipstermin.idem.common.web.PublicUrl;
 import io.github.hipstermin.idem.hub.admin.auth.AdminAuthFilter;
 import io.github.hipstermin.idem.hub.audit.AuditLogPublisher;
 import io.github.hipstermin.idem.hub.config.SecurityHeadersFilter;
@@ -149,7 +150,7 @@ public class HandoffLoginController {
         this.auditLogPublisher = auditLogPublisher;
         this.oidcLogin = oidcLogin;
         this.binding = binding;
-        this.publicUrl = publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl;
+        this.publicUrl = PublicUrl.base(publicUrl);
         this.brokerProviders = Arrays.stream(brokerProviders.split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
