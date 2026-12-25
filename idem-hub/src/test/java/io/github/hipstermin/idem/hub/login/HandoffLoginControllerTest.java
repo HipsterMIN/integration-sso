@@ -302,6 +302,147 @@ class HandoffLoginControllerTest {
         verify(feSessionService, never()).expire(anyString(), anyString());
     }
 
+    // ── 2.0 fix-17: 서비스의 최소 인증 수준 ───────────────────────────────────────────────────
+
+    private void agencyWithMinimum(AuthResult.AuthLevel min) {
+        AgencyMeta a = AgencyMeta.builder().agencyCode(AG).officialName("테스트 기관").active(true)
+                .integrationType(IntegrationType.DIRECT).callbackWhitelist(List.of(CB)).minAuthLevel(min).build();
+        given(agencyMetaRepository.findByCode(AG)).willReturn(Optional.of(a));
+    }
+
+    @SuppressWarnings("unchecked")
+    private String askedOfTheMethod() {
+        ArgumentCaptor<Map<String, String>> params = ArgumentCaptor.forClass(Map.class);
+        verify(identityLoginService, org.mockito.Mockito.atLeastOnce()).initiate(eq("MOCK"), anyString(), params.capture(), anyString());
+        return params.getValue().get("requestedLevel");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-17: 서비스의 최소 수준이 요청의 level 보다 높으면 그 수준을 인증 수단에 청한다 — 종전에는 level 없는 요청이 L1 을 청해 "
+            + "인증을 마친 뒤 발급에서 E-HUB-105 로 거절됐다(아이디 · 비밀번호는 2단계를 묻지 않았다). 요청이 더 높게 청하면 그 값이다")
+    void entry_asksTheMethodForTheServiceMinimum() {
+        agencyWithMinimum(AuthResult.AuthLevel.L2);
+        given(identityLoginService.initiate(eq("MOCK"), anyString(), any(), anyString()))
+                .willReturn(new VerificationStart("MOCK", "tx-1", "http://provider/x", Map.of()));
+
+        sut.entry(AG, CB, null, null, null, browser());            // level 없이
+        assertThat(mem.values().iterator().next().requestedLevel()).isEqualTo("L2");
+        assertThat(askedOfTheMethod()).isEqualTo("L2");
+
+        mem.clear();
+        sut.entry(AG, CB, null, "L1", null, browser());            // 낮게 청해도 서비스의 최소 수준
+        assertThat(mem.values().iterator().next().requestedLevel()).isEqualTo("L2");
+
+        mem.clear();
+        sut.entry(AG, CB, null, "L3", null, browser());            // 더 높게 청하면 그 값
+        assertThat(mem.values().iterator().next().requestedLevel()).isEqualTo("L3");
+        assertThat(askedOfTheMethod()).isEqualTo("L3");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-17: 최소 수준이 없거나 L1 인 서비스는 종전과 같다 — level 없는 요청은 L1 을 청한다")
+    void entry_servicesAtTheLowestLevelAreUnchanged() {
+        agency(IntegrationType.DIRECT, true);                      // 최소 수준 없음
+        given(identityLoginService.initiate(eq("MOCK"), anyString(), any(), anyString()))
+                .willReturn(new VerificationStart("MOCK", "tx-1", "http://provider/x", Map.of()));
+        sut.entry(AG, CB, null, null, null, browser());
+        assertThat(mem.values().iterator().next().requestedLevel()).isEqualTo("L1");
+
+        mem.clear();
+        agencyWithMinimum(AuthResult.AuthLevel.L1);
+        sut.entry(AG, CB, null, null, null, browser());
+        assertThat(mem.values().iterator().next().requestedLevel()).isEqualTo("L1");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-17: 세션의 수준이 이 로그인이 청하는 수준에 못 미치면 진입에서 바로 발급하지 않는다 — 거절(E-HUB-105) 대신 "
+            + "더 강한 인증을 받게 한다. 수준이 닿는 세션은 종전대로 화면 없이 발급한다")
+    void entry_sessionBelowTheServiceMinimumStepsUp() {
+        agencyWithMinimum(AuthResult.AuthLevel.L2);
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L1")));
+        given(identityLoginService.initiate(eq("MOCK"), anyString(), any(), anyString()))
+                .willReturn(new VerificationStart("MOCK", "tx-1", "http://provider/x", Map.of()));
+        MockHttpServletRequest request = browser();
+        request.setCookies(new Cookie(binding.cookieName(), BROWSER), new Cookie(FeSessionCookie.NAME, "fe-1"));
+
+        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, request);
+
+        verify(handoffService, never()).issue(any());
+        assertThat(location(r)).as("인증 수단으로 보낸다").isEqualTo("http://provider/x");
+        verify(feSessionService, never()).expire(anyString());
+        verify(feSessionService, never()).expire(anyString(), anyString());
+
+        // 수준이 닿는 세션(L2)은 바로 발급
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L2")));
+        given(handoffService.issue(any())).willReturn(HandoffTicket.builder().ticketId("t-9").agencyCode(AG).qimUserId("u1").build());
+        assertThat(location(sut.entry(AG, CB, null, null, null, request))).isEqualTo(CB + "?ticketId=t-9");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-17: 다시 인증하고 돌아오면 옛 세션으로 끝내지 않는다 — 인증 수단의 결과를 꺼내 세션의 수준을 올린 뒤 발급한다")
+    void resume_stepUpConsumesTheNewAuthentication() {
+        HandoffLoginRequest started = HandoffLoginRequest.builder().requestId("0123456789abcdef0123456789abcdef").agencyCode(AG).callbackUrl(CB)
+                .requestedLevel("L2").state("st-9").correlationId("cid-1").createdAt(Instant.now())
+                .providerCode("MOCK").txId("tx-2").bindingHash(LoginBrowserBinding.hash(BROWSER)).build();
+        mem.put(started.requestId(), started);
+        FeSession old = FeSession.builder().feSessionId("fe-1").sid("sid-1").qimUserId("u1").authResultId("ar-1").authLevel("L1")
+                .createdAt(Instant.now()).lastActivityAt(Instant.now()).build();
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(old));
+        VerifiedIdentity identity = new VerifiedIdentity("MOCK", "tx-2", "mock:abc", "홍길동", "19900101", "1", "010",
+                "MOCK", AuthResult.AuthLevel.L2, Instant.now(), Map.of(), SubjectScheme.EXTERNAL_SUB);
+        given(identityLoginService.complete(eq("MOCK"), eq("tx-2"), any(), anyString()))
+                .willReturn(new IdentityLoginService.Completed(identity, "u1", false));
+        given(feSessionService.reauthenticated("fe-1", "tx-2", "L2", "MOCK")).willReturn(Optional.of(fe("L2")));
+        given(handoffService.issue(any())).willReturn(HandoffTicket.builder().ticketId("t-7").agencyCode(AG).qimUserId("u1").build());
+        MockHttpServletRequest request = browser();
+        request.setCookies(new Cookie(binding.cookieName(), BROWSER), new Cookie(FeSessionCookie.NAME, "fe-1"));
+
+        ResponseEntity<String> r = sut.resume(started.requestId(), Map.of("req", started.requestId(), "mockTxId", "tx-2"), request, new MockHttpServletResponse());
+
+        verify(identityLoginService).complete(eq("MOCK"), eq("tx-2"), any(), anyString());
+        verify(feSessionService).reauthenticated("fe-1", "tx-2", "L2", "MOCK");
+        ArgumentCaptor<HandoffIssueCommand> cmd = ArgumentCaptor.forClass(HandoffIssueCommand.class);
+        verify(handoffService).issue(cmd.capture());
+        assertThat(cmd.getValue().getAuthLevel()).isEqualTo(AuthResult.AuthLevel.L2);
+        assertThat(location(r)).isEqualTo(CB + "?ticketId=t-7&state=st-9");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-17: 브로커로 인증하고 돌아온 요청은 세션의 수준을 견주지 않는다 — 수준이 모자라면 발급의 정책이 거절해 서비스의 콜백에 "
+            + "그 오류가 간다('로그인이 끝나지 않았다' 는 화면에서 멈추지 않는다)")
+    void resume_brokerSessionGoesToThePolicy() {
+        HandoffLoginRequest started = HandoffLoginRequest.builder().requestId("fedcba9876543210fedcba9876543210").agencyCode(AG).callbackUrl(CB)
+                .requestedLevel("L2").state("st-9").correlationId("cid-1").createdAt(Instant.now())
+                .providerCode(HandoffLoginRequest.BROKER_PREFIX + "kakao").bindingHash(LoginBrowserBinding.hash(BROWSER)).build();
+        mem.put(started.requestId(), started);
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L1")));
+        given(handoffService.issue(any())).willThrow(new PlatformException(PlatformErrorCode.IDO_AUTH_LEVEL_INSUFFICIENT, "cid-1"));
+        MockHttpServletRequest request = browser();
+        request.setCookies(new Cookie(binding.cookieName(), BROWSER), new Cookie(FeSessionCookie.NAME, "fe-1"));
+
+        ResponseEntity<String> r = sut.resume(started.requestId(), Map.of("req", started.requestId()), request, new MockHttpServletResponse());
+
+        verify(handoffService).issue(any());
+        assertThat(location(r)).startsWith(CB + "?error=E-HUB-105");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-17: 수준을 말하지 않는 인증 수단의 결과는 L1 이다 — 청한 수준(요청의 level · 서비스의 최소 수준)을 대신 적지 않는다")
+    void resume_methodWithoutLevelIsTheLowest() {
+        String req = startedRequest();
+        mem.put(req, mem.get(req).toBuilder().requestedLevel("L3").build());
+        VerifiedIdentity identity = new VerifiedIdentity("MOCK", "tx-1", "mock:abc", "홍길동", "19900101", "1", "010",
+                "MOCK", null, Instant.now(), Map.of(), SubjectScheme.EXTERNAL_SUB);
+        given(identityLoginService.complete(eq("MOCK"), eq("tx-1"), any(), anyString()))
+                .willReturn(new IdentityLoginService.Completed(identity, "u1", true));
+        given(feSessionService.create("u1", "tx-1", "L1", null, "MOCK")).willReturn(fe("L1"));
+        given(handoffService.issue(any())).willReturn(HandoffTicket.builder().ticketId("t-1").agencyCode(AG).qimUserId("u1").build());
+
+        sut.resume(req, Map.of("req", req, "mockTxId", "tx-1"), browser(), new MockHttpServletResponse());
+
+        verify(feSessionService).create("u1", "tx-1", "L1", null, "MOCK");
+    }
+
     @Test
     @DisplayName("정책 거부(E-HUB-120)는 콜백으로 error·error_description·state 를 실어 302 — 오류 화면이 아니다")
     void resume_policyDenialRedirectsWithError() {

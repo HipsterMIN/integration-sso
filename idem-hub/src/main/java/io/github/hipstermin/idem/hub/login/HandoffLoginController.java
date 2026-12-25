@@ -195,6 +195,13 @@ public class HandoffLoginController {
         if (!LEVELS.contains(requestedLevel)) {
             return errorPage(HttpStatus.BAD_REQUEST, "E-HUB-400", "level 은 L1·L2·L3 중 하나여야 합니다.", cid);
         }
+        // 2.0 fix-17: 서비스의 최소 인증 수준이 요청이 청한 것보다 높으면 그 수준을 청한다 — 표준 OIDC 의 길과 같다(OidcLoginService.requiredLevel).
+        // 종전에는 요청의 level 만 봤다: L2 를 요구하는 서비스에 level 없이 들어오면 인증 수단에 L1 을 청했고(아이디 · 비밀번호는 2단계를 묻지 않았다),
+        // 인증을 마친 뒤 발급에서 E-HUB-105 로 거절됐다 — 이용자가 그 서비스에 들어갈 길이 없었다
+        AuthResult.AuthLevel serviceMin = agency.get().getMinAuthLevel();
+        if (serviceMin != null && rank(serviceMin.name()) > rank(requestedLevel)) {
+            requestedLevel = serviceMin.name();
+        }
         if (state != null && state.length() > 512) {
             return errorPage(HttpStatus.BAD_REQUEST, "E-HUB-400", "state 가 너무 깁니다(최대 512자).", cid);
         }
@@ -214,8 +221,9 @@ public class HandoffLoginController {
 
         // 이미 로그인돼 있으면 바로 발급
         // 그 서비스가 정한 시간(policy.session 의 절대 만료)보다 오래된 인증이면 화면 없이 넘기지 않는다 — 다시 인증한다(2.0 fix-14)
+        // 세션의 인증 수준이 이 로그인이 청하는 수준에 못 미치면 화면 없이 넘기지 않는다 — 거절 대신 더 강한 인증을 받게 한다(2.0 fix-17)
         Optional<FeSession> existing = currentSession(request);
-        if (existing.isPresent() && feSessionPolicyEnforcer.fresh(existing.get(), req.agencyCode())) {
+        if (existing.isPresent() && usable(req, existing.get())) {
             return complete(req.toBuilder().providerCode("SESSION").build(), existing.get(), cid, request);
         }
 
@@ -262,10 +270,21 @@ public class HandoffLoginController {
 
     /**
      * 지금 있는 세션으로 이 요청에 답해도 되는가 — 표준 OIDC 는 그 조건(prompt · max_age · 수준 · 그 서비스의 절대 만료)으로,
-     * Handoff 는 그 서비스의 절대 만료로 본다(2.0 fix-14: 서비스의 세션 한도는 hub 의 세션을 조이지 않고 그 서비스의 판정에만 쓴다).
+     * Handoff 는 그 서비스의 절대 만료(2.0 fix-14: 서비스의 세션 한도는 hub 의 세션을 조이지 않고 그 서비스의 판정에만 쓴다)와
+     * 이 로그인이 청하는 인증 수준(2.0 fix-17 — 요청의 {@code level} 과 서비스의 최소 수준 가운데 높은 쪽)으로 본다.
+     *
+     * <p>브로커로 인증한 요청은 수준을 견주지 않는다 — 그 세션이 곧 방금 끝난 인증의 결과다. 수준이 모자라면 발급의 정책이 거절해
+     * 서비스의 콜백에 그 오류가 간다(여기서 막으면 "로그인이 끝나지 않았다" 는 화면에서 멈춘다).
      */
     private boolean usable(HandoffLoginRequest req, FeSession fe) {
-        return req.usesOidc() ? oidcLogin.satisfies(req, fe) : feSessionPolicyEnforcer.fresh(fe, req.agencyCode());
+        if (req.usesOidc()) return oidcLogin.satisfies(req, fe);
+        return feSessionPolicyEnforcer.fresh(fe, req.agencyCode())
+                && (req.isBrokerProvider() || rank(fe.getAuthLevel()) >= rank(req.requestedLevel()));
+    }
+
+    /** 인증 수준의 높낮이 — 모르는 값 · 없는 값은 가장 낮은 수준(L1)으로 본다. */
+    private static int rank(String level) {
+        return level == null ? 0 : Math.max(0, LEVELS.indexOf(level.trim().toUpperCase(Locale.ROOT)));
     }
 
     private ResponseEntity<String> oidcEnter(HandoffLoginRequest req, HttpServletRequest request, String cid) {
@@ -394,7 +413,9 @@ public class HandoffLoginController {
             log.warn("[HandoffLogin] 인증 실패: req={} provider={} code={} cid={}", req.requestId(), req.providerCode(), e.getErrorCode(), cid);
             return errorPage(e.getErrorCode().getHttpStatus(), e.getErrorCode().getCode(), "본인인증에 실패했습니다.", cid);
         }
-        String level = done.identity().level() != null ? done.identity().level().name() : req.requestedLevel();
+        // 수준을 말하지 않는 인증 수단의 결과는 가장 낮은 수준으로 본다(2.0 fix-17). 종전에는 요청이 청한 수준을 대신 적었다 —
+        // 청한 수준은 요청의 level 과 서비스의 최소 수준에서 나오므로, 수단이 말하지 않은 수준을 세션에 적게 된다
+        String level = done.identity().level() != null ? done.identity().level().name() : AuthResult.AuthLevel.L1.name();
         FeSession fe = null;
         if (session.isPresent()) {
             // 여기까지 왔다면 표준 OIDC 의 재인증이다(세션이 조건에 맞지 않았다). 같은 사람이면 세션을 잇고(sid 유지 · 인증 시각 갱신),
