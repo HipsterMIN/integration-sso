@@ -178,7 +178,7 @@ issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 g
 - [ ] `IDEM_PUBLIC_URL_GATE` 를 바꿨으면 gate·hub 를 함께 재기동한다 — 표준 OIDC 의 issuer 가 이 값이다. 이미 나간 토큰의 `iss` 와 달라지므로 기관 RP 의 issuer 설정도 함께 바꾼다. 기관 OIDC client 의 redirect URI 는 프로파일(`protocol.oidc.redirectUris`)로 관리한다
 - [ ] (S7) 부트스트랩 관리자의 첫 로그인(비밀번호 변경·2단계 등록)을 마쳤고, `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` 는 더 쓰이지 않는다(관리자가 있으면 무시된다). 운영 관리자는 인증 앱을 쓴다 — `admin-login.sh` 의 비밀 파일은 설치 확인용
 - [ ] (S7) 관리자 계정을 역할별로 나눈다(`SYSTEM_ADMIN` 최소 2명 — 한 명이 2단계를 잃으면 다른 한 명이 `reset-mfa`, `POLICY_ADMIN`, `AUDITOR`). `IDEM_HUB_ADMIN_COOKIE_SECURE=true`, `IDEM_HUB_ADMIN_MFA_REQUIRED=true` 가 기본이며 `prod`/`stage` 에서 false 면 기동 거부
-- [ ] (S9) `install.env` 의 변수명을 새 이름(`IDEM_HUB_*` …)으로 옮겼다 — 구 이름 호환은 한 릴리스뿐이다. 기동 로그에 `[Idem 개명]` WARN 이 없으면 끝난 것
+- [ ] `install.env` 에 1.x 의 변수 이름(`IDO_*` · `QSIGN_*` · `QIM_*`)이 없다 — 2.0 은 구 이름을 읽지 않는다(호환 계층은 2.0 에서 지웠다. 대응표 `docs/naming.md` §3.1)
 - [ ] `install.env` 백업을 비밀 저장소에. 키 교체 절차는 `docs/sso-im-operations-manual.md`
 - [ ] KR 에디션이 필요하면 `IDEM_EDITION=kr` 로 재빌드. 벤더 플러그인은 `~/.idem/vendor-libs` 공급 후 이미지 재빌드 (`plugins/*/README.md`)
 - [ ] 백업: `scripts/ops/backup.sh`(컨테이너 안 `pg_dump -Fc`, DB `idem` 전체)를 cron 으로(`KEEP=14`), 복구는 `scripts/ops/restore.sh`(설치 매뉴얼 §6). `install.env` 는 덤프에 없다 — 비밀 저장소에 따로

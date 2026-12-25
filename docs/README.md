@@ -2,7 +2,7 @@
 
 > **개명 안내 (2026-09-04)**: 제품명 **OnePass → Idem**, 모듈 `q-sign/q-im/ido/…` → `idem-gate/idem-registry/idem-hub/…`. 본 디렉토리의 기존 문서는 작성 시점의 이름을 그대로 담고 있으며 경로 참조만 새 디렉터리로 갱신했다. 대응표와 미변경 항목: [`naming.md`](naming.md)
 
-> **2026-12-08**: 중간 점검 문서 [`status-report.md`](status-report.md) 추가 — 개발된 목록 · SSO/IM 기능별 상태 · 남은 일 · 결정이 필요한 것
+> **2026-12-25**: 2.0 동결 문서를 다시 썼다(PR-2.0-4c) — [`manuals/`](manuals/README.md)(설치 · 관리자 · 사용자 매뉴얼, 제품 설명서, 시험 항목표, 성능 보고서 양식) · [`certification/`](certification/gs-kickoff.md)(GS 착수 · 형상 관리 · 갭 분석) · 현황 점검 [`status-report.md`](status-report.md)(2026-12-08 의 중간 점검을 다시 맞췄다). 시험 결과 · 측정값 · 화면 캡처는 재시험(PR-2.0-4d)에서 채운다
 > **최종 정리일**: 2026-05-22
 > **변경 사항**: Sprint α-1/α-2/α-3 결과 반영, `analysis/sso-im-readiness/` 추가, 시점 산출물·구버전 23건을 `_archive/2026-05-22/`로 이동
 > **상위 README**: 루트 [`README.md`](../README.md)
@@ -14,7 +14,7 @@
 ```
 docs/
 ├── README.md                       ← 이 파일 (전체 안내)
-├── status-report.md                ← ★중간 점검 (2026-12-08) — 개발된 목록 · SSO/IM 기능별 상태 · 남은 일 · 결정이 필요한 것
+├── status-report.md                ← ★현황 점검 (2026-12-25 다시 맞춤) — 개발된 목록 · SSO/IM 기능별 상태 · 남은 일 · 결정이 필요한 것
 ├── project-overview.md             ← ★프로젝트 소개 (처음 접하는 분용, docx 배포본과 동일 내용)
 ├── local-dev-workflow.md           ← 로컬 개발 워크플로 (git 훅: pre-commit Spotless, pre-push 변경 모듈 테스트)
 ├── execution-plan.md               ← 실행 계획 (PR #221 마무리 → 범위 고정 → 보안 보완 → 암호모듈 → GS → CC)
@@ -87,7 +87,7 @@ docs/
 | [`analysis/keycloak-26-assessment.md`](analysis/keycloak-26-assessment.md) | **Keycloak 26 올림 영향 평가 (2026-10-15, 1.1.3 기준)** — 26.8.1 샌드박스 시험(24 스키마 마이그레이션·새 설치·설치본 스모크 ①~⑧·k6 12·브로커 로그인 끝-끝), 설치본 계약 변경(hostname v2·proxy-headers·bootstrap admin·`KC_HTTP_HOST`·Helm 프로브 9000·업그레이드 창 세션 유실), Idem 코드 영향 없음, 시험이 드러낸 Keycloak 중계 로그인 경로 결함 5건, 단계 계획·2026-11 결정 사항(1.2 에서 올림). **추록 §8(2026-11-12, PR-1.2-2)**: 26.8.2 의 관리 API 강화 2건(scope·audience 401, protocol mapper 허용 목록 403)과 대응, 이미지 태그 패치 고정, 최종 계약 리허설(새 설치·업그레이드·롤백·D-19), `third-party-scan` 첫 결과, 설치 realm 관찰 |
 | [`analysis/adversarial-review-1.0.md`](analysis/adversarial-review-1.0.md) | **1.0 적대적 점검 (3차, 2026-09-26)** — HIGH 10(관리 API 인증 우회·gate 프록시로 Keycloak 노출·relay 가 hub Flyway 이력 파괴·Helm Pod 기동 불가·콘솔 이미지 빌드 불가 …)·MED 17·LOW 20, 실기동 재현, 1.0.1 조치 계획 |
 | [`analysis/adversarial-review-2.0.md`](analysis/adversarial-review-2.0.md) | **2.0 적대적 점검 (4차, 2026-12-11)** — 2.0 에서 새로 쓴 코드(발급 엔진 · 로그인 프런트 · 이용자 계정 · 설치본). HIGH 4(프록시 뒤 로그인 프런트의 form 제출 403 · 로그인 CSRF · 인가 요청 크기 무제한 · SCIM 자격증명 참조) · MED 14 · LOW 30 안팎, 실기동 재현, 수리 PR 아홉(fix-8 ~ fix-16) |
-| [`manuals/README.md`](manuals/README.md) | **1.0 매뉴얼 초안 (S9 PR-4)** — 설치 매뉴얼·관리자 매뉴얼·제품 설명서·시험 항목표(76항목 — 1.0 원표 51 + 1.0.1 추가 7 + 1.1 추가 14 + 1.1.1 추가 3 + 1.1.4 추가 1; 실행 결과 열 포함)·성능 시험 보고서(1.1.2 G2-8 — k6 1.1 시나리오·실행기·샌드박스 측정값) — GS 제출물의 초안 |
+| [`manuals/README.md`](manuals/README.md) | **1.0 매뉴얼 초안 (S9 PR-4)** — 설치 매뉴얼·관리자 매뉴얼·제품 설명서·시험 항목표(95항목 — 1.x 에서 이어 온 69 + 2.0 추가 26; 실행 결과 열은 재시험(4d)에서 채운다)·성능 시험 보고서(1.1.2 G2-8 — k6 1.1 시나리오·실행기·샌드박스 측정값) — GS 제출물의 초안 |
 | [`certification/gs-kickoff.md`](certification/gs-kickoff.md) | **GS 인증 착수 문서 (S9 PR-4)** — 범위·제출물 상태·일정·사용자 결정·1.0.x 과제 |
 | [`certification/configuration-management.md`](certification/configuration-management.md) | **형상·결함 관리 (1.1.1 G2)** — 브랜치·버전·태그 규칙, 릴리스·PR 목록, CI 게이트, 결함 흐름과 1.0 이후 수리 목록, 결함 밀도 산식 |
 | [`certification/vulnerability-review-2026-10.md`](certification/vulnerability-review-2026-10.md) | **의존성·이미지 취약점 점검 1회차 (2026-10, PR-G2-5)** — 1.1.1 이미지 10종 Trivy·OWASP·npm/yarn audit 결과, 조치(Spring Boot 3.5.16·BOM 덮어쓰기·nginx 1.30), 억제 3건의 근거와 가드, 잔여 위험, 월 1회 절차 |
