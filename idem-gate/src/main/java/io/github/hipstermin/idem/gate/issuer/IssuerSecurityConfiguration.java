@@ -14,6 +14,7 @@ import io.github.hipstermin.idem.gate.issuer.key.IdemJwtDecoder;
 import io.github.hipstermin.idem.gate.issuer.key.SigningKeyRegistry;
 import io.github.hipstermin.idem.gate.issuer.limit.ClientAuthFailures;
 import io.github.hipstermin.idem.gate.issuer.login.AuthorizationRequestRules;
+import io.github.hipstermin.idem.gate.issuer.login.AuthorizeRequestGuard;
 import io.github.hipstermin.idem.gate.issuer.login.HubLoginEntryPoint;
 import io.github.hipstermin.idem.gate.issuer.login.LoginReturnFilter;
 import io.github.hipstermin.idem.gate.issuer.login.LoginTxCookies;
@@ -24,6 +25,7 @@ import io.github.hipstermin.idem.gate.issuer.token.IdemUserInfoMapper;
 import io.github.hipstermin.idem.gate.issuer.token.OwnTokenIntrospection;
 import io.github.hipstermin.idem.gate.issuer.token.TemporarilyUnavailable;
 import java.time.Clock;
+import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -53,6 +55,8 @@ import org.springframework.security.oauth2.server.authorization.web.authenticati
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AuthorizationCodeAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ErrorAuthenticationFailureHandler;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2RefreshTokenAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
@@ -86,6 +90,19 @@ import tools.jackson.databind.ObjectMapper;
 public class IssuerSecurityConfiguration {
 
     private static final String AUTHORIZE = "/oauth2/authorize";
+
+
+    /**
+
+     * 이 체인이 잡는 경로 — 프레임워크의 엔드포인트 가운데 발급 엔진이 내놓는 것 전부다. 요청 한도의 목록({@code IssuerRateLimitFilter.LIMITED})은
+
+     * 이것을 다 담아야 한다(테스트가 본다) — 체인에 닿는 경로가 한도 밖에 있으면 그 경로로 client 인증을 제한 없이 두드릴 수 있다.
+
+     */
+
+    public static final Set<String> FRAMEWORK_ENDPOINTS = Set.of(AUTHORIZE, "/oauth2/token", "/oauth2/introspect", "/oauth2/revoke", "/oauth2/jwks",
+
+            "/userinfo", "/.well-known/openid-configuration");
 
     /**
      * hub 연결 — 내부 서명을 단 내부 API 호출(2d-3). hub 의 주소와 서명 비밀은 gate 가 이미 쓰는 것이다
@@ -135,10 +152,13 @@ public class IssuerSecurityConfiguration {
         OAuth2AuthorizationServerConfigurer server = new OAuth2AuthorizationServerConfigurer();
         server.withObjectPostProcessor(new NoHttpSessionTracking());
         RequestMatcher endpoints = server.getEndpointsMatcher();
-        // 프레임워크의 것을 쓰지 않는 경로 — 이 체인이 잡지 않으면 "나머지는 통과" 체인으로 간다(로그아웃은 우리 컨트롤러가, 메타데이터는 404)
-        RequestMatcher notOffered = new OrRequestMatcher(path.matcher("/connect/logout"), path.matcher("/.well-known/oauth-authorization-server"));
+        // 이 체인이 잡는 것은 내놓는 엔드포인트뿐이다. 프레임워크의 매처는 켜지 않은 것까지 합친 것이다 — client 인증의 매처에는
+        // POST /oauth2/par · /oauth2/device_authorization 이 들어 있어, 그 두 경로가 요청 한도 밖에서 client 인증에 닿았다(4차 점검 M1).
+        // 여기 없는 경로는 "나머지는 통과" 체인으로 간다(로그아웃은 우리 컨트롤러가, 그 밖은 404)
+        RequestMatcher offered = new OrRequestMatcher(FRAMEWORK_ENDPOINTS.stream().map(p -> (RequestMatcher) path.matcher(p)).toList());
+        RequestMatcher authorizeEndpoint = new OrRequestMatcher(path.matcher(HttpMethod.GET, AUTHORIZE), path.matcher(HttpMethod.POST, AUTHORIZE));
 
-        http.securityMatcher(request -> endpoints.matches(request) && !notOffered.matches(request))
+        http.securityMatcher(request -> offered.matches(request) && endpoints.matches(request))
                 .with(server, s -> s
                         .registeredClientRepository(new ProfileRegisteredClientRepository(hub))
                         .authorizationService(authorizations)
@@ -172,11 +192,16 @@ public class IssuerSecurityConfiguration {
                                         .userInfoMapper(new IdemUserInfoMapper(hub))
                                         .errorResponseHandler(new TemporarilyUnavailable(TemporarilyUnavailable.userInfoDefault())))))
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
-                // userinfo 의 액세스 토큰 — 우리 키로 한 서명만, CryptoProvider 로 검증한다
-                .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.decoder(new IdemJwtDecoder(keys, props.issuer()))))
+                // userinfo 의 액세스 토큰 — 우리 키로 한 서명만, CryptoProvider 로 검증한다. bearer 토큰은 userinfo 에서만 읽는다:
+                // 다른 엔드포인트에서 읽으면 유효한 JWT 하나(제 ID 토큰이면 된다)로 "인증된 요청" 이 되어 client 인증 없이 토큰 엔드포인트의
+                // 처리기까지 간다 — 토큰은 나가지 않지만 그 실패가 요청이 댄 아무 client 의 이름으로 감사에 적혔다(4차 점검 M2)
+                .oauth2ResourceServer(resource -> resource
+                        .bearerTokenResolver(onlyAt(path.matcher("/userinfo")))
+                        .jwt(jwt -> jwt.decoder(new IdemJwtDecoder(keys, props.issuer()))))
                 .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
-                        new HubLoginEntryPoint(hub, txs, cookies, crypto, Clock.systemUTC()),
-                        new OrRequestMatcher(path.matcher(HttpMethod.GET, AUTHORIZE), path.matcher(HttpMethod.POST, AUTHORIZE))))
+                        new HubLoginEntryPoint(hub, txs, cookies, crypto, Clock.systemUTC()), authorizeEndpoint))
+                // 크기와 request_uri 는 무엇보다 먼저 본다 — 저장소도 hub 도 건드리기 전에(4차 점검 H3)
+                .addFilterBefore(new AuthorizeRequestGuard(authorizeEndpoint), SecurityContextHolderFilter.class)
                 .addFilterBefore(new HubUnavailableFilter(), SecurityContextHolderFilter.class)
                 // 프레임워크의 사전 검증보다 앞 — 사전 검증이 그때의 주체를 요청에 묶는다
                 .addFilterAfter(new LoginReturnFilter(path.matcher(HttpMethod.GET, AUTHORIZE), txs, cookies, crypto), SecurityContextHolderFilter.class)
@@ -185,6 +210,12 @@ public class IssuerSecurityConfiguration {
                 .csrf(csrf -> csrf.disable())
                 .logout(logout -> logout.disable());
         return http.build();
+    }
+
+    /** bearer 토큰을 정해진 경로에서만 읽는다 — 다른 경로에서는 헤더가 있어도 없는 것으로 본다. */
+    private static BearerTokenResolver onlyAt(RequestMatcher where) {
+        DefaultBearerTokenResolver resolver = new DefaultBearerTokenResolver();
+        return request -> where.matches(request) ? resolver.resolve(request) : null;
     }
 
     /**

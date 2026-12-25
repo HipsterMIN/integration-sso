@@ -128,10 +128,12 @@ public class TokenEndpointAudit {
                     : new OAuth2Error(OAuth2ErrorCodes.INVALID_CLIENT);
             String code = error.getErrorCode();
             String claimed = claimedClient(request);
-            // invalid_client 는 인증의 실패다. 그 밖은 secret 은 맞았고 요청이 틀린 것이다(코드 교환의 PKCE 검사가 여기서 난다)
-            IssuerAuditEvent.Builder event = OAuth2ErrorCodes.INVALID_CLIENT.equals(code)
-                    ? IssuerAuditEvent.ofClient(IssuerAuditEvent.CLIENT_AUTH_FAILED, audit.now(), claimed).failure(code)
-                    : deniedEvent(request, claimed, code);
+            // secret 이 맞은 뒤에만 나는 오류는 invalid_grant 하나다(코드 교환의 PKCE 검사가 여기서 난다) — 그것만 "토큰 요청의 거절" 이다.
+            // 그 밖은 인증을 마치기 전의 실패다(invalid_client, 그리고 깨진 Basic 헤더 · 빈 secret 의 invalid_request). 인증한 적 없는 요청을
+            // 요청이 댄 client 의 "토큰 요청 거절" 로 적지 않는다(4차 점검 M2)
+            IssuerAuditEvent.Builder event = OAuth2ErrorCodes.INVALID_GRANT.equals(code)
+                    ? deniedEvent(request, claimed, code)
+                    : IssuerAuditEvent.ofClient(IssuerAuditEvent.CLIENT_AUTH_FAILED, audit.now(), claimed).failure(code);
             audit.record(event.sourceIp(ClientAddress.of(request)).with("error", code)
                     .with("grant", known(request.getParameter(OAuth2ParameterNames.GRANT_TYPE))).with("endpoint", request.getRequestURI()).build());
             answerClientError(request, response, code);

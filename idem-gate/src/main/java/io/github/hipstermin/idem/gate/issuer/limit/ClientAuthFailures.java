@@ -57,17 +57,21 @@ public class ClientAuthFailures {
     }
 
     /**
-     * client 인증의 실패 처리기를 고른다 — 인증 실패({@code invalid_client})가 이번 분의 한도 안이면 적는 처리기, 넘겼으면 적지 않는 처리기.
-     * 요청이 틀린 것(그 밖의 오류 — secret 은 맞았다)은 세지 않고 언제나 적는다.
+     * client 인증의 실패 처리기를 고른다 — 인증을 마치지 못한 실패가 이번 분의 한도 안이면 적는 처리기, 넘겼으면 적지 않는 처리기.
+     *
+     * <p>세지 않고 언제나 적는 것은 {@code invalid_grant} 하나다 — secret 이 맞은 뒤에만 나는 오류다(코드 교환의 PKCE 검사. 프레임워크는
+     * secret 을 본 다음에 한다). 그 밖은 전부 인증 전의 실패다: {@code invalid_client} 뿐 아니라 깨진 Basic 헤더 · 빈 secret · 두 번 온
+     * {@code client_id} 의 {@code invalid_request} 도. 종전에는 {@code invalid_client} 만 세어, 인증 없이 보낸 깨진 헤더가 한도 없이
+     * 감사 행을 만들었다(4차 점검 M2).
      *
      * @param recorded   적고 답하는 처리기
      * @param unrecorded 답만 하는 처리기(답은 같아야 한다)
      */
     public AuthenticationFailureHandler capping(AuthenticationFailureHandler recorded, AuthenticationFailureHandler unrecorded) {
         return (request, response, exception) -> {
-            boolean authenticationFailed = !(exception instanceof OAuth2AuthenticationException oauth)
-                    || OAuth2ErrorCodes.INVALID_CLIENT.equals(oauth.getError().getErrorCode());
-            AuthenticationFailureHandler handler = !authenticationFailed || audited(ClientAddress.of(request)) ? recorded : unrecorded;
+            boolean authenticated = exception instanceof OAuth2AuthenticationException oauth
+                    && OAuth2ErrorCodes.INVALID_GRANT.equals(oauth.getError().getErrorCode());
+            AuthenticationFailureHandler handler = authenticated || audited(ClientAddress.of(request)) ? recorded : unrecorded;
             handler.onAuthenticationFailure(request, response, exception);
         };
     }

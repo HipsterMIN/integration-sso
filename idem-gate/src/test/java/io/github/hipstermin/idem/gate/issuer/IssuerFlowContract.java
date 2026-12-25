@@ -482,12 +482,16 @@ abstract class IssuerFlowContract {
         // 다른 서비스의 로그인 결과는 쓰지 않는다
         Resp wrongService = signIn(new Browser(base()), url, LoginOutcome.success(kim("svc-b", "sid-1")));
         assertThat(wrongService.query()).containsEntry("error", "access_denied").doesNotContainKey("code");
-        // 주소로 온 오류 · 결과는 믿지 않는다 — 코드 없는 콜백은 server_error 다
+        // 주소로 온 오류 · 결과는 믿지 않는다 — 코드 없는 콜백은 400 이고(모르는 코드와 같다) 왕복은 그대로다.
+        // 2.0 fix-9: 종전에는 그 로그인을 server_error 로 끝냈다 — 주소만 고친 요청이 진행 중인 로그인을 끝낼 수 있었다
         Browser noCode = new Browser(base());
         String tx2 = startLogin(noCode, url);
         Resp back2 = noCode.get("/oidc/login/callback?tx=" + tx2 + "&error=access_denied&error_description=" + enc("<script>x</script>"));
-        Resp result2 = noCode.get(back2.location());
-        assertThat(result2.query()).containsEntry("error", "server_error").doesNotContainKey("error_description").doesNotContainKey("code");
+        assertThat(back2.status()).isEqualTo(400);
+        assertThat(back2.location()).isNull();
+        assertThat(noCode.get("/oidc/login/callback?tx=" + tx2 + "&code=").status()).isEqualTo(400);
+        Resp result2 = finishLogin(noCode, tx2, LoginOutcome.success(kim("svc-a", "sid-2")));
+        assertThat(result2.query()).as("진짜 코드를 든 콜백은 그 뒤에도 된다").containsKey("code").doesNotContainKey("error");
     }
 
     @Test
@@ -1143,5 +1147,117 @@ abstract class IssuerFlowContract {
         assertThat(auditedInRequests()).hasSize(1);
         assertThat(awaitBackchannelAudit(sid)).hasSize(1);
         assertThat(String.valueOf(audited())).doesNotContain((String) other.get("refresh_token"), (String) a.get("access_token"));
+    }
+
+    // ── 2.0 fix-9: 4차 점검 H3 · M1 · M2 ───────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("너무 큰 인가 요청은 받지 않는다(400) — hub 에 가지 않고 아무것도 저장하지 않는다. 상한 안의 요청은 그대로 된다")
+    void oversizedAuthorizationRequestsAreRefused() throws Exception {
+        // GET — 요청 줄에는 실리지만 상한(6,000자)을 넘는다
+        Resp get = new Browser(base()).get(authorizeUrl("svc-a", RP_A, "s".repeat(6500)));
+        assertThat(get.status()).isEqualTo(400);
+        assertThat(get.location()).isNull();
+        assertThat(get.setCookies()).isEmpty();
+
+        // POST(폼) — 모르는 매개변수가 크다 · 퍼센트 인코딩하면 넘는다(저장되는 것은 인코딩한 글이다) · 작은 값이 많다
+        String query = authorizeUrl("svc-a", RP_A, "st");
+        String form = query.substring(query.indexOf('?') + 1);
+        for (String extra : List.of("&junk=" + "x".repeat(8000), "&junk=" + "(".repeat(2500), "&a=1".repeat(2000))) {
+            Resp post = new Browser(base()).postForm("/oauth2/authorize", form + extra);
+            assertThat(post.status()).as(extra.substring(0, 12)).isEqualTo(400);
+            assertThat(post.location()).isNull();
+            assertThat(post.setCookies()).isEmpty();
+        }
+        // 폼 본문의 상한(32KB)을 넘으면 읽지도 않는다
+        Resp huge = new Browser(base()).postForm("/oauth2/authorize", form + "&junk=" + "x".repeat(40_000));
+        assertThat(huge.status()).isIn(400, 413);
+        assertThat(hub().starts).as("hub 에 등록된 로그인이 없다 — 왕복도 저장되지 않았다").isEmpty();
+
+        // 상한 안의 요청은 그대로다 — state 3,000자
+        String state = "s".repeat(3000);
+        Resp toRp = signIn(new Browser(base()), authorizeUrl("svc-a", RP_A, state), LoginOutcome.success(kim("svc-a", "sid-big")));
+        assertThat(toRp.query()).containsKey("code").containsEntry("state", state);
+    }
+
+    @Test
+    @DisplayName("같은 매개변수를 '빈 값 + 값' 으로 두 번 보내도 500 이 아니다 — RP 로 invalid_request. code_challenge 의 꼴과 acr_values 의 길이도 본다. request_uri 는 있기만 하면 400")
+    void repeatedParametersAreRejectedNotCrashed() throws Exception {
+        String ok = authorizeUrl("svc-a", RP_A, "st");
+        Map<String, String> cases = new LinkedHashMap<>();
+        cases.put(ok.replace("&code_challenge=" + s256(VERIFIER), "&code_challenge=&code_challenge=" + s256(VERIFIER)), "code_challenge 두 번");
+        cases.put(ok.replace("&code_challenge_method=S256", "&code_challenge_method=&code_challenge_method=S256"), "code_challenge_method 두 번");
+        cases.put(ok + "&prompt=&prompt=none", "prompt 두 번");
+        cases.put(ok + "&acr_values=&acr_values=L1", "acr_values 두 번");
+        cases.put(ok.replace("&code_challenge=" + s256(VERIFIER), "&code_challenge=too-short"), "code_challenge 의 꼴");
+        cases.put(ok.replace("&code_challenge=" + s256(VERIFIER), "&code_challenge=" + "c".repeat(129)), "code_challenge 의 길이");
+        cases.put(ok + "&acr_values=" + "L".repeat(300), "acr_values 의 길이");
+        for (Map.Entry<String, String> c : cases.entrySet()) {
+            Resp response = new Browser(base()).get(c.getKey());
+            assertThat(response.status()).as(c.getValue()).isEqualTo(302);
+            assertThat(response.location()).as(c.getValue()).startsWith(RP_A + "?");
+            assertThat(response.query()).as(c.getValue()).containsEntry("error", "invalid_request").containsEntry("state", "st").doesNotContainKey("code");
+        }
+        for (String url : List.of(ok + "&request_uri=urn%3Ax", ok + "&request_uri=&request_uri=urn%3Ax")) {
+            Resp response = new Browser(base()).get(url);
+            assertThat(response.status()).as(url).isEqualTo(400);
+            assertThat(response.location()).as(url).isNull();
+        }
+        assertThat(hub().starts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("내놓지 않는 엔드포인트는 발급 체인에 없다 — /oauth2/par · /oauth2/device_authorization 은 secret 이 맞든 틀리든 404 이고 감사에 남지 않는다")
+    void endpointsNotOfferedAreNotInTheChain() throws Exception {
+        for (String path : List.of("/oauth2/par", "/oauth2/device_authorization", "/oauth2/device_verification", "/connect/register")) {
+            assertThat(post(base(), path, "svc-a", "wrong-secret", Map.of("x", "1")).status()).as(path + " — 틀린 secret").isEqualTo(404);
+            assertThat(post(base(), path, "svc-a", SECRET_A, Map.of("x", "1")).status()).as(path + " — 맞는 secret").isEqualTo(404);
+        }
+        assertThat(auditedInRequests()).as("client 인증에 닿지 않았다 — 감사에 적힌 것이 없다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("인증을 마치지 못한 요청은 '토큰 요청의 거절' 로 적히지 않는다 — 깨진 Basic 헤더는 client 인증 실패로(400 invalid_request), bearer 토큰을 단 토큰 요청은 401 이고 적히지 않는다")
+    void requestsThatNeverAuthenticatedAreNotTokenDenials() throws Exception {
+        // 깨진 Basic 헤더 + 폼의 client_id — 프레임워크는 secret 을 보기 전에 invalid_request 를 낸다
+        Resp broken = postWith("Basic !!!!", "grant_type=refresh_token&refresh_token=x&client_id=svc-a");
+        assertThat(broken.status()).isEqualTo(400);
+        assertThat(broken.json()).containsEntry("error", "invalid_request");
+        IssuerAuditEvent failed = single(auditedInRequests());
+        assertThat(failed.action()).as("인증한 적 없는 요청이다 — svc-a 의 토큰 요청 거절이 아니다").isEqualTo(IssuerAuditEvent.CLIENT_AUTH_FAILED);
+        assertThat(failed.success()).isFalse();
+
+        // 유효한 JWT(제 ID 토큰)를 bearer 로 단 토큰 요청 — bearer 는 userinfo 에서만 읽는다
+        Map<String, Object> tokens = tokensForA("sid-bearer-0123456789abcdef");
+        forgetAudited();
+        Resp bearer = postWith("Bearer " + tokens.get("id_token"), "grant_type=refresh_token&refresh_token=x&client_id=svc-b");
+        assertThat(bearer.status()).isEqualTo(401);
+        assertThat(auditedInRequests()).as("svc-b 의 이름으로 적히는 것이 없다").isEmpty();
+        assertThat(IssuerFlowSupport.get(base(), "/userinfo", (String) tokens.get("access_token")).status()).as("userinfo 는 그대로 액세스 토큰을 받는다").isEqualTo(200);
+    }
+
+    /** 토큰 엔드포인트에 Authorization 헤더를 그대로 실어 보낸다 */
+    private Resp postWith(String authorization, String form) throws Exception {
+        java.net.http.HttpResponse<String> response = java.net.http.HttpClient.newHttpClient().send(
+                java.net.http.HttpRequest.newBuilder(java.net.URI.create(base() + "/oauth2/token"))
+                        .header("Content-Type", "application/x-www-form-urlencoded").header("Authorization", authorization)
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString(form)).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+        return new Resp(response.statusCode(), response.headers().firstValue("location").orElse(null), response.body(), response.headers().map());
+    }
+
+    @Test
+    @DisplayName("남의 왕복은 이름(id)만 아는 쿠키로 치우지 못한다 — 값이 맞는 쿠키의 왕복만 이 브라우저의 것으로 센다")
+    void foreignRoundTripsAreNotEvicted() throws Exception {
+        Browser victim = new Browser(base());
+        String victimTx = startLogin(victim, authorizeUrl("svc-a", RP_A, "st-victim"));
+        String cookieName = victim.cookies.keySet().iterator().next();
+
+        Browser attacker = new Browser(base());
+        attacker.cookies.put(cookieName, "not-the-value");                   // 피해자의 왕복 id 를 이름으로, 값은 지어낸 쿠키
+        for (int i = 0; i < 6; i++) startLogin(attacker, authorizeUrl("svc-a", RP_A, "st-" + i));       // 다섯을 넘겨 오래된 것을 치우게 한다
+
+        Resp toRp = finishLogin(victim, victimTx, LoginOutcome.success(kim("svc-a", "sid-victim")));
+        assertThat(toRp.query()).as("피해자의 왕복은 그대로 끝난다").containsKey("code").containsEntry("state", "st-victim");
     }
 }

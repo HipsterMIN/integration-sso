@@ -1,9 +1,11 @@
 package io.github.hipstermin.idem.gate.issuer.login;
 
 import io.github.hipstermin.idem.gate.issuer.hub.LoginOutcome;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
@@ -33,6 +35,17 @@ public class AuthorizationRequestRules implements Consumer<OAuth2AuthorizationCo
     static final String LOGIN_ERROR = AuthorizationRequestRules.class.getName() + ".loginError";
 
     static final int NONCE_MAX = 512;
+    static final int ACR_VALUES_MAX = 256;
+
+    /** RFC 7636 §4.2 — 43~128자의 unreserved 글자. S256 의 값은 43자다. 길이 제한 없이 받으면 그대로 저장소에 들어간다(4차 점검 H3). */
+    private static final Pattern CODE_CHALLENGE = Pattern.compile("^[A-Za-z0-9._~-]{43,128}$");
+
+    /**
+     * 글자 하나로만 와야 하는 값. 같은 이름이 "빈 값 + 값" 으로 두 번 오면 프레임워크의 중복 검사를 지나 배열로 들어오고,
+     * 뒤의 검증(PKCE · prompt)이 글자로 캐스팅하다 500 을 냈다(4차 점검) — 여기서 {@code invalid_request} 로 끝낸다.
+     */
+    private static final List<String> SINGLE_VALUED = List.of("code_challenge", "code_challenge_method", "prompt", "acr_values",
+            "response_mode", "display", "ui_locales", "login_hint", "id_token_hint", "claims");
 
     /** hub 의 오류 가운데 RP 에 그대로 전하는 것. 그 밖의 값은 {@code server_error} 로 바꾼다. */
     private static final Set<String> PASSED_ERRORS = Set.of("access_denied", "login_required", "consent_required", "interaction_required",
@@ -53,6 +66,17 @@ public class AuthorizationRequestRules implements Consumer<OAuth2AuthorizationCo
         }
         if (extra.containsKey("response_mode") && !"query".equals(extra.get("response_mode"))) {
             throw rejected(request, OAuth2ErrorCodes.INVALID_REQUEST, parameter("response_mode"));
+        }
+        for (String name : SINGLE_VALUED) {
+            if (extra.containsKey(name) && !(extra.get(name) instanceof String)) {
+                throw rejected(request, OAuth2ErrorCodes.INVALID_REQUEST, parameter(name));
+            }
+        }
+        if (extra.get("code_challenge") instanceof String challenge && !CODE_CHALLENGE.matcher(challenge).matches()) {
+            throw rejected(request, OAuth2ErrorCodes.INVALID_REQUEST, parameter("code_challenge"));
+        }
+        if (extra.get("acr_values") instanceof String acr && acr.length() > ACR_VALUES_MAX) {
+            throw rejected(request, OAuth2ErrorCodes.INVALID_REQUEST, parameter("acr_values"));
         }
         if (extra.containsKey("nonce") && !(extra.get("nonce") instanceof String nonce && nonce.length() <= NONCE_MAX && printable(nonce))) {
             throw rejected(request, OAuth2ErrorCodes.INVALID_REQUEST, parameter("nonce"));

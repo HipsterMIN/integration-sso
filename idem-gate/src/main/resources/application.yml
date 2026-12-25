@@ -3,6 +3,10 @@ server:
   servlet:
     context-path: /
   shutdown: graceful
+  tomcat:
+    # 폼 본문의 상한. 발급 엔드포인트가 받는 폼(인가 · 토큰 · introspect · revoke · 로그아웃)은 수 KB 다. 기본값(2MB)이면 익명 요청 하나가
+    # 그만큼을 읽게 하고, 인가 요청은 통째로 로그인 왕복의 저장소에 놓였다(2.0 fix-9 — 4차 점검 H3). 넘으면 413 이다
+    max-http-form-post-size: 32KB
 
 spring:
   application:
