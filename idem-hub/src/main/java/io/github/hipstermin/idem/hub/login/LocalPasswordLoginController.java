@@ -28,8 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
  * 같은 주소당 요청 한도가 걸린다. 인증 수단 {@link LocalPasswordProvider} 가 브라우저를 여기로 보내고, 끝나면 로그인 프런트의
  * {@code continue} 로 돌려보낸다.
  *
- * <p>브라우저에 쿠키 하나({@value #COOKIE})를 심어 로그인을 그 브라우저에 묶는다 — HttpOnly · Secure · SameSite=Lax 다. 경로는 FE 세션 쿠키처럼
- * {@code /} 다(hub 가 프록시의 경로 접두 아래에 있어도 브라우저가 보내게).
+ * <p>브라우저에 쿠키 하나({@value #COOKIE})를 심어 로그인을 그 브라우저에 묶는다 — HttpOnly · SameSite=Lax 다. 공개 주소가 https 면 이름에
+ * {@code __Host-} 를 붙이고 {@code Secure} 로 낸다(형제 하위 도메인이 이 쿠키를 심지 못한다 — 2.0 fix-13). http(개발 · CI)면 둘 다 뺀다 —
+ * 브라우저는 평문 주소에서 {@code Secure} 쿠키를 받지 않는다. 경로는 FE 세션 쿠키처럼 {@code /} 다(hub 가 프록시의 경로 접두 아래에 있어도
+ * 브라우저가 보내게).
  * 끝난 뒤에는 302 가 아니라 중간 화면으로 넘긴다({@link LoginPages#proceed}) — form 제출 뒤의 리다이렉트 사슬에는 이 화면의
  * {@code form-action} 이 적용되어 서비스로 돌아가는 길이 막힌다.
  */
@@ -42,10 +44,14 @@ public class LocalPasswordLoginController {
 
     private final LocalLoginService logins;
     private final String base;
+    private final boolean secure;
+    private final String cookieName;
 
     public LocalPasswordLoginController(LocalLoginService logins, @Value("${idem.hub.public-url:http://localhost:8083}") String publicUrl) {
         this.logins = logins;
         this.base = (publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl) + LocalPasswordProvider.PAGE_PATH;
+        this.secure = publicUrl.trim().toLowerCase(java.util.Locale.ROOT).startsWith("https://");
+        this.cookieName = (secure ? "__Host-" : "") + COOKIE;
     }
 
     @GetMapping
@@ -84,7 +90,7 @@ public class LocalPasswordLoginController {
                 .contentType(new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8))
                 .header(HttpHeaders.CACHE_CONTROL, "no-store");
         if (freshBinding != null && page.kind() != Page.Kind.GONE) {
-            response.header(HttpHeaders.SET_COOKIE, ResponseCookie.from(COOKIE, freshBinding).httpOnly(true).secure(true).sameSite("Lax")
+            response.header(HttpHeaders.SET_COOKIE, ResponseCookie.from(cookieName, freshBinding).httpOnly(true).secure(secure).sameSite("Lax")
                     .path("/").maxAge(Duration.ofMinutes(30)).build().toString());
         }
         return response.body(body(page));
@@ -100,11 +106,11 @@ public class LocalPasswordLoginController {
         return LocalLoginPages.password(base + "/password", page.txId(), page.message());
     }
 
-    private static String binding(HttpServletRequest request) {
+    private String binding(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) return null;
         for (Cookie cookie : cookies) {
-            if (COOKIE.equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isBlank()) return cookie.getValue();
+            if (cookieName.equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isBlank()) return cookie.getValue();
         }
         return null;
     }

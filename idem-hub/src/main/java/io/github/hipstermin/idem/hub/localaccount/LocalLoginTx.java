@@ -15,11 +15,14 @@ import lombok.Builder;
  * @param pendingTotpSecret     등록 중인 TOTP 비밀(봉인). 코드가 맞으면 계정으로 옮긴다
  * @param secondFactorDone      이 로그인에서 2단계를 지났는가 — 인증 수준 L2 의 근거
  * @param proofHash             끝났을 때 브라우저에 준 1회용 값의 SHA-256. 돌아온 요청이 이 값을 대야 인증 결과가 나간다
+ * @param credentialVersion     비밀번호 걸음에서 본 계정의 자격 증명 판(2.0 fix-13). 이 로그인이 바꿨으면(비밀번호 바꾸기 · TOTP 등록) 바꾼 뒤의 판.
+ *                              뒤 걸음과 끝에서 계정의 지금 판과 대조한다 — 그사이 다시 낸 임시 비밀번호 · 초기화한 2단계 · 주인이 바꾼 비밀번호 뒤에는
+ *                              이 로그인이 끝까지 가지 못한다
  * @param expiresAt             이 시각까지만 산다
  */
 @Builder(toBuilder = true)
 public record LocalLoginTx(String txId, String returnUrl, boolean secondFactorRequested, String bindingHash, Step step, String accountId,
-                           String pendingTotpSecret, boolean secondFactorDone, String proofHash, Instant expiresAt) {
+                           String pendingTotpSecret, boolean secondFactorDone, String proofHash, Instant expiresAt, Integer credentialVersion) {
 
     public enum Step { PASSWORD, CHANGE_PASSWORD, TOTP_ENROLL, TOTP_VERIFY, DONE }
 }

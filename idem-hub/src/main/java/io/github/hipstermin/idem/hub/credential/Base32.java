@@ -26,7 +26,7 @@ public final class Base32 {
     public static byte[] decode(String s) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int buffer = 0, bits = 0;
-        for (char c : s.toUpperCase().replace("=", "").replace(" ", "").toCharArray()) {
+        for (char c : s.toUpperCase(java.util.Locale.ROOT).replace("=", "").replace(" ", "").toCharArray()) {
             int v = ALPHABET.indexOf(c);
             if (v < 0) throw new IllegalArgumentException("base32 가 아닌 문자: " + c);
             buffer = (buffer << 5) | v;

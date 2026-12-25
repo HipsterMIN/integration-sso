@@ -119,7 +119,8 @@ class LocalPasswordLoginIntegrationTest extends IntegrationTestBase {
         assertThat(opened.getHeaders().getFirst("Content-Security-Policy")).contains("form-action 'self'");
         assertThat(opened.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
         String setCookie = opened.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
-        assertThat(setCookie).startsWith("idemLocalLogin=").contains("HttpOnly", "Secure", "SameSite=Lax", "Path=/");
+        // 이 테스트의 공개 주소는 http 다 — __Host- 접두와 Secure 는 https 일 때만 붙는다(2.0 fix-13. https 의 꼴은 LocalPasswordLoginControllerTest 가 본다)
+        assertThat(setCookie).startsWith("idemLocalLogin=").contains("HttpOnly", "SameSite=Lax", "Path=/").doesNotContain("Secure");
         String cookie = setCookie.substring(0, setCookie.indexOf(';'));
 
         // ③ 쿠키 없이는 이어 가지 못한다. 틀린 비밀번호는 같은 화면에 같은 말로 남고 실패로 센다
@@ -223,6 +224,57 @@ class LocalPasswordLoginIntegrationTest extends IntegrationTestBase {
         assertThat(call(HttpMethod.POST, "/api/v1/admin/local-accounts/" + accountId + "/unlock", null, admin).getStatusCode().value()).isEqualTo(200);
         assertThat(submit("/password", third[1], third[0], "username", "it-local-lee", "password", "Known-Pass-2026!").getBody()).contains("name=\"code\"");
         assertThat(failures(accountId)).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("2.0 fix-13(4차 점검 M10 · M12): 변경 걸음에 세워 둔 로그인은 관리자가 임시 비밀번호를 다시 내면 끝난다. 2단계는 관리자가 연 기간 안에서만 "
+            + "스스로 등록된다 — 실제 표의 문장(자격 증명의 판 · 등록 기간)으로 본다")
+    void parkedLoginsAndTheEnrollmentWindow() throws Exception {
+        HttpHeaders admin = adminJson();
+        JsonNode created = read(call(HttpMethod.POST, "/api/v1/admin/local-accounts", "{\"username\":\"it-local-park\"}", admin).getBody());
+        String accountId = created.path("account").path("accountId").asText();
+        String temp = created.path("temporaryPassword").asText();
+        assertThat(created.path("account").path("mfaEnrollUntil").asText()).as("만들 때 등록 기간이 열린다").isNotBlank();
+        assertThat(((Number) row(accountId).get("credential_version")).intValue()).isZero();
+
+        // ① 임시 비밀번호로 변경 걸음까지 와서 세워 둔다 — 그사이 관리자가 임시 비밀번호를 다시 낸다(판이 오른다)
+        String[] parked = open(entry("&state=park"));
+        assertThat(submit("/password", parked[1], parked[0], "username", "it-local-park", "password", temp).getBody()).contains("name=\"newPassword\"");
+        String again = read(call(HttpMethod.POST, "/api/v1/admin/local-accounts/" + accountId + "/reset-password", null, admin).getBody())
+                .path("temporaryPassword").asText();
+        assertThat(((Number) row(accountId).get("credential_version")).intValue()).isEqualTo(1);
+        String reissuedHash = (String) row(accountId).get("password_hash");
+
+        ResponseEntity<String> refused = submit("/change-password", parked[1], parked[0], "newPassword", "Intruder-Pass-2026!",
+                "confirmPassword", "Intruder-Pass-2026!");
+
+        assertThat(refused.getStatusCode().value()).isEqualTo(410);
+        assertThat(refused.getBody()).contains("바뀌었습니다");
+        assertThat(row(accountId).get("password_hash")).as("관리자가 다시 낸 임시 비밀번호 그대로다 — 세워 둔 로그인이 덮어쓰지 못한다").isEqualTo(reissuedHash);
+        assertThat(row(accountId).get("must_change_password")).isEqualTo(true);
+
+        // ② 새 임시 비밀번호로 들어와 바꾼다 — 판이 한 번 더 오른다
+        String[] fresh = open(entry("&state=fresh"));
+        assertThat(submit("/password", fresh[1], fresh[0], "username", "it-local-park", "password", again).getBody()).contains("name=\"newPassword\"");
+        assertThat(submit("/change-password", fresh[1], fresh[0], "newPassword", "Owner-Pass-2026!", "confirmPassword", "Owner-Pass-2026!")
+                .getStatusCode().value()).isEqualTo(200);
+        assertThat(((Number) row(accountId).get("credential_version")).intValue()).isEqualTo(2);
+        assertThat(ApiKeyHashUtil.verify("Owner-Pass-2026!", (String) row(accountId).get("password_hash"))).isTrue();
+
+        // ③ 2단계를 스스로 등록할 수 있는 기간이 끝났다 — L2 를 청한 로그인은 끝나지 않고 등록도 되지 않는다
+        jdbc.update("UPDATE idem_hub.local_account SET mfa_enroll_until = NOW() - INTERVAL '1 minute' WHERE account_id = ?", accountId);
+        String[] closedLogin = open(entry("&level=L2&state=l2"));
+        ResponseEntity<String> closed = submit("/password", closedLogin[1], closedLogin[0], "username", "it-local-park", "password", "Owner-Pass-2026!");
+        assertThat(closed.getStatusCode().value()).isEqualTo(410);
+        assertThat(closed.getBody()).contains("등록할 수 있는 기간이 지났습니다");
+        assertThat(row(accountId).get("totp_enrolled")).isEqualTo(false);
+
+        // 관리자가 2단계를 초기화하면 기간이 열린다 — 등록 화면이 나온다
+        assertThat(call(HttpMethod.POST, "/api/v1/admin/local-accounts/" + accountId + "/reset-mfa", null, admin).getStatusCode().value()).isEqualTo(200);
+        assertThat(row(accountId).get("mfa_enroll_until")).isNotNull();
+        String[] reopened = open(entry("&level=L2&state=l2b"));
+        assertThat(submit("/password", reopened[1], reopened[0], "username", "it-local-park", "password", "Owner-Pass-2026!").getBody())
+                .contains("2단계 인증 등록");
     }
 
     // ── 도우미 ──────────────────────────────────────────────────────────────────────

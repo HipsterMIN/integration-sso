@@ -20,4 +20,11 @@ public interface LocalLoginTxStore {
      * @param ttl 소비 표시를 남겨 두는 시간(창이 지나면 어차피 검증이 안 된다)
      */
     boolean consumeTotpStep(String accountId, long step, Duration ttl);
+
+    /**
+     * 이 로그인으로 낸 비밀번호 제출을 하나 센다(2.0 fix-13) — 읽고 더해 쓰지 않고 한 번에 올린다(동시에 보낸 제출이 하나로 세어지지 않는다).
+     *
+     * @return 이번 것까지의 횟수
+     */
+    long countSubmission(String txId, Duration ttl);
 }

@@ -44,14 +44,15 @@ public class LocalAccountService {
     private final LocalAccountProperties props;
     private final AdminAuditor auditor;
     private final JdbcTemplate jdbcTemplate;
+    private final LocalAccountLogins logins;
     private final FeSessionService feSessionService;
 
     /** 관리 화면에 보이는 계정 — 비밀번호 해시와 TOTP 비밀은 나가지 않는다. */
     public record AccountView(String accountId, String username, String displayName, LocalAccountStatus status, boolean totpEnrolled,
-                              boolean mustChangePassword, Instant lastLoginAt, Instant lockedUntil, Instant createdAt) {
+                              boolean mustChangePassword, Instant lastLoginAt, Instant lockedUntil, Instant createdAt, Instant mfaEnrollUntil) {
         static AccountView of(LocalAccountEntity a) {
             return new AccountView(a.getAccountId(), a.getUsername(), a.getDisplayName(), a.getStatus(), a.isTotpEnrolled(),
-                    a.isMustChangePassword(), a.getLastLoginAt(), a.getLockedUntil(), a.getCreatedAt());
+                    a.isMustChangePassword(), a.getLastLoginAt(), a.getLockedUntil(), a.getCreatedAt(), a.getMfaEnrollUntil());
         }
     }
 
@@ -75,11 +76,12 @@ public class LocalAccountService {
         if (accounts.findByUsername(username).isPresent()) {
             throw new PlatformException(PlatformErrorCode.LOCAL_ACCOUNT_CONFLICT, null, "이미 있는 이용자 계정: " + username);
         }
-        String temp = temporaryPassword();
+        String temp = temporaryPassword(props.passwordRules(), username);
+        // 임시 비밀번호가 통하는 기간이고, 2단계를 스스로 등록할 수 있는 기간이다(2.0 fix-13)
         LocalAccountEntity account = LocalAccountEntity.builder()
                 .accountId(UuidV7.generate()).username(username).displayName(blankToNull(displayName))
                 .passwordHash(props.passwordRules().hash(temp)).status(LocalAccountStatus.ACTIVE)
-                .mustChangePassword(true).createdBy(actor.username()).build();
+                .mustChangePassword(true).mfaEnrollUntil(Instant.now().plus(props.onboarding())).createdBy(actor.username()).build();
         try {
             accounts.saveAndFlush(account);
         } catch (DataIntegrityViolationException e) {
@@ -88,7 +90,7 @@ public class LocalAccountService {
         }
         auditor.record(ACTION_CREATED, actor.username(), RESOURCE, account.getAccountId(), ip, "SUCCESS", null, Map.of("username", username));
         return Map.of("account", AccountView.of(account), "temporaryPassword", temp,
-                "warning", "임시 비밀번호는 지금만 표시됩니다. 첫 로그인에서 변경을 요구합니다.");
+                "warning", "임시 비밀번호는 지금만 표시됩니다. 첫 로그인에서 변경을 요구합니다. " + props.onboarding().toHours() + "시간 안에 처음 로그인해야 합니다.");
     }
 
     /**
@@ -126,11 +128,16 @@ public class LocalAccountService {
     @Transactional
     public Map<String, Object> resetPassword(String accountId, AdminPrincipal actor, String ip) {
         LocalAccountEntity account = find(accountId);
-        String temp = temporaryPassword();
+        String temp = temporaryPassword(props.passwordRules(), account.getUsername());
+        // 임시 비밀번호로 다시 들어오는 동안 2단계도 스스로 등록할 수 있다(등록이 없는 계정만 — 있는 등록은 그대로다)
+        account.setMfaEnrollUntil(Instant.now().plus(props.onboarding()));
         applyNewPassword(account, temp, true);
+        // 자격 증명의 판을 올린다 — 종전 비밀번호로 비밀번호 걸음을 지나 세워 둔 로그인은 여기서 끝난다(4차 점검 M10)
+        logins.bumpCredentialVersion(account.getAccountId(), null, Instant.now());
         endSessions(account, "PASSWORD_RESET");
         auditor.success(ACTION_PASSWORD_RESET, actor.username(), RESOURCE, account.getAccountId(), ip);
-        return Map.of("accountId", account.getAccountId(), "temporaryPassword", temp, "warning", "임시 비밀번호는 지금만 표시됩니다.");
+        return Map.of("accountId", account.getAccountId(), "temporaryPassword", temp,
+                "warning", "임시 비밀번호는 지금만 표시됩니다. " + props.onboarding().toHours() + "시간 안에 로그인해 바꿔야 합니다.");
     }
 
     @Transactional
@@ -145,14 +152,21 @@ public class LocalAccountService {
         return AccountView.of(account);
     }
 
-    /** 인증 앱을 잃었을 때 — 등록을 지운다. 다음에 2단계가 필요한 로그인에서 다시 등록한다. */
+    /**
+     * 인증 앱을 잃었을 때 — 등록을 지우고, 스스로 다시 등록할 수 있는 기간을 연다. 그 기간 안에 2단계가 필요한 로그인에서 다시 등록한다
+     * (기간이 지나면 다시 초기화해야 한다 — 2.0 fix-13, 4차 점검 M12).
+     */
     @Transactional
     public AccountView resetMfa(String accountId, AdminPrincipal actor, String ip) {
         LocalAccountEntity account = find(accountId);
+        Instant now = Instant.now();
         account.setTotpSecretEnc(null);
         account.setTotpEnrolled(false);
-        account.setUpdatedAt(Instant.now());
-        accounts.save(account);
+        account.setMfaEnrollUntil(now.plus(props.onboarding()));
+        account.setUpdatedAt(now);
+        accounts.saveAndFlush(account);
+        // 자격 증명의 판을 올린다 — 등록 걸음 · 코드 걸음에 세워 둔 로그인은 여기서 끝난다(4차 점검 M10)
+        logins.bumpCredentialVersion(account.getAccountId(), null, now);
         endSessions(account, "MFA_RESET");
         auditor.success(ACTION_MFA_RESET, actor.username(), RESOURCE, account.getAccountId(), ip);
         return AccountView.of(account);
@@ -169,14 +183,35 @@ public class LocalAccountService {
         if (!violations.isEmpty()) {
             throw new PlatformException(PlatformErrorCode.LOCAL_ACCOUNT_PASSWORD_POLICY, null, String.join(", ", violations));
         }
+        storePassword(account, rules.hash(next), mustChange, Instant.now());
+    }
+
+    /**
+     * 로그인 길의 비밀번호 바꾸기(2.0 fix-13) — 규칙 검사와 해시(PBKDF2)는 부르는 쪽이 <b>트랜잭션 밖에서</b> 끝내고 온다. 여기는 짧다.
+     *
+     * @param expectedVersion 그 로그인이 비밀번호 걸음에서 본 자격 증명의 판 — 그 판일 때만 바꾼다
+     * @return 바꾼 뒤의 판. 그사이 판이 바뀌었으면(관리자가 다시 냈다 · 다른 로그인이 바꿨다) null 이고 아무것도 바꾸지 않는다
+     */
+    @Transactional
+    public Integer changePasswordAtLogin(String accountId, Integer expectedVersion, String newHash) {
+        if (expectedVersion == null) return null;
+        Instant now = Instant.now();
+        // 판을 먼저 올린다 — 이 문장이 그 행을 쥔다. 같은 판을 본 다른 쪽은 기다렸다가 진다
+        Integer version = logins.bumpCredentialVersion(accountId, expectedVersion, now);
+        if (version == null) return null;
+        storePassword(find(accountId), newHash, false, now);
+        return version;
+    }
+
+    /** 이력에 종전 해시를 남기고 새 해시를 적는다. 트랜잭션 안에서, 그 트랜잭션이 읽은 계정으로 부른다. */
+    private void storePassword(LocalAccountEntity account, String newHash, boolean mustChange, Instant now) {
         jdbcTemplate.update("INSERT INTO idem_hub.local_account_password_history (account_id, password_hash) VALUES (?, ?)",
                 account.getAccountId(), account.getPasswordHash());
-        Instant now = Instant.now();
-        account.setPasswordHash(rules.hash(next));
+        account.setPasswordHash(newHash);
         account.setPasswordChangedAt(now);
         account.setMustChangePassword(mustChange);
         account.setUpdatedAt(now);
-        // 바로 내보낸다 — 로그인 길은 이 뒤에 같은 행을 문장으로 고친다(마지막 로그인 · 실패 수). 커밋 때 내보내면 그것을 옛 값으로 덮는다
+        // 바로 내보낸다 — 로그인 길은 이 뒤에 같은 행을 문장으로 고친다(마지막 로그인 · 실패 수). 바뀐 칸만 나간다(@DynamicUpdate)
         accounts.saveAndFlush(account);
     }
 
@@ -204,9 +239,18 @@ public class LocalAccountService {
                 .orElseThrow(() -> new PlatformException(PlatformErrorCode.LOCAL_ACCOUNT_NOT_FOUND, null, accountId));
     }
 
-    static String temporaryPassword() {
-        // 정책의 기본값(길이 10+, 3종류)을 언제나 채운다: 무작위 토큰 + 고정 접두
-        return "Tmp-" + CryptoProviders.current().randomToken(12) + "9";
+    /**
+     * 임시 비밀번호 — 무작위 토큰에 종류(대문자 · 소문자 · 숫자 · 특수문자)를 채우는 꼬리를 붙인다. 규칙을 지나는 것이 나올 때까지 다시 만든다.
+     * 종전에는 고정 접두({@code Tmp-})를 붙여, 이름이 {@code tmp} 인 계정은 "사용자명을 포함할 수 없음" 에 걸려 임시 비밀번호를 다시 낼 수 없었다.
+     */
+    static String temporaryPassword(PasswordRules rules, String username) {
+        for (int i = 0; i < 50; i++) {
+            String candidate = CryptoProviders.current().randomToken(12) + "-"
+                    + (char) ('A' + CryptoProviders.current().randomInt(26)) + (char) ('a' + CryptoProviders.current().randomInt(26))
+                    + CryptoProviders.current().randomInt(10);
+            if (rules.violations(candidate, username, List.of()).isEmpty()) return candidate;
+        }
+        throw new IllegalStateException("규칙을 지나는 임시 비밀번호를 만들지 못했다 — 비밀번호 규칙을 본다");
     }
 
     private static String blankToNull(String s) {

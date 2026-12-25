@@ -72,6 +72,6 @@ public record TotpCodes(String issuer, int window) {
         int offset = h[h.length - 1] & 0x0f;
         int binary = ((h[offset] & 0x7f) << 24) | ((h[offset + 1] & 0xff) << 16) | ((h[offset + 2] & 0xff) << 8) | (h[offset + 3] & 0xff);
         int otp = binary % 1_000_000;
-        return String.format("%06d", otp);
+        return String.format(java.util.Locale.ROOT, "%06d", otp);       // 기본 로케일의 숫자 글자(아랍 숫자 등)로 나오지 않게
     }
 }
