@@ -27,7 +27,7 @@ hub 의 관리 API(`/api/v1/admin/**`)와 actuator(`/actuator/**`, health·info�
 | `bootstrap.username` | `IDEM_HUB_ADMIN_BOOTSTRAP_USERNAME` | `admin` | |
 | `bootstrap.password` | `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` | (없음) | 관리자가 없을 때만 쓰인다. 정책을 만족해야 한다 |
 | `bootstrap.require-password-change` | — | `true` | 운영 필수 true (`FailSecureBootGuard`) |
-| `secret-key` | `IDEM_HUB_ADMIN_SECRET_KEY` | (없음) | base64 32바이트. TOTP 비밀 봉인. 바꾸면 모든 관리자가 2단계를 다시 등록 |
+| `secret-key` | `IDEM_HUB_ADMIN_SECRET_KEY` | (없음) | base64 32바이트. TOTP 비밀 봉인 — 이용자 계정(`LOCAL_PASSWORD`)의 2단계도 이 키로 봉인한다(쓰임새가 달라 서로 열리지는 않는다). 바꾸면 모든 관리자와 2단계를 등록한 이용자 계정이 2단계를 다시 등록 |
 | `allow-derived-secret-key` | `IDEM_HUB_ADMIN_ALLOW_DERIVED_SECRET_KEY` | `false` | 로컬 전용: Handoff AES 키에서 유도. 운영에서 true 면 기동 거부 |
 | `session.idle-minutes` / `absolute-minutes` | `IDEM_HUB_ADMIN_SESSION_IDLE_MINUTES` / `..._ABSOLUTE_MINUTES` | 15 / 480 | |
 | `session.concurrent` | — | 1 | |
@@ -114,6 +114,6 @@ curl http://localhost:8083/api/v1/admin/services -H "Cookie: idemAdminSid=$SID" 
 
 - **2단계 비밀을 잃은 관리자**: 다른 `SYSTEM_ADMIN` 이 `POST /admins/{id}/reset-mfa` → 다음 로그인에서 재등록. 마지막 `SYSTEM_ADMIN` 이 잃었으면 DB 에서 `UPDATE idem_hub.admin_user SET totp_secret_enc=NULL, totp_enrolled=false WHERE username='…'` (감사 로그에 수기 기록).
 - **잠긴 관리자**: 15분 뒤 자동 해제 또는 `POST /admins/{id}/unlock`.
-- **`IDEM_HUB_ADMIN_SECRET_KEY` 교체**: 모든 관리자의 2단계를 `reset-mfa` 로 초기화한 뒤 키를 바꾼다(봉인된 비밀은 옛 키로만 열린다).
+- **`IDEM_HUB_ADMIN_SECRET_KEY` 교체**: 모든 관리자의 2단계를 `reset-mfa` 로 초기화한 뒤 키를 바꾼다(봉인된 비밀은 옛 키로만 열린다). **이용자 계정도 같다**(2.0): 2단계를 등록한 이용자 계정을 관리 콘솔의 "이용자 계정"에서 초기화한 뒤 바꾼다 — 초기화하면 등록 기간(`IDEM_HUB_LOCAL_ONBOARDING_HOURS`)이 다시 열려 다음 로그인에서 스스로 등록한다. 초기화 없이 바꾸면 그 계정의 2단계 걸음이 "2단계 인증 정보를 읽을 수 없습니다" 로 끝난다(감사 `LOCAL_MFA_FAILED` · 사유 `totp secret unreadable`, hub 로그 ERROR).
 - **세션 강제 종료**: 관리자를 `status=DISABLED`/`LOCKED` 로 바꾸거나 비밀번호를 재설정하면 그 관리자의 세션이 즉시 끝난다.
 - 관리 콘솔 `idem-console-admin/`(S7 PR-2)이 이 API 위에 있다 — 쿠키는 브라우저가 들고, `X-Requested-With` 는 콘솔이 붙인다. nginx 가 `/api/v1/admin/` 만 hub 로 프록시하므로 콘솔 출처에서 CORS 는 필요 없다.

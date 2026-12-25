@@ -2,6 +2,7 @@ package io.github.hipstermin.idem.hub.login;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.common.web.ClientAddress;
+import io.github.hipstermin.idem.common.web.PublicUrl;
 import io.github.hipstermin.idem.hub.localaccount.LocalLoginService;
 import io.github.hipstermin.idem.hub.localaccount.LocalLoginService.Page;
 import io.github.hipstermin.idem.hub.localaccount.LocalLoginTx.Step;
@@ -49,7 +50,7 @@ public class LocalPasswordLoginController {
 
     public LocalPasswordLoginController(LocalLoginService logins, @Value("${idem.hub.public-url:http://localhost:8083}") String publicUrl) {
         this.logins = logins;
-        this.base = (publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl) + LocalPasswordProvider.PAGE_PATH;
+        this.base = PublicUrl.base(publicUrl) + LocalPasswordProvider.PAGE_PATH;
         this.secure = publicUrl.trim().toLowerCase(java.util.Locale.ROOT).startsWith("https://");
         this.cookieName = (secure ? "__Host-" : "") + COOKIE;
     }

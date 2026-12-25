@@ -30,9 +30,11 @@ x-app-common: &app-common
   REDIS_HOST: redis
   REDIS_PORT: "6379"
   IDEM_KAFKA_ENABLED: "false"
-  # 2.0 2e-4b: 앱 앞에 놓인 프록시의 겹 수 — 요청 한도의 열쇠와 감사에 남는 주소를 정한다. 이 설치본은 앱의 포트를 바로 여니 0 이다.
-  # 앞에 리버스 프록시를 두면(프록시가 X-Forwarded-For 를 붙인다) 그 겹 수로 바꾸고, 앱의 포트는 프록시에서만 닿게 한다 —
-  # 바로 닿는 요청은 헤더를 지어낼 수 있다. 실제보다 크게 적어도 그렇다. 0 으로 둔 채 프록시 뒤에 두면 모든 요청이 프록시의 주소로 세어진다
+  # 2.0 2e-4b: 앱 앞에 놓인 프록시의 겹 수 — 요청 한도의 열쇠와 감사에 남는 주소를 정한다. 기본 0 은 소켓의 주소다(프록시 없이 이 호스트에서
+  # 볼 때). **운영에서는 프록시가 있다**(앱의 포트는 127.0.0.1 에만 열린다) — 그 겹 수로 바꾼다(보통 1). 프록시는 X-Forwarded-For 에 요청을
+  # 보낸 쪽의 주소를 붙여야 한다. 0 으로 둔 채 프록시 뒤에 두면 모든 요청이 프록시의 주소로 세어진다(주소당 한도가 전체의 한도가 되고 감사의
+  # 주소가 전부 같다 — 공개 주소가 https 면 기동 때 알린다). 실제보다 크게 적거나 프록시가 헤더를 붙이지 않으면 요청이 주소를 지어낸다.
+  # 관리 콘솔의 nginx 는 겹으로 세지 않는다 — 받은 X-Forwarded-For 를 그대로 넘긴다(2.0 fix-15)
   IDEM_TRUSTED_PROXIES: ${IDEM_TRUSTED_PROXIES:-0}
   TZ: ${IDEM_TZ:-Asia/Seoul}
   # 1.0.1 (3차 점검 M6): 운영 프로파일 — application-prod.yml(WARN 로깅, health 상세 비공개, actuator flyway/features 비노출, 보안 헤더).
@@ -81,7 +83,10 @@ services:
     image: redis:7.2-alpine
     container_name: idem-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    # Idem 은 Redis 에 캐시가 아니라 상태를 둔다 — 세션과 그 색인, 1회용 값(재사용 방지), 요청 한도의 계수. 밀어내지 않는다(noeviction):
+    # 종전의 allkeys-lru 는 메모리가 차면 그것을 조용히 지웠다(세션의 색인이 세션보다 먼저 지워지면 계정을 꺼도 그 세션이 끝나지 않는다 —
+    # 2.0 fix-15, 4차 점검). 차면 쓰기가 실패한다 — 새 로그인이 눈에 보이게 실패하고, 있는 세션은 남는다. 사용량을 감시한다(운영 매뉴얼)
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
     volumes:
       - redis-data:/data
     networks: [idem-net]
@@ -104,14 +109,14 @@ services:
       <<: *app-common
       IDEM_HUB_BASE_URL: http://idem-hub:8083
       IDEM_HUB_INTERNAL_SIG_SECRET: ${IDEM_HUB_INTERNAL_SIG_SECRET:?IDEM_HUB_INTERNAL_SIG_SECRET 를 install.env 에 설정하세요}
-      IDEM_GATE_INTERNAL_SIG_STRICT: "true"
       # gate 의 공개 URL — 표준 OIDC 의 issuer 다(경로 없이, 2.0). 기관 RP 가 Discovery 로 읽는 값이다
       IDEM_PUBLIC_URL_GATE: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}
       # 2.0 (2g): 자체 발급 엔진 — gate 가 표준 OIDC 토큰을 발급한다. issuer 는 위 IDEM_PUBLIC_URL_GATE(경로 없이)다.
-      # 서명 키는 gate 가 만들어 KMS 로 봉인해 DB 에 둔다. Vault 없이 뜨도록 로컬 마스터 키 KMS 가 기본이다(hub 의 IDEM_HUB_KMS_* 와 같은 구조)
+      # 서명 키는 gate 가 만들어 KMS 로 봉인해 DB 에 둔다. 이 설치본은 로컬 마스터 키 KMS 로 고정이다(hub 의 IDEM_HUB_KMS_* 와 같은 구조) —
+      # Vault 의 주소 · 자격증명을 넘기는 길이 여기에 없다(종전에는 provider 만 바꿀 수 있었고, vault 를 고르면 뜨지 않았다). Vault 는 Helm 에서 쓴다
       IDEM_GATE_ISSUER_ENABLED: ${IDEM_GATE_ISSUER_ENABLED:-true}
       IDEM_GATE_KMS_ENABLED: "true"
-      IDEM_GATE_KMS_PROVIDER: ${IDEM_GATE_KMS_PROVIDER:-local}
+      IDEM_GATE_KMS_PROVIDER: local
       IDEM_GATE_KMS_MASTER_KEY: ${IDEM_GATE_KMS_MASTER_KEY:?IDEM_GATE_KMS_MASTER_KEY(32바이트 Base64, 발급 엔진 서명 키 봉인) 를 install.env 에 설정하세요}
       # 발급 엔진의 선택 입력값(docs/install-inputs.md §4) — install.env 에 적으면 여기로 온다. 기본값은 gate 의 application.yml 과 같다
       IDEM_GATE_ISSUER_RL_ENABLED: ${IDEM_GATE_ISSUER_RL_ENABLED:-true}
@@ -171,9 +176,9 @@ services:
       IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD: ${IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD:?IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD(첫 관리자 비밀번호) 를 install.env 에 설정하세요}
       IDEM_HUB_ADMIN_SECRET_KEY: ${IDEM_HUB_ADMIN_SECRET_KEY:?IDEM_HUB_ADMIN_SECRET_KEY(32바이트 Base64, 2단계 비밀 봉인) 를 install.env 에 설정하세요}
       IDEM_HUB_ADMIN_COOKIE_SECURE: ${IDEM_HUB_ADMIN_COOKIE_SECURE:-true}
-      # 1.0.1: 회전된 Handoff 키 재료 봉인 — Vault 없이 prod 프로파일로 뜨기 위한 로컬 마스터 키 KMS (Vault 가 있으면 provider=vault + VAULT_*)
+      # 1.0.1: 회전된 Handoff 키 재료 봉인 — Vault 없이 prod 프로파일로 뜨기 위한 로컬 마스터 키 KMS. 이 설치본은 local 로 고정이다(Vault 는 Helm)
       IDEM_HUB_KMS_ENABLED: "true"
-      IDEM_HUB_KMS_PROVIDER: ${IDEM_HUB_KMS_PROVIDER:-local}
+      IDEM_HUB_KMS_PROVIDER: local
       IDEM_HUB_KMS_MASTER_KEY: ${IDEM_HUB_KMS_MASTER_KEY:?IDEM_HUB_KMS_MASTER_KEY(32바이트 Base64, 키 재료 봉인) 를 install.env 에 설정하세요}
       # 기관에 알려 줄 표준 OIDC issuer(= gate 의 공개 URL) — 관리 콘솔의 "표준 OIDC client" 카드가 이 값을 보인다
       IDEM_PUBLIC_URL_GATE: ${IDEM_PUBLIC_URL_GATE:-http://localhost:8081}

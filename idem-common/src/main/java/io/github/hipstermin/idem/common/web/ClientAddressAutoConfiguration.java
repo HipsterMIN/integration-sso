@@ -24,7 +24,8 @@ import org.springframework.core.env.Environment;
  * ({@code server.forward-headers-strategy=native})를 기본으로 켠다. 그때는 Tomcat 이 {@code X-Forwarded-For} 에서 요청을 보낸 쪽을 골라
  * 소켓의 주소 자리에 넣고(사설 대역의 주소는 프록시로 본다) 헤더에는 그 앞의 값 — 요청이 적어 보낸 값 — 만 남긴다. 그 위에 겹 수를
  * 적용하면 요청이 지어낸 주소를 고르게 된다. 그래서 그 구성으로는 기동하지 않는다: Kubernetes 에서는 겹 수를 0 으로 두고 Tomcat 이
- * 정하게 한다. 첫 값을 믿는 전략({@code framework})으로도 기동하지 않는다.
+ * 정하게 한다. 첫 값을 믿는 전략({@code framework})으로도 기동하지 않는다. Tomcat 의 처리는 전략 말고도
+ * {@code server.tomcat.remoteip.remote-ip-header} · {@code protocol-header} 로 켜진다 — 그것도 같이 본다.
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -40,7 +41,15 @@ public class ClientAddressAutoConfiguration {
                                                                            Environment environment) {
         Forwarded forwarded = forwarded(environment);
         check(trustedProxies, forwarded);
-        ClientAddressFilter filter = new ClientAddressFilter(trustedProxies, forwarded == Forwarded.NONE);
+        ClientAddressFilter filter = new ClientAddressFilter(trustedProxies, forwarded == Forwarded.NONE,
+                forwarded == Forwarded.NONE && servesThePublic(environment));
+        String behindTls = publicHttpsUrl(environment);
+        if (trustedProxies <= 0 && forwarded == Forwarded.NONE && behindTls != null) {
+            // 앱은 TLS 를 스스로 끝내지 않는다 — 공개 주소가 https 면 앞단에 프록시가 있다(2.0 fix-15, 4차 점검)
+            log.warn("요청 주소: 공개 주소가 https 인데({}) 소켓의 주소를 쓰고 있다(IDEM_TRUSTED_PROXIES=0). TLS 를 끝내는 프록시가 앞에 있다면 "
+                    + "모든 요청이 그 프록시의 주소로 세어진다 — 주소당 요청 한도가 전체의 한도가 되고, 감사에 남는 주소가 전부 같다. "
+                    + "IDEM_TRUSTED_PROXIES 를 프록시의 겹 수로 맞춘다(프록시는 X-Forwarded-For 에 요청을 보낸 쪽의 주소를 붙여야 한다)", behindTls);
+        }
         FilterRegistrationBean<ClientAddressFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         registration.setName("clientAddressFilter");
@@ -63,14 +72,41 @@ public class ClientAddressAutoConfiguration {
         String explicit = binder.bind("server.request.header.forwarded.strategy", String.class)
                 .orElseGet(() -> binder.bind("server.forward-headers-strategy", String.class).orElse(null));
         if (explicit != null && !explicit.isBlank()) {
-            return switch (explicit.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "")) {
-                case "none" -> Forwarded.NONE;
-                case "framework" -> Forwarded.FRAMEWORK;
-                default -> Forwarded.WEB_SERVER;                 // native · web-server. 모르는 값은 Spring Boot 가 기동을 막는다
-            };
+            switch (explicit.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "")) {
+                case "none" -> { }                               // 아래에서 Tomcat 의 설정을 더 본다
+                case "framework" -> { return Forwarded.FRAMEWORK; }
+                default -> { return Forwarded.WEB_SERVER; }      // native · web-server. 모르는 값은 Spring Boot 가 기동을 막는다
+            }
         }
+        // Tomcat 의 RemoteIpValve 는 전략과 따로 켜진다 — 이 두 설정 가운데 하나만 있어도 Spring Boot 가 건다(전략이 none 이어도).
+        // 종전의 가드는 전략만 보아, 이 길로 켠 Tomcat 의 처리 위에 겹 수를 적용하는 구성을 지나쳤다(2.0 fix-15, 4차 점검)
+        if (remoteIpValveConfigured(binder)) return Forwarded.WEB_SERVER;
+        if (explicit != null && !explicit.isBlank()) return Forwarded.NONE;
         CloudPlatform platform = CloudPlatform.getActive(environment);
         return platform != null && platform.isUsingForwardHeaders() ? Forwarded.WEB_SERVER : Forwarded.NONE;
+    }
+
+    /** {@code server.tomcat.remoteip.remote-ip-header} · {@code protocol-header} — 글자가 있으면 Spring Boot 가 RemoteIpValve 를 건다. */
+    private static boolean remoteIpValveConfigured(Binder binder) {
+        for (String name : new String[] {"server.tomcat.remoteip.remote-ip-header", "server.tomcat.remoteip.protocol-header"}) {
+            String value = binder.bind(name, String.class).orElse(null);
+            if (value != null && !value.isBlank()) return true;
+        }
+        return false;
+    }
+
+    /** 바깥 요청을 받는 앱인가 — 설치본은 공개 주소를 hub · gate 에만 넘긴다. */
+    static boolean servesThePublic(Environment environment) {
+        return environment.containsProperty("IDEM_PUBLIC_URL_HUB") || environment.containsProperty("IDEM_PUBLIC_URL_GATE");
+    }
+
+    /** 설치 입력값의 공개 주소(hub · gate) 가운데 https 인 것 하나. 없으면 null — 앱은 평문 HTTP 로 듣는다. */
+    static String publicHttpsUrl(Environment environment) {
+        for (String name : new String[] {"IDEM_PUBLIC_URL_HUB", "IDEM_PUBLIC_URL_GATE"}) {
+            String value = environment.getProperty(name);
+            if (value != null && value.trim().toLowerCase(Locale.ROOT).startsWith("https://")) return value.trim();
+        }
+        return null;
     }
 
     /** 요청이 주소를 지어낼 수 있게 되는 구성이면 던진다 — 기동하지 않는다. */
@@ -84,7 +120,8 @@ public class ClientAddressAutoConfiguration {
             throw new IllegalStateException("요청 주소: IDEM_TRUSTED_PROXIES=" + trustedProxies + " 과 웹 서버의 전달 헤더 처리"
                     + "(server.forward-headers-strategy=native — Kubernetes 에서는 Spring Boot 가 기본으로 켠다)를 함께 쓸 수 없다. "
                     + "Tomcat 이 X-Forwarded-For 를 먼저 고쳐 써서, 겹 수로 고른 값이 요청이 적어 보낸 값이 된다. 둘 중 하나만 쓴다: "
-                    + "IDEM_TRUSTED_PROXIES=0 으로 두거나(Tomcat 이 정한다), SERVER_FORWARD_HEADERS_STRATEGY=none 으로 Tomcat 의 처리를 끈다");
+                    + "IDEM_TRUSTED_PROXIES=0 으로 두거나(Tomcat 이 정한다), SERVER_FORWARD_HEADERS_STRATEGY=none 으로 Tomcat 의 처리를 끈다"
+                    + "(server.tomcat.remoteip.remote-ip-header · protocol-header 를 적어 두었다면 그것도 지운다 — 그 둘도 Tomcat 의 처리를 켠다)");
         }
     }
 }

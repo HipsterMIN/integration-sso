@@ -8,6 +8,7 @@ import io.github.hipstermin.idem.common.spi.identity.VerificationCallback;
 import io.github.hipstermin.idem.common.spi.identity.VerificationRequest;
 import io.github.hipstermin.idem.common.spi.identity.VerificationStart;
 import io.github.hipstermin.idem.common.spi.identity.VerifiedIdentity;
+import io.github.hipstermin.idem.common.web.PublicUrl;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -39,7 +40,7 @@ public class LocalPasswordProvider implements IdentityVerificationProvider {
 
     public LocalPasswordProvider(LocalLoginService logins, @Value("${idem.hub.public-url:http://localhost:8083}") String publicUrl) {
         this.logins = logins;
-        this.publicUrl = publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl;
+        this.publicUrl = PublicUrl.base(publicUrl);
         this.continuePrefix = this.publicUrl + "/api/v1/handoff/login/continue?";
     }
 

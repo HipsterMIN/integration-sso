@@ -437,6 +437,29 @@ class LocalLoginServiceTest {
         assertThat(sut.finish(done, proof)).isEmpty();
     }
 
+    @Test
+    @DisplayName("2.0 fix-15 — 봉인 키가 바뀌어 2단계 비밀을 열지 못하면 500 이 아니라 안내로 끝낸다: 실패로 세지 않고(이용자의 잘못이 아니다), "
+            + "다시 등록하게 열지 않고(관리자가 초기화한다), 감사에 남긴다")
+    void totpSecretSealedWithAnotherKey() {
+        LocalAccountEntity kim = account("acc-1", "kim");
+        kim.setTotpEnrolled(true);
+        SecretSealer before = new SecretSealer(CryptoProviders.current().randomBytes(32), "idem-local-totp");   // 바뀌기 전의 키
+        String secret = props.totp().generateSecret();
+        kim.setTotpSecretEnc(before.seal(secret));
+        String tx = opened(false, A);
+        assertThat(sut.submitPassword(tx, A, "kim", RIGHT, "ip").step()).isEqualTo(Step.TOTP_VERIFY);
+        int failedBefore = kim.getFailedAttempts();
+
+        Page page = sut.submitTotp(tx, A, props.totp().currentCode(secret, now), "ip");
+
+        assertThat(page.kind()).isEqualTo(Page.Kind.GONE);
+        assertThat(page.message()).isEqualTo(LocalLoginService.MFA_UNREADABLE);
+        assertThat((int) kim.getFailedAttempts()).as("실패로 세지 않는다").isEqualTo(failedBefore);
+        assertThat(kim.isTotpEnrolled()).as("등록을 지우지 않는다 — 비밀번호만으로 새 2단계를 걸 수 있게 되지 않는다").isTrue();
+        assertThat(txs.find(tx)).as("세워 둔 로그인은 끝낸다").isEmpty();
+        assertThat(sut.finish(tx, "anything")).isEmpty();
+    }
+
     // ── 2.0 fix-13: 4차 점검 M10 · M11 · M12 ──────────────────────────────────────────────
 
     @Test

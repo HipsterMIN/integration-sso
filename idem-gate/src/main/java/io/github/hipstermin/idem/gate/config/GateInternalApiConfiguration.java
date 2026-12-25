@@ -4,6 +4,7 @@ import io.github.hipstermin.idem.common.internal.InternalNonceStore;
 import io.github.hipstermin.idem.common.internal.InternalSignature;
 import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.common.internal.RedisInternalNonceStore;
+import io.github.hipstermin.idem.common.redis.RedisEvictionPolicyCheck;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Set;
@@ -11,11 +12,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
@@ -40,6 +44,17 @@ public class GateInternalApiConfiguration {
     /**
      * 1회용 값의 저장소 — Redis. 인스턴스가 여럿이어도 한 번만 받는다. Redis 가 없는 구성(테스트 하네스)은 그 인스턴스 안에서만 기억한다.
      */
+    /**
+     * 기동 때 Redis 의 밀어내기 정책을 본다(2.0 fix-15) — 아래의 1회용 값과 로그인 왕복의 상태 · 요청 한도의 계수가 Redis 에 있다.
+     * 밀려나면 같은 요청이 다시 통한다. 알리기만 한다. Redis 없이 뜨는 구성(시험)에서는 아무것도 하지 않는다.
+     */
+    @Bean
+    ApplicationListener<ApplicationReadyEvent> redisEvictionPolicyCheck(ObjectProvider<RedisConnectionFactory> connections) {
+        RedisConnectionFactory factory = connections.getIfAvailable();
+        if (factory == null) return event -> { };
+        return new RedisEvictionPolicyCheck(factory);
+    }
+
     @Bean
     InternalNonceStore internalNonceStore(ObjectProvider<StringRedisTemplate> redis) {
         StringRedisTemplate template = redis.getIfAvailable();

@@ -39,7 +39,6 @@ services:
       IDEM_KAFKA_ENABLED: "true"   # D1-b: 이 스택은 Kafka 를 띄우므로 Kafka 경로. 없이 설치하려면 compose.install.yml
       IDEM_HUB_BASE_URL: http://idem-hub:8083
       IDEM_HUB_INTERNAL_SIG_SECRET: ${IDEM_HUB_INTERNAL_SIG_SECRET:-change-me-32bytes-internal-sig-secret}
-      IDEM_GATE_INTERNAL_SIG_STRICT: "false"
     ports:
       - "8081:8081"
     networks:

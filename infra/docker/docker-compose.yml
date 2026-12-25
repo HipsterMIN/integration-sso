@@ -426,7 +426,6 @@ services:
       # ── IdO 내부 통신 ───────────────────────────────────────
       IDEM_HUB_BASE_URL:             http://idem-hub:8083
       IDEM_HUB_INTERNAL_SIG_SECRET:  ${IDEM_HUB_INTERNAL_SIG_SECRET:-change-me-32bytes-internal-sig-secret}
-      IDEM_GATE_INTERNAL_SIG_STRICT:     "false"
     ports:
       - "8081:8081"
     networks:

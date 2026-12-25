@@ -25,6 +25,7 @@
 #                                              actuator 주소 — 관리 포트를 분리한 배포(Helm, IDEM_MANAGEMENT_PORT=9090)에서 ① 헬스가 이 주소를 본다.
 #                                              없으면 앱 주소와 같다(compose·로컬). 있으면 ②′ 는 앱 포트에 actuator 가 없음을 확인한다 (1.0.1 M7)
 #   OIDC_ISSUER                                기본 $GATE_URL — 발급 엔진의 issuer(②·③·⑨). client_id 는 서비스 코드다
+#   ADMIN_URL                                  관리 API 가 닿는 주소 (기본 HUB_URL). Helm 인그레스 뒤에서는 관리 콘솔의 주소
 #   IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD              관리자(admin) 비밀번호 (S7). IDEM_ADMIN_PASSWORD 가 있으면 그것을 쓴다
 #   IDEM_ADMIN_NEW_PASSWORD                    첫 로그인 비밀번호 변경이 요구되면 이 값으로(없으면 1회용 값을 만든다 — 다시 로그인할 수 없다)
 #   IDEM_ADMIN_TOTP_SECRET                     이미 2단계 등록된 관리자면 그 비밀 (첫 로그인은 스크립트가 등록한다)
@@ -35,6 +36,9 @@ set -euo pipefail
 
 HUB_URL="${HUB_URL:-http://localhost:8083}"
 GATE_URL="${GATE_URL:-http://localhost:8081}"
+# 관리 API 가 닿는 주소 — 기본은 hub(compose: 앱의 포트가 이 호스트에 열려 있다). Helm 인그레스 뒤에서는 관리 콘솔의 주소다:
+# 공개 host 는 관리 API 를 넘기지 않고, 콘솔의 nginx 가 hub 로 넘긴다(2.0 fix-15 — 4차 점검 M13)
+export ADMIN_URL="${ADMIN_URL:-$HUB_URL}"
 REGISTRY_URL="${REGISTRY_URL:-http://localhost:8082}"
 IDEM_AUTHZ_URL="${IDEM_AUTHZ_URL:-http://localhost:8086}"
 HUB_MGMT_URL="${HUB_MGMT_URL:-$HUB_URL}"
@@ -71,8 +75,12 @@ for p in '/realms/idem/.well-known/openid-configuration' '/realms/idem/protocol/
 done
 
 echo "②′ 관리자 로그인 (S7 — 관리 API 는 세션 + 2단계 뒤에 있다)"
-code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/api/v1/admin/services" -H 'X-Admin-Id: install-smoke')
+code=$(curl -s -o /dev/null -w '%{http_code}' "$ADMIN_URL/api/v1/admin/services" -H 'X-Admin-Id: install-smoke')
 [ "$code" = "401" ] && ok "무인증(종전 X-Admin-Id) 관리 API 는 401" || fail "무인증 관리 API 가 $code"
+if [ "$ADMIN_URL" != "$HUB_URL" ]; then
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/api/v1/admin/services")
+  [ "$code" = "404" ] && ok "hub 의 공개 host 는 관리 API 를 넘기지 않는다 (404) — 관리 API 는 $ADMIN_URL 로만" || fail "hub 의 공개 host 로 관리 API 가 닿는다: $code"
+fi
 code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/actuator/flyway")
 if [ "$HUB_MGMT_URL" = "$HUB_URL" ]; then
   [ "$code" = "401" ] && ok "무인증 actuator 는 401" || fail "무인증 actuator 가 $code"
@@ -84,10 +92,10 @@ export IDEM_ADMIN_PASSWORD="${IDEM_ADMIN_PASSWORD:-${IDEM_HUB_ADMIN_BOOTSTRAP_PA
 export IDEM_ADMIN_NEW_PASSWORD="${IDEM_ADMIN_NEW_PASSWORD:-Smoke-$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)-1}"
 SID=$("$LIB/admin-login.sh") || fail "관리자 로그인 실패"
 adm=(-H "Cookie: idemAdminSid=$SID" -H 'X-Requested-With: install-smoke' -H "X-Correlation-Id: $CID")
-me=$(curl -sf "$HUB_URL/api/v1/admin/auth/me" "${adm[@]}") || fail "auth/me 실패"
+me=$(curl -sf "$ADMIN_URL/api/v1/admin/auth/me" "${adm[@]}") || fail "auth/me 실패"
 [ "$(echo "$me" | jq -r .role)" = "SYSTEM_ADMIN" ] && ok "로그인 username=$(echo "$me" | jq -r .username) role=SYSTEM_ADMIN" || fail "역할 불일치: $me"
 [ "$(echo "$me" | jq -r .mustChangePassword)" = "false" ] && ok "첫 로그인 비밀번호 변경 완료" || fail "비밀번호 변경 요구가 남아 있다: $me"
-code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/tenants/SMOKE_T" -H "Cookie: idemAdminSid=$SID" -H 'Content-Type: application/json' -d '{"name":"x"}')
+code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$ADMIN_URL/api/v1/admin/tenants/SMOKE_T" -H "Cookie: idemAdminSid=$SID" -H 'Content-Type: application/json' -d '{"name":"x"}')
 [ "$code" = "403" ] && ok "X-Requested-With 없는 쓰기는 403 (CSRF)" || fail "CSRF 헤더 없는 쓰기가 $code"
 
 echo "③ OIDC_RP 프로파일 PUT → 프로파일이 곧 client · hub 가 client secret 을 만든다"
@@ -98,18 +106,18 @@ body=$(cat <<JSON
  "policy":{"minAuthLevel":"L1","session":{"idleMinutes":20,"absoluteMinutes":240,"concurrent":1}}}
 JSON
 )
-code=$(curl -s -o /tmp/smoke-put.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/profile" \
+code=$(curl -s -o /tmp/smoke-put.json -w '%{http_code}' -X PUT "$ADMIN_URL/api/v1/admin/services/$SERVICE_CODE/profile" \
        -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
 [ "$code" = "200" ] || [ "$code" = "201" ] && ok "profile PUT $code" || fail "profile PUT $code: $(cat /tmp/smoke-put.json)"
-status=$(curl -sf "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client" "${adm[@]}") || fail "oidc-client 조회 실패"
+status=$(curl -sf "$ADMIN_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client" "${adm[@]}") || fail "oidc-client 조회 실패"
 [ "$(echo "$status" | jq -r .clientId)" = "$SERVICE_CODE" ] && ok "clientId = $SERVICE_CODE (서비스 코드)" || fail "clientId 불일치: $status"
 [ "$(echo "$status" | jq -r .provisioned)" = "true" ] && ok "프로파일이 곧 client (provisioned)" || fail "client 가 아니다: $status"
 [ "$(echo "$status" | jq -r .issuer)" = "$OIDC_ISSUER" ] && ok "client issuer = $OIDC_ISSUER" || fail "client issuer 불일치: $status"
 [ "$(echo "$status" | jq -r .discoveryUrl)" = "$OIDC_ISSUER/.well-known/openid-configuration" ] && ok "discoveryUrl 이 issuer 아래" || fail "discoveryUrl 불일치: $status"
 echo "$status" | jq -e '.redirectUris | index("https://rp.example.org/callback")' >/dev/null && ok "redirectUris 반영" || fail "redirectUris 미반영: $status"
-secret=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client/secret" "${adm[@]}" | jq -r '.clientSecret')
+secret=$(curl -sf -X POST "$ADMIN_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client/secret" "${adm[@]}" | jq -r '.clientSecret')
 [ -n "$secret" ] && [ "$secret" != "null" ] && [ ${#secret} -ge 43 ] && ok "client secret 발급 — hub 가 만든다 (길이 ${#secret})" || fail "secret 발급 실패"
-status=$(curl -sf "$HUB_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client" "${adm[@]}") || fail "oidc-client 조회 실패"
+status=$(curl -sf "$ADMIN_URL/api/v1/admin/services/$SERVICE_CODE/oidc-client" "${adm[@]}") || fail "oidc-client 조회 실패"
 echo "$status" | jq -e '.secretIssued == true and (.secretRotatedAt | length) > 0' >/dev/null && ok "상태에 발급 여부와 시각 (secret 은 보이지 않는다)" || fail "발급 뒤 상태 이상: $status"
 echo "$status" | grep -q "$secret" && fail "상태 응답에 secret 원문이 있다" || ok "상태 응답에 원문 없음"
 OIDC_SECRET="$secret"   # ⑨ 가 이 secret 으로 토큰 엔드포인트를 부른다
@@ -178,9 +186,9 @@ body=$(cat <<JSON
  "policy":{"minAuthLevel":"L1"}}
 JSON
 )
-code=$(curl -s -o /tmp/smoke-put-ho.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/services/$HO_CODE/profile" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
+code=$(curl -s -o /tmp/smoke-put-ho.json -w '%{http_code}' -X PUT "$ADMIN_URL/api/v1/admin/services/$HO_CODE/profile" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
 [ "$code" = "200" ] || [ "$code" = "201" ] && ok "Handoff 프로파일 PUT $code" || fail "Handoff 프로파일 PUT $code: $(cat /tmp/smoke-put-ho.json)"
-agency_key=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$HO_CODE/rotate-key" "${adm[@]}" | jq -r '.newApiKey')
+agency_key=$(curl -sf -X POST "$ADMIN_URL/api/v1/admin/services/$HO_CODE/rotate-key" "${adm[@]}" | jq -r '.newApiKey')
 [ -n "$agency_key" ] && [ "$agency_key" != "null" ] && ok "기관 API 키 발급" || fail "rotate-key 실패"
 jar=$(mktemp)
 loc="$HUB_URL/api/v1/handoff/login?service=$HO_CODE&callback=https%3A%2F%2Fagency.example.org%2Fcb&provider=MOCK&state=smoke-state"
@@ -223,32 +231,32 @@ body=$(cat <<JSON
  "callbackWhitelist":["https://wh.example.org/cb"],"webhookEndpoint":"https://wh.example.org/hook","webhookEnabled":true}
 JSON
 )
-code=$(curl -s -o /tmp/smoke-wh.json -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/services" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
+code=$(curl -s -o /tmp/smoke-wh.json -w '%{http_code}' -X POST "$ADMIN_URL/api/v1/admin/services" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
 case "$code" in
   200|201) ok "웹훅 기관 등록 $code" ;;
-  *) code=$(curl -s -o /tmp/smoke-wh.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/services/$WH_CODE" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
+  *) code=$(curl -s -o /tmp/smoke-wh.json -w '%{http_code}' -X PUT "$ADMIN_URL/api/v1/admin/services/$WH_CODE" -H 'Content-Type: application/json' "${adm[@]}" -d "$body")
      [ "$code" = "200" ] && ok "웹훅 기관 갱신(재실행) $code" || fail "웹훅 기관 등록·갱신 실패 $code: $(cat /tmp/smoke-wh.json)" ;;
 esac
-st=$(curl -sf "$HUB_URL/api/v1/admin/services/$WH_CODE/webhook" "${adm[@]}") || fail "웹훅 상태 조회 실패"
+st=$(curl -sf "$ADMIN_URL/api/v1/admin/services/$WH_CODE/webhook" "${adm[@]}") || fail "웹훅 상태 조회 실패"
 [ "$(echo "$st" | jq -r .configured)" = "true" ] && [ "$(echo "$st" | jq -r .webhookEnabled)" = "true" ] && ok "웹훅 설정 있음 (endpoint=$(echo "$st" | jq -r .endpointUrl))" || fail "웹훅 설정 없음: $st"
-rot=$(curl -sf -X POST "$HUB_URL/api/v1/admin/services/$WH_CODE/webhook/rotate-secret" "${adm[@]}") || fail "서명 비밀 회전 실패"
+rot=$(curl -sf -X POST "$ADMIN_URL/api/v1/admin/services/$WH_CODE/webhook/rotate-secret" "${adm[@]}") || fail "서명 비밀 회전 실패"
 sec=$(echo "$rot" | jq -r .signingSecret); fp=$(echo "$rot" | jq -r .fingerprint)
 [ ${#sec} -ge 32 ] && [ ${#fp} -eq 8 ] && ok "서명 비밀 회전 (길이 ${#sec}, 지문 $fp)" || fail "회전 응답 이상: $rot"
 exp=$(printf '%s' "$sec" | sha256sum | cut -c1-8)
 [ "$fp" = "$exp" ] && ok "지문 = SHA-256(비밀) 앞 8자" || fail "지문 불일치: $fp != $exp"
-st=$(curl -sf "$HUB_URL/api/v1/admin/services/$WH_CODE/webhook" "${adm[@]}") || fail "웹훅 상태 조회 실패"
+st=$(curl -sf "$ADMIN_URL/api/v1/admin/services/$WH_CODE/webhook" "${adm[@]}") || fail "웹훅 상태 조회 실패"
 [ "$(echo "$st" | jq -r .sealed)" = "true" ] && [ "$(echo "$st" | jq -r .fingerprint)" = "$fp" ] && ok "상태: 봉인됨 · 지문 일치 · 회전 시각 $(echo "$st" | jq -r .secretRotatedAt)" || fail "상태 이상: $st"
 echo "$st" | grep -q "$sec" && fail "상태 응답에 비밀 원문이 있다" || ok "상태 응답에 원문 없음"
 unset sec
 
 echo "⑧c 할당 관리·기관 목록 페이징 (1.1.1 G1-3 — hub 관리 API → idem-authz, 테넌트 범위·감사)"
-lst=$(curl -sf "$HUB_URL/api/v1/admin/services?page=0&size=1" "${adm[@]}") || fail "기관 목록(페이징) 조회 실패"
+lst=$(curl -sf "$ADMIN_URL/api/v1/admin/services?page=0&size=1" "${adm[@]}") || fail "기관 목록(페이징) 조회 실패"
 [ "$(echo "$lst" | jq -r .size)" = "1" ] && [ "$(echo "$lst" | jq '.items|length')" = "1" ] && [ "$(echo "$lst" | jq -r .total)" -ge 2 ] \
   && ok "기관 목록 봉투 {items,page,size,total} (총 $(echo "$lst" | jq -r .total), size=1 → 1건)" || fail "기관 목록 봉투 이상: $lst"
 q=$(printf '%s' "$HO_CODE" | tr 'A-Z' 'a-z')   # 대소문자 무시 부분 일치
-lst=$(curl -sf "$HUB_URL/api/v1/admin/services?q=$q&size=10" "${adm[@]}") || fail "기관 검색 실패"
+lst=$(curl -sf "$ADMIN_URL/api/v1/admin/services?q=$q&size=10" "${adm[@]}") || fail "기관 검색 실패"
 echo "$lst" | jq -e --arg c "$HO_CODE" '[.items[].agencyCode] | index($c)' >/dev/null && ok "기관 검색 q=$q → $HO_CODE" || fail "기관 검색 결과에 $HO_CODE 없음: $(echo "$lst" | jq -c '[.items[].agencyCode]')"
-AS_SVC="$HUB_URL/api/v1/admin/services/$HO_CODE"
+AS_SVC="$ADMIN_URL/api/v1/admin/services/$HO_CODE"
 AS_USER="smoke-user-$(date +%s)"
 code=$(curl -s -o /tmp/smoke-asg.json -w '%{http_code}' -X POST "$AS_SVC/assignments" -H 'Content-Type: application/json' "${adm[@]}" -d "{\"qimUserId\":\"$AS_USER\",\"reason\":\"install-smoke\"}")
 [ "$code" = "201" ] && [ "$(jq -r .status /tmp/smoke-asg.json)" = "ACTIVE" ] && ok "직접 할당 201 ($AS_USER, source=$(jq -r .source /tmp/smoke-asg.json))" || fail "직접 할당 $code: $(cat /tmp/smoke-asg.json)"
@@ -272,7 +280,7 @@ code=$(curl -s -o /tmp/smoke-unassign.json -w '%{http_code}' -X DELETE "$AS_SVC/
 [ "$code" = "204" ] && ok "할당 해제 204" || fail "할당 해제 $code: $(cat /tmp/smoke-unassign.json)"
 lst=$(curl -sf "$AS_SVC/assignments?page=0&size=50" "${adm[@]}") || fail "할당 목록 재조회 실패"
 echo "$lst" | jq -e --arg u "$AS_USER" '[.items[] | select(.status=="ACTIVE") | .qimUserId] | index($u)' >/dev/null && fail "해제 뒤에도 $AS_USER 가 ACTIVE: $lst" || ok "해제 뒤 목록에 ACTIVE 로 없음"
-code=$(curl -s -o /tmp/smoke-asg404.json -w '%{http_code}' "$HUB_URL/api/v1/admin/services/NO_SUCH_SVC_$$/assignments" "${adm[@]}")
+code=$(curl -s -o /tmp/smoke-asg404.json -w '%{http_code}' "$ADMIN_URL/api/v1/admin/services/NO_SUCH_SVC_$$/assignments" "${adm[@]}")
 [ "$code" = "404" ] && grep -q 'E-AGENCY-307' /tmp/smoke-asg404.json && ok "없는 서비스의 할당 목록 404 E-AGENCY-307" || fail "없는 서비스 할당 목록이 $code: $(cat /tmp/smoke-asg404.json)"
 
 echo "⑨ 자체 발급 엔진 (2.0) — gate 가 표준 OIDC 토큰을 발급한다 (issuer = $OIDC_ISSUER)"
@@ -378,7 +386,7 @@ rm -f "$jar"
 curl -sf "$HUB_URL/api/v1/auth/providers" | jq -e '[.[].code] | index("LOCAL_PASSWORD") != null' >/dev/null \
   && ok "providers 에 LOCAL_PASSWORD" || fail "LOCAL_PASSWORD 인증 수단 없음 (IDEM_HUB_LOCAL_LOGIN_ENABLED=true?)"
 lu="smoke$(date +%s)"
-c=$(curl -s -o /tmp/smoke-la.json -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/local-accounts" -H 'Content-Type: application/json' "${adm[@]}" -d "{\"username\":\"$lu\",\"displayName\":\"설치 스모크\"}")
+c=$(curl -s -o /tmp/smoke-la.json -w '%{http_code}' -X POST "$ADMIN_URL/api/v1/admin/local-accounts" -H 'Content-Type: application/json' "${adm[@]}" -d "{\"username\":\"$lu\",\"displayName\":\"설치 스모크\"}")
 [ "$c" = 201 ] && ok "이용자 계정 생성 ($lu)" || fail "이용자 계정 생성 $c: $(cat /tmp/smoke-la.json)"
 la_id=$(jq -r .account.accountId /tmp/smoke-la.json); la_tmp=$(jq -r .temporaryPassword /tmp/smoke-la.json); rm -f /tmp/smoke-la.json
 la_new="Sm0ke-$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)-x"
@@ -401,14 +409,14 @@ browse "$jar" "$next"
 case "$B_URL" in "$RP_CB?"*) ok "RP 콜백으로 복귀";; *) fail "RP 콜백 복귀 아님($B_CODE): $B_URL $(head -c 300 /tmp/smoke-oidc-body)";; esac
 exchange "$B_URL"; claims=$(jwt_part "$IDT" 1)
 echo "$claims" | jq -e --arg n "$nonce" '.nonce == $n and (.amr | index("LOCAL_PASSWORD")) != null' >/dev/null && ok "id_token: amr 에 LOCAL_PASSWORD, acr=$(echo "$claims" | jq -r .acr)" || fail "id_token 클레임 이상: $claims"
-c=$(curl -s -o /tmp/smoke-la.json -w '%{http_code}' -X PUT "$HUB_URL/api/v1/admin/local-accounts/$la_id" -H 'Content-Type: application/json' "${adm[@]}" -d '{"status":"DISABLED"}')
+c=$(curl -s -o /tmp/smoke-la.json -w '%{http_code}' -X PUT "$ADMIN_URL/api/v1/admin/local-accounts/$la_id" -H 'Content-Type: application/json' "${adm[@]}" -d '{"status":"DISABLED"}')
 [ "$c" = 200 ] && [ "$(jq -r .status /tmp/smoke-la.json)" = DISABLED ] && ok "이용자 계정 사용 중지" || fail "계정 사용 중지 $c: $(cat /tmp/smoke-la.json)"
 until_inactive "$AT" && ok "계정을 끄면 그 계정의 세션과 토큰이 끝난다 (${WAITED}s)" || fail "계정을 끈 지 30초 뒤에도 토큰이 살아 있다"
 rm -f "$jar" /tmp/smoke-la.json /tmp/smoke-oidc-body /tmp/smoke-oidc-head /tmp/smoke-oidc-token.json /tmp/smoke-oidc-ui.json
 
 # ⑨-4 발급 엔진의 사건이 hub 의 감사에 남는다 (gate 의 줄 → hub, 5초 주기)
 for i in $(seq 1 30); do
-  audit=$(curl -sf "$HUB_URL/api/v1/admin/audit?category=OIDC&size=50" "${adm[@]}") || fail "감사(OIDC) 조회 실패"
+  audit=$(curl -sf "$ADMIN_URL/api/v1/admin/audit?category=OIDC&size=50" "${adm[@]}") || fail "감사(OIDC) 조회 실패"
   echo "$audit" | jq -e '[.items[].action] | (index("OIDC_TOKEN_ISSUED") != null and index("OIDC_REFRESH_TOKEN_REUSED") != null and index("OIDC_SESSION_TOKENS_REVOKED") != null and index("OIDC_CLIENT_AUTH_FAILED") != null)' >/dev/null && break
   sleep 1
 done
@@ -421,15 +429,15 @@ echo "$caf" | jq -e '(length >= 1) and all(.[]; . != "" and . != "203.0.113.77")
 
 echo "⑧ 감사 조회 → 로그아웃"
 sleep 1   # 감사 발행은 비동기
-audit=$(curl -sf "$HUB_URL/api/v1/admin/audit?category=ADMIN&size=50" "${adm[@]}") || fail "감사 조회 실패"
+audit=$(curl -sf "$ADMIN_URL/api/v1/admin/audit?category=ADMIN&size=50" "${adm[@]}") || fail "감사 조회 실패"
 for a in ADMIN_LOGIN_SUCCESS ADMIN_PASSWORD_CHANGED ADMIN_ACCESS_DENIED ASSIGNMENT_GRANTED ROLE_GRANTED ASSIGNMENT_REVOKED; do
   echo "$audit" | jq -e --arg a "$a" '[.items[].action] | index($a)' >/dev/null && ok "감사에 $a" || fail "감사에 $a 없음: $(echo "$audit" | jq -c '[.items[].action]')"
 done
-audit=$(curl -sf "$HUB_URL/api/v1/admin/audit?agencyCode=$SERVICE_CODE&size=50" "${adm[@]}") || fail "감사(기관) 조회 실패"
+audit=$(curl -sf "$ADMIN_URL/api/v1/admin/audit?agencyCode=$SERVICE_CODE&size=50" "${adm[@]}") || fail "감사(기관) 조회 실패"
 [ "$(echo "$audit" | jq -r .total)" -ge 1 ] && ok "기관 $SERVICE_CODE 의 관리 행위가 감사에 있다 (n=$(echo "$audit" | jq -r .total))" || fail "기관 관리 행위 감사 없음"
-code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$HUB_URL/api/v1/admin/auth/logout" "${adm[@]}")
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$ADMIN_URL/api/v1/admin/auth/logout" "${adm[@]}")
 [ "$code" = "204" ] && ok "로그아웃 204" || fail "로그아웃 $code"
-code=$(curl -s -o /dev/null -w '%{http_code}' "$HUB_URL/api/v1/admin/auth/me" "${adm[@]}")
+code=$(curl -s -o /dev/null -w '%{http_code}' "$ADMIN_URL/api/v1/admin/auth/me" "${adm[@]}")
 [ "$code" = "401" ] && ok "로그아웃 뒤 세션은 401" || fail "로그아웃 뒤 세션이 $code"
 
 echo "설치본 스모크 통과 — hub=$HUB_URL gate=$GATE_URL registry=$REGISTRY_URL authz=$IDEM_AUTHZ_URL issuer=$OIDC_ISSUER"

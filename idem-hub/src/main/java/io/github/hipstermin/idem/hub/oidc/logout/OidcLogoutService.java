@@ -1,6 +1,7 @@
 package io.github.hipstermin.idem.hub.oidc.logout;
 
 import io.github.hipstermin.idem.common.crypto.CryptoProviders;
+import io.github.hipstermin.idem.common.web.PublicUrl;
 import io.github.hipstermin.idem.hub.login.HandoffLoginRequestStore;
 import io.github.hipstermin.idem.hub.oidc.client.OidcClientDirectory;
 import io.github.hipstermin.idem.hub.oidc.client.OidcClientView;
@@ -47,7 +48,7 @@ public class OidcLogoutService {
                              @Value("${idem.hub.public-url:http://localhost:8083}") String hubPublicUrl) {
         this.requests = requests;
         this.clients = clients;
-        this.hubPublicUrl = hubPublicUrl.endsWith("/") ? hubPublicUrl.substring(0, hubPublicUrl.length() - 1) : hubPublicUrl;
+        this.hubPublicUrl = PublicUrl.base(hubPublicUrl);
     }
 
     /**
