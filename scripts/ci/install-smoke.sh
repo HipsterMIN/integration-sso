@@ -132,7 +132,13 @@ for probe in "POST $GATE_URL/api/v1/internal/session/logout" "POST $GATE_URL/api
   m=${probe%% *}; u=${probe#* }
   if [ "$m" = POST ]; then code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "X-Correlation-Id: $CID" -d '{}' "$u")
   else code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Correlation-Id: $CID" "$u"); fi
-  [ "$code" = "404" ] && ok "없음: $m /${u#http*://*/} → 404" || fail "Keycloak 길이 남아 있다: $m $u → $code"
+  # 내부 경로(/api/internal · /api/v1/internal)는 서명 없는 요청에 무엇이 있는지 말하지 않는다 — 있는 경로든 없는 경로든 401 이다
+  # (2.0 fix-12: 내부 서명의 문이 컨트롤러 앞에 있다. 그 경로가 없다는 것은 서명한 요청으로 보는 통합 테스트가 지킨다).
+  # 공개 host 가 내부 경로를 넘기지 않는 설치본(Helm 인그레스)에서는 404 다
+  case "$u" in
+    */api/internal/*|*/api/v1/internal/*) case "$code" in 401|404) ok "내부 경로 — 서명 없이는 답하지 않는다: $m /${u#http*://*/} → $code";; *) fail "내부 경로가 서명 없이 답한다: $m $u → $code";; esac ;;
+    *) [ "$code" = "404" ] && ok "없음: $m /${u#http*://*/} → 404" || fail "Keycloak 길이 남아 있다: $m $u → $code" ;;
+  esac
 done
 # 외부 OIDC 사업자(카카오 등)는 중계할 곳이 없다 — 브로커 진입이 거절한다(직접 브로커로 흘려보내지 않는다)
 code=$(curl -s -o /tmp/smoke-broker.json -w '%{http_code}' -H "X-Correlation-Id: $CID" "$HUB_URL/api/v1/broker/KAKAO_OIDC/authorize?returnUrl=https%3A%2F%2Ffe.local%2Freturn")
