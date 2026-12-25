@@ -48,7 +48,7 @@ export function ConsentCatalog({ serviceCode, title }: { serviceCode?: string | 
     <Section title={title} actions={<label><input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} /> 종료된 버전 포함</label>}>
       <p className="muted">
         {serviceCode
-          ? '이 서비스의 로그인에서만 묻는 항목입니다. 플랫폼 공통 항목(이용약관·개인정보 등)은 "동의 항목" 메뉴에서 관리합니다. 로그인 화면의 동의 단계는 프로파일 consent.enabled 로 켭니다(Handoff 유형; OIDC_RP 는 기관 RP 화면의 몫).'
+          ? '이 서비스의 로그인에서만 묻는 항목입니다. 플랫폼 공통 항목(이용약관·개인정보 등)은 "동의 항목" 메뉴에서 관리합니다. 로그인 화면의 동의 단계는 프로파일 consent.enabled 로 켭니다(Handoff · 표준 OIDC 공통 — 로그인 화면이 하나입니다).'
           : '모든 서비스의 로그인에서 묻는 공통 항목입니다(프로파일 consent.includePlatform=false 인 서비스 제외). 새 버전을 발행하면 같은 유형의 이전 버전은 종료되고, 사용자는 다음 로그인에서 다시 동의합니다.'}
       </p>
       <ErrorBox error={error} />

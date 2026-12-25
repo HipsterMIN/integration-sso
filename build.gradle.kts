@@ -99,6 +99,9 @@ subprojects {
 
     // 2.0 (Spring Boot 4.2): 1.1.x 의 BOM 속성 덮어쓰기 8종(tomcat·netty·jackson-bom·postgresql·httpclient5·httpcore5·log4j2·commons-lang3)은
     // 4.2.0 BOM 값이 전부 그 이상이라 지웠다. 새로 필요해지면 여기에 extra["<속성>.version"] 로 다시 적는다.
+    // 2.0.0 (취약점 점검 2026-12): BOM 4.2.0 의 Tomcat 11.0.27 — CVE-2026-118028(RewriteValve, CRITICAL)은 11.0.29+.
+    // 제품은 RewriteValve 를 쓰지 않지만 앱 이미지 8종의 스캔에 걸린다. Spring Boot 4.2.1 의 BOM 값(11.0.30)으로 맞춘다.
+    extra["tomcat.version"] = "11.0.30"
 
     // BOM import — 플러그인 apply 후 타입 캐스팅으로 접근
     configure<DependencyManagementExtension> {

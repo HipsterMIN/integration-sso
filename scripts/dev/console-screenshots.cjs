@@ -13,7 +13,7 @@
  *   SEED=0                   데모 데이터(기관 3·동의 항목·역할·할당·테넌트·관리자) 시드 생략
  *   PLAYWRIGHT_BROWSERS_PATH 샌드박스/CI 의 Chromium 위치 (playwright 패키지는 전역 설치도 된다 — NODE_PATH)
  *
- * 비밀번호·2단계 비밀은 출력하지 않는다. 화면의 값은 전부 1회용 로컬 스택 값이다.
+ * 비밀번호·2단계 비밀은 출력하지 않는다. 2단계 등록 화면(02)은 비밀 글자를 가리고 QR 을 흐리게 한 뒤에 찍는다(2.0). 그 밖의 값은 전부 1회용 로컬 스택 값이다.
  */
 const path = require('path');
 const fs = require('fs');
@@ -80,9 +80,16 @@ const card = (page, title) => page.locator('section.card', { hasText: title }).f
     await Promise.race([qr.waitFor({ state: 'visible' }), codeInput.waitFor({ state: 'visible' })]);
   }
   if (await qr.count()) {
-    await shot(page.locator('main.login'), '02-mfa-enroll-qr');
     TOTP_SECRET = (await page.locator('code.secret-value').first().innerText()).trim();
     if (SECRET_FILE) fs.writeFileSync(SECRET_FILE, TOTP_SECRET, { mode: 0o600 });
+    // 캡처에는 2단계 비밀을 남기지 않는다(2.0) — 값을 꺼낸 뒤 화면의 글자는 가리고 QR 은 흐리게 한다. 1회용 스택의 값이어도 그림은 저장소에 남는다
+    await page.evaluate((secret) => {
+      const walk = document.createTreeWalker(document.querySelector('main.login'), NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.nodeValue.includes(secret)) n.nodeValue = n.nodeValue.split(secret).join('XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX');
+      const img = document.querySelector('img[alt="인증 앱 등록 QR"]');
+      if (img) img.style.filter = 'blur(7px)';
+    }, TOTP_SECRET);
+    await shot(page.locator('main.login'), '02-mfa-enroll-qr');
     console.log('  2단계 비밀을 화면에서 등록했다 (값은 출력하지 않는다' + (SECRET_FILE ? ', 파일에 저장' : '') + ')');
   } else if (!TOTP_SECRET) {
     throw new Error('2단계 인증이 필요한데 IDEM_ADMIN_TOTP_SECRET 이 없다');
@@ -137,7 +144,7 @@ const card = (page, title) => page.locator('section.card', { hasText: title }).f
       { consent: { enabled: true, includePlatform: true } }), { 'X-Change-Reason': encodeURIComponent('데모 온보딩') });
     await api('PUT', '/services/DEMO_HR/profile', profile('DEMO_HR', '인사 시스템', 'DIRECT', 'https://hr.example.go.kr/sso/callback', 'L2'), { 'X-Change-Reason': encodeURIComponent('데모 온보딩') });
     await api('PUT', '/services/DEMO_LIB/profile', profile('DEMO_LIB', '도서관 서비스', 'DIRECT', 'https://lib.example.go.kr/cb', 'L1'), { 'X-Change-Reason': encodeURIComponent('데모 온보딩') });
-    await api('PUT', '/agencies/DEMO_PORTAL', { agencyCode: 'DEMO_PORTAL', officialName: '시민 포털', minAuthLevel: 'L1', integrationType: 'DIRECT',
+    await api('PUT', '/services/DEMO_PORTAL', { agencyCode: 'DEMO_PORTAL', officialName: '시민 포털', minAuthLevel: 'L1', integrationType: 'DIRECT',
       callbackWhitelist: ['https://portal.example.go.kr/idem/callback', 'http://portal.example.go.kr:8444/idem/callback'], webhookEndpoint: 'https://portal.example.go.kr/idem/hook', webhookEnabled: true });
     await api('POST', '/consents', { consentType: 'TERMS_OF_SERVICE', versionTag: '2026-10', title: 'Idem 이용약관', contentUrl: 'https://idem.example.go.kr/terms', required: true });
     await api('POST', '/consents', { consentType: 'PRIVACY_POLICY', versionTag: '2026-10', title: '개인정보 처리방침', contentUrl: 'https://idem.example.go.kr/privacy', required: true });
@@ -149,6 +156,14 @@ const card = (page, title) => page.locator('section.card', { hasText: title }).f
     await api('POST', '/services/DEMO_PORTAL/assignments/user-1001/roles', { roleCode: 'VIEWER' });
     await api('PUT', '/tenants/GOV', { name: '중앙부처', status: 'ACTIVE' });
     await api('POST', '/admins', { username: 'auditor1', displayName: '감사 담당', role: 'AUDITOR', tenantCode: null });
+    // 2.0: 표준 OIDC 서비스(프로파일이 곧 client — client_id 는 서비스 코드)와 이용자 계정. secret · 임시 비밀번호는 응답에만 있다 — 읽지 않는다
+    await api('PUT', '/services/DEMO_RP/profile', { schemaVersion: 1, service: { code: 'DEMO_RP', name: '전자결재 (표준 OIDC)', status: 'ACTIVE' },
+      protocol: { type: 'OIDC_RP', oidc: { redirectUris: ['https://approval.example.go.kr/login/oauth2/code/idem'],
+        postLogoutRedirectUris: ['https://approval.example.go.kr/'], backchannelLogoutUri: 'https://approval.example.go.kr/logout/backchannel' } },
+      policy: { minAuthLevel: 'L1' } }, { 'X-Change-Reason': encodeURIComponent('표준 OIDC 연동') });
+    await api('POST', '/services/DEMO_RP/oidc-client/secret');
+    await api('POST', '/local-accounts', { username: 'hong.gildong', displayName: '홍길동' });
+    await api('POST', '/local-accounts', { username: 'kim.younghee', displayName: '김영희' });
   }
 
   // ── 3. 화면 ───────────────────────────────────────────────────────────
@@ -166,6 +181,8 @@ const card = (page, title) => page.locator('section.card', { hasText: title }).f
   const wh = card(page, '웹훅 서명 비밀');
   await wh.getByRole('button', { name: '서명 비밀 회전' }).click();
   await wh.locator('code.secret-value').waitFor();
+  // 캡처에는 비밀을 남기지 않는다(2.0) — 방금 회전한 서명 비밀의 글자를 가린다(지문과 상태는 그대로 보인다)
+  await wh.locator('code.secret-value').evaluateAll((els) => els.forEach((el) => { el.textContent = 'X'.repeat(el.textContent.trim().length); }));
   await shot(wh, '07-webhook-secret');
   const sim = card(page, '정책 시뮬레이션');
   await sim.getByRole('button', { name: '판정' }).click();
@@ -185,6 +202,12 @@ const card = (page, title) => page.locator('section.card', { hasText: title }).f
   await page.goto(CONSOLE_URL + '/#/consents'); await page.locator('tbody tr').first().waitFor(); await shot(page, '16-consents-platform');
   await page.goto(CONSOLE_URL + '/#/admins'); await page.locator('tbody tr').first().waitFor(); await shot(page, '17-admins');
   await page.goto(CONSOLE_URL + '/#/password'); await page.locator('input[autocomplete="new-password"]').first().waitFor(); await shot(page, '18-password');
+
+  // 2.0: 표준 OIDC client(서비스 상세) · 이용자 계정
+  await page.goto(CONSOLE_URL + '/#/services/DEMO_RP');
+  const oc = card(page, '표준 OIDC client'); await oc.waitFor(); await page.waitForTimeout(600);
+  await shot(oc, '19-oidc-client');
+  await page.goto(CONSOLE_URL + '/#/local-accounts'); await page.locator('tbody tr').first().waitFor(); await page.waitForTimeout(300); await shot(page, '20-local-accounts');
 
   await browser.close();
   console.log(`완료 — ${shots.length}장 → ${OUT}`);

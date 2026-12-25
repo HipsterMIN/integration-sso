@@ -41,8 +41,8 @@ OIDC_CLIENT_SECRET=… k6 run k6/scripts/12-oidc-token.js --env GATE_URL=http://
 | 항목 | 값 | 이유 |
 |---|---|---|
 | hub `IDEM_PLUGINS_MOCK_AUTH_ENABLED=true` + 기본 프로파일(`IDEM_SPRING_PROFILE=default`) | 10·11·12 번이 MOCK 제공자로 로그인한다 | `docs/install.md` §5 의 설치 검증 절차와 같다(측정 뒤 되돌린다). 실 제공자(NICE 등)는 외부 응답시간이 섞이므로 부하 측정에 쓰지 않는다 |
-| hub `IDEM_HUB_AUTH_RL_TPS`·`_PER_MIN` (더 세게 걸 때만) | 부하 발생기가 **한 주소**라 `/api/v1/handoff/login*`·`/api/v1/auth/**` 의 주소당 한도(2.0 기본 100/초·3,000/분, 하루 한도 없음)에 닿을 수 있다 — 이 시나리오들의 부하는 기본값 안이다 | 기관 한도(`AgencyRateLimiter`, 200 tps)는 그대로 둔다 |
-| gate `IDEM_GATE_ISSUER_ENABLED=true`(설치본 기본) · `IDEM_GATE_ISSUER_RL_PER_SECOND`·`_PER_MINUTE` (더 세게 걸 때만) | 12 번: 자체 발급 엔진이 켜져 있어야 한다. 발급 엔드포인트의 주소당 한도(기본 100/초·3,000/분)는 12 번의 부하(10 VU)에서 닿지 않는다 | 기관 한도는 표준 OIDC 로그인에도 걸린다 |
+| hub `IDEM_HUB_AUTH_RL_TPS`·`_PER_MIN` (**발생기가 한 주소면 올린다** — 예: `2000` · `120000`) | 부하 발생기가 **한 주소**면 `/api/v1/handoff/login*`·`/api/v1/auth/**` 의 주소당 한도(2.0 기본 100/초·3,000/분, 하루 한도 없음)에 **닿는다** — 10 번은 로그인 프런트로 가는 요청이 평균으로도 분당 약 3,200건이다. 2.0.0 의 샌드박스 측정(2026-12-25)에서 올리지 않은 첫 실행은 요청의 2 ~ 7 % 가 진입에서 거절돼 무효였다(성능 보고서 §5) | 기관 한도(`AgencyRateLimiter`, 200 tps)는 그대로 둔다 |
+| gate `IDEM_GATE_ISSUER_ENABLED=true`(설치본 기본) · `IDEM_GATE_ISSUER_RL_PER_SECOND`·`_PER_MINUTE` (발생기가 한 주소면 올린다) | 12 번: 자체 발급 엔진이 켜져 있어야 한다. 발급 엔드포인트의 주소당 한도(기본 100/초·3,000/분)는 12 번의 부하(10 VU, 평균 분당 약 2,700건)와 비슷한 크기다 — 한 주소에서 잴 때는 hub 의 한도와 함께 올린다(예: `2000` · `120000`) | 기관 한도는 표준 OIDC 로그인에도 걸린다 |
 | (없음 — 2.0) 시험 사용자 | 12 번은 MOCK 본인확인으로 로그인한다(VU 마다 다른 사람) | 1.x 의 12 번은 Keycloak 의 시험 사용자가 필요했다. 아이디 · 비밀번호 수단의 값(로그인마다 PBKDF2 한 번)은 이 시나리오에 없다 |
 | 프로파일 `limits.tps` | 비우면 설치본 기본 200 | 다른 값이면 `PERF_TPS_LIMIT=<값>` 으로 실행기에 알린다(11 번의 기대 429 비율) |
 
