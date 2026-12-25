@@ -229,7 +229,18 @@ public class FeSessionServiceImpl implements FeSessionService {
         if (returnUrl == null || returnUrl.isBlank()) return false;
         return allowedReturnUrls.stream()
                 .filter(allowed -> allowed != null && !allowed.isBlank()) // 빈 항목이 모든 URL 을 통과시키지 않도록
-                .anyMatch(allowed -> returnUrl.startsWith(allowed.trim()));
+                .anyMatch(allowed -> under(returnUrl, allowed.trim()));
+    }
+
+    /**
+     * {@code url} 이 허용한 주소 {@code allowed} 의 것인가 — 앞머리가 같고, 그 바로 뒤가 주소의 경계({@code /} · {@code ?} · {@code #} · 끝)다.
+     * 종전에는 앞머리만 견줘서 {@code http://localhost:3000} 을 허용하면 {@code http://localhost:3000.evil.example} 도 통과했다(2.0 fix-17).
+     */
+    static boolean under(String url, String allowed) {
+        if (!url.startsWith(allowed)) return false;
+        if (url.length() == allowed.length() || allowed.endsWith("/")) return true;
+        char next = url.charAt(allowed.length());
+        return next == '/' || next == '?' || next == '#';
     }
 
     // ── 사용자별 세션 일괄 무효화 (MANDATORY_SECURITY) ────────────────────

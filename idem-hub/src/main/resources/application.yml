@@ -372,10 +372,9 @@ idem.hub:
     # returnUrl 화이트리스트 (§12.6 — 기관 callback_whitelist 보조) — 쉼표 구분 목록.
     # 운영기관·연동기관 URL 은 설치 시 IDEM_HUB_FE_ALLOWED_RETURN_URLS 로 주입한다 (코어 기본값은 로컬 개발용, S1 범용화).
     # 주의: 이전에는 YAML 시퀀스였는데 @Value 가 시퀀스를 해석하지 못해 목록이 비어 있었다 → 스칼라(쉼표 구분)로 전환.
+    # 2.0 fix-17 (4차 점검 §3): 그때 시퀀스의 줄 셋이 값 줄 아래에 남아 있었다 — YAML 은 그것을 같은 글자열의 이어진 줄로 읽어
+    # 마지막 주소 뒤에 " - http://…" 가 붙었다(마지막 주소는 어떤 요청과도 맞지 않았다). 지웠다(ApplicationYamlTest 가 지킨다).
     allowed-return-urls: ${IDEM_HUB_FE_ALLOWED_RETURN_URLS:http://localhost:3000,http://localhost:3001}
-      - ${AGENCY_STUB_URL:http://localhost:8084}
-      - ${REACT_DEV_URL:http://localhost:3000}
-      - ${REACT_PROD_URL:http://localhost:3001}
 
   # (S8-a) 회원 전환 세션 설정은 KR 에디션(idem-kr-hub) 기본값으로 이동
 
