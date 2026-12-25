@@ -8,7 +8,7 @@ _(2.0.0 뒤의 변경은 여기에)_
 
 ## [2.0.0] — 2026-12-25
 
-**Keycloak 을 뺀 첫 판이다.** gate 가 표준 OIDC 의 발급 엔진이 됐고(Spring Security authorization server) 로그인은 hub 의 로그인 프런트 하나다. 1.2.0 뒤의 PR #297 ~ #349 와 동결 PR(PR-2.0-4d)을 묶었다. PR 마다의 기록은 아래 `2.0 · PR-…` 항목들이다. 태그 `v2.0.0` 은 사용자가 만든다.
+**Keycloak 을 뺀 첫 판이다.** gate 가 표준 OIDC 의 발급 엔진이 됐고(Spring Security authorization server) 로그인은 hub 의 로그인 프런트 하나다. 1.2.0 뒤의 PR #297 ~ #350 을 묶었다(동결 PR 은 PR-2.0-4d = #350). PR 마다의 기록은 아래 `2.0 · PR-…` 항목들이다. 태그 `v2.0.0` 은 사용자가 만든다.
 
 > **새 설치만 지원한다 — 1.x 에서 올리는 길은 없다**(설치한 곳이 없다 — `docs/post-1.0-plan.md` §0.2). 1.x 의 설정 이름 · DB · Keycloak realm 을 읽지 않는다. 기관(RP)에는 issuer(`{gate}` — 경로 없이) · client_id(서비스 코드) · client secret · 오류 코드의 접두가 달라진다.
 
