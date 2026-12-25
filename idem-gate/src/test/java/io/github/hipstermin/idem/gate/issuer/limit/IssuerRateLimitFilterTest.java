@@ -216,6 +216,20 @@ class IssuerRateLimitFilterTest {
         handler.onAuthenticationFailure(request, new MockHttpServletResponse(), new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_CLIENT));
         assertThat(recorded[0]).as("다음 분").isEqualTo(7);
         assertThat(unrecorded[0]).isEqualTo(5);
+
+        // 2.0 fix-9(4차 점검 M2): 인증 전의 invalid_request(깨진 Basic 헤더 · 빈 secret)도 인증을 마치지 못한 실패다 — 세고, 넘기면 적지 않는다.
+        // 종전에는 "secret 은 맞았다" 로 보고 한도 없이 적었다
+        for (int i = 0; i < 3; i++) {
+            handler.onAuthenticationFailure(request, new MockHttpServletResponse(), new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_REQUEST));
+        }
+        assertThat(recorded[0]).as("이번 분의 남은 둘만 적는다").isEqualTo(9);
+        assertThat(unrecorded[0]).as("셋째는 답만 한다").isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("발급 체인이 잡는 경로는 전부 한도 목록에 있다 — 체인에 닿는 경로가 한도 밖에 있으면 그 경로로 client 인증을 제한 없이 두드릴 수 있다(4차 점검 M1)")
+    void everyChainEndpointIsLimited() {
+        assertThat(IssuerRateLimitFilter.LIMITED).containsAll(io.github.hipstermin.idem.gate.issuer.IssuerSecurityConfiguration.FRAMEWORK_ENDPOINTS);
     }
 
     @Test

@@ -65,6 +65,11 @@ public class OidcLoginCallbackController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
         if (tx.outcome() == null) {                          // 같은 콜백이 다시 와도 hub 에 다시 묻지 않는다
+            if (code == null || code.isBlank()) {
+                // code 가 없는 콜백 — hub 는 언제나 code 를 붙여 보낸다(거절도 code 로). 주소를 고친 요청이다: 모르는 code 와 같이 400 이고
+                // 왕복은 건드리지 않는다. 종전에는 그 로그인을 server_error 로 끝냈다(4차 점검)
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+            }
             LoginOutcome outcome;
             try {
                 outcome = outcome(tx, code);
@@ -79,9 +84,6 @@ public class OidcLoginCallbackController {
     }
 
     private LoginOutcome outcome(LoginTx tx, String code) {
-        if (code == null || code.isBlank()) {
-            return LoginOutcome.error("server_error", null);
-        }
         try {
             return hub.consumeLogin(tx.id(), code);
         } catch (HubUnavailableException e) {

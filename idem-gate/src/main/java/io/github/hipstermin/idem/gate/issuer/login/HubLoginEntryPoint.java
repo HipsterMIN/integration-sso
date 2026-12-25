@@ -97,8 +97,14 @@ public class HubLoginEntryPoint implements AuthenticationEntryPoint {
     /** 이 브라우저가 열어 둔 왕복이 많으면 오래된 것부터 버린다. 끝난 왕복의 쿠키도 치운다. */
     private void makeRoom(HttpServletRequest request, HttpServletResponse response) {
         List<LoginTx> live = new ArrayList<>();
-        for (String id : cookies.read(request).keySet()) {
-            txs.find(id).ifPresentOrElse(live::add, () -> response.addHeader(HttpHeaders.SET_COOKIE, cookies.expire(id)));
+        for (Map.Entry<String, String> cookie : cookies.read(request).entrySet()) {
+            LoginTx tx = txs.find(cookie.getKey()).orElse(null);
+            // 쿠키의 값이 그 왕복의 것과 맞아야 이 브라우저의 왕복이다 — 이름(왕복의 id)만 맞는 쿠키로 남의 왕복을 치우게 하지 못한다(4차 점검)
+            if (tx != null && crypto.constantTimeEquals(hash(crypto, cookie.getValue()), tx.bindingHash())) {
+                live.add(tx);
+            } else {
+                response.addHeader(HttpHeaders.SET_COOKIE, cookies.expire(cookie.getKey()));
+            }
         }
         live.sort(Comparator.comparing(LoginTx::createdAt));
         for (int i = 0; i <= live.size() - LoginTxCookies.MAX_PENDING; i++) {

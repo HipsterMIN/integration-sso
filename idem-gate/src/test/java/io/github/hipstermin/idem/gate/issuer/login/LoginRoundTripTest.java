@@ -58,4 +58,30 @@ class LoginRoundTripTest {
         b.put("nonce", new String[] {"n0", "n1"});
         assertThat(AuthorizationQuery.canonical(b)).isNotEqualTo(AuthorizationQuery.canonical(a));
     }
+
+    @Test
+    @DisplayName("읽는 왕복 쿠키의 수에 상한이 있다 — 쿠키마다 저장소를 읽으므로, 지어낸 쿠키 수백 개가 그만큼 읽게 하지 못한다(2.0 fix-9)")
+    void readsABoundedNumberOfCookies() {
+        LoginTxCookies cookies = new LoginTxCookies("http://localhost:8081");
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        jakarta.servlet.http.Cookie[] many = new jakarta.servlet.http.Cookie[200];
+        for (int i = 0; i < many.length; i++) many[i] = cookie("idem_oidc_tx_" + String.format("%043d", i), "v" + i);
+        request.setCookies(many);
+
+        assertThat(cookies.read(request)).hasSize(LoginTxCookies.MAX_READ);
+    }
+
+    @Test
+    @DisplayName("인가 요청의 크기 — 이름과 값을 퍼센트 인코딩해 이은 길이로 본다(저장되는 것이 그 글이다). 상한은 요청 줄에 실리는 크기보다 작다")
+    void requestSizeIsMeasuredAsStored() {
+        assertThat(AuthorizeRequestGuard.tooLarge(Map.of("state", new String[] {"s".repeat(5000)}))).isFalse();
+        assertThat(AuthorizeRequestGuard.tooLarge(Map.of("state", new String[] {"s".repeat(AuthorizeRequestGuard.MAX_QUERY)}))).isTrue();
+        assertThat(AuthorizeRequestGuard.tooLarge(Map.of("state", new String[] {"(".repeat(2500)}))).as("%28 로 적히면 세 배다").isTrue();
+        assertThat(AuthorizeRequestGuard.tooLarge(Map.of("state", new String[] {"가".repeat(700)}))).as("한글 한 자는 아홉 글자가 된다").isTrue();
+        String[] repeated = new String[1600];
+        java.util.Arrays.fill(repeated, "1");
+        assertThat(AuthorizeRequestGuard.tooLarge(Map.of("a", repeated))).as("작은 값이 많아도").isTrue();
+        assertThat(AuthorizeRequestGuard.tooLarge(Map.of())).isFalse();
+        assertThat(AuthorizeRequestGuard.MAX_QUERY).as("Tomcat 의 요청 줄 한도(8KB)보다 작아야 로그인 뒤에 돌아올 수 있다").isLessThan(7000);
+    }
 }
