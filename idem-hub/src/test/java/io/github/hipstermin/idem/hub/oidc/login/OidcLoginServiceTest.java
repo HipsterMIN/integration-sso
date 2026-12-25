@@ -62,6 +62,10 @@ class OidcLoginServiceTest {
     void setUp() {
         sut = new OidcLoginService(requests, results, clients, profiles, evaluator, sessions, sessionPolicy, audit,
                 "https://hub.example.org/", GATE + "/");
+        // 그 서비스의 세션 한도(policy.session) — 기본은 "한도 안" 이다. 한도를 넘는 경우는 그 테스트가 따로 정한다(2.0 fix-14)
+        org.mockito.Mockito.lenient().when(sessionPolicy.fresh(any(), any())).thenReturn(true);
+        org.mockito.Mockito.lenient().when(sessionPolicy.check(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(FeSessionPolicyEnforcer.Verdict.OK);
         lenient().when(clients.find(SVC)).thenReturn(Optional.of(new OidcClientView(SVC, SVC, true, "client_secret_basic",
                 List.of("aa"), List.of("https://rp.example.org/cb"), List.of(), null, null)));
         profile(AuthResult.AuthLevel.L1);
@@ -252,7 +256,7 @@ class OidcLoginServiceTest {
         assertThat(outcome.getValue()).isEqualTo(OidcLoginOutcome.success(TX,
                 new OidcLoginOutcome.Login("qim-1", "di-ag1", SVC, "L2", "MOCK", authTime, "sid-1")));
         verify(requests).delete("req-1");
-        verify(sessionPolicy).applyForService("fe-1", SVC, "cid-1");
+        verify(sessionPolicy).loggedIn(org.mockito.ArgumentMatchers.argThat(s -> "fe-1".equals(s.getFeSessionId())), eq(SVC), eq("cid-1"));
         verify(sessions).markOidcLogin("fe-1");                  // 이 세션의 sid 가 gate 로 나간다 — 끝나면 gate 에 알릴 세션이다
         ArgumentCaptor<AuditLogPublisher.AuditEntry> entry = ArgumentCaptor.forClass(AuditLogPublisher.AuditEntry.class);
         verify(audit).publish(entry.capture());
@@ -276,7 +280,7 @@ class OidcLoginServiceTest {
         assertThat(outcome.getValue().login()).isNull();
         assertThat(outcome.getValue().error()).isEqualTo("access_denied");
         assertThat(outcome.getValue().errorDescription()).startsWith("E-HUB-120 ");
-        verify(sessionPolicy, never()).applyForService(anyString(), anyString(), anyString());
+        verify(sessionPolicy, never()).loggedIn(any(), anyString(), anyString());
         verify(sessions, never()).markOidcLogin(anyString());    // 거부한 로그인으로는 sid 가 나가지 않는다
         ArgumentCaptor<AuditLogPublisher.AuditEntry> entry = ArgumentCaptor.forClass(AuditLogPublisher.AuditEntry.class);
         verify(audit).publish(entry.capture());
@@ -415,5 +419,43 @@ class OidcLoginServiceTest {
 
         assertThat(sut.exchange(TX, "code-1")).contains(outcome);
         verify(results).take(eq(TX), eq("code-1"));
+    }
+
+    // ── 2.0 fix-14: 서비스의 세션 한도(policy.session)는 그 서비스의 판정에만 쓴다(4차 점검 M7) ────────────
+
+    @Test
+    @DisplayName("세션: 그 서비스의 절대 만료보다 오래된 인증으로는 답하지 않는다 — 그 서비스에는 다시 인증하고 들어간다. prompt=none 이면 login_required")
+    void sessionOlderThanTheServicesAbsoluteLimit() {
+        FeSession fe = session("L2", Instant.now().minusSeconds(3600));
+        assertThat(sut.satisfies(request(false, null, "L1"), fe)).isTrue();
+
+        given(sessionPolicy.fresh(any(), any())).willReturn(false);         // 그 서비스의 절대 만료(예: 30분)를 넘긴 인증
+
+        assertThat(sut.satisfies(request(false, null, "L1"), fe)).isFalse();
+        assertThat(sut.errorWhenSilent(request(true, null, "L1"), Optional.of(fe))).isEqualTo(OidcLoginOutcome.LOGIN_REQUIRED);
+    }
+
+    @Test
+    @DisplayName("재판정: 그 서비스의 한도(절대 만료 · 유휴 · 동시 세션)를 넘었으면 거부한다(E-HUB-107) — hub 의 세션은 살아 있어도 그 서비스의 토큰은 끝난다. "
+            + "거부된 요청은 공유 세션의 유휴 시간을 미루지 않는다")
+    void recheckOutsideTheServicesLimits() {
+        given(sessions.findBySid("sid-1")).willReturn(Optional.of(session("L2", Instant.now())));
+        given(evaluator.evaluate(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyString())).willReturn(
+                new OidcAccessEvaluator.Decision(true, null, null, null, "di-ag1", AuthResult.AuthLevel.L2, "MOCK", Map.of("idem_state", "APPROVED")));
+
+        for (FeSessionPolicyEnforcer.Verdict verdict : List.of(FeSessionPolicyEnforcer.Verdict.STALE, FeSessionPolicyEnforcer.Verdict.IDLE,
+                FeSessionPolicyEnforcer.Verdict.DISPLACED)) {
+            given(sessionPolicy.check(any(), eq(SVC), anyBoolean())).willReturn(verdict);
+            OidcLoginService.Recheck r = sut.recheck(SVC, "qim-1", "sid-1", true, "cid-1");
+            assertThat(r.allowed()).as(verdict.name()).isFalse();
+            assertThat(r.denyCode()).isEqualTo("E-HUB-107");
+            assertThat(r.temporary()).as("다시 해 본다고 되는 거부가 아니다 — 인가 요청을 다시 보내야 한다").isFalse();
+            assertThat(r.claims()).isEmpty();
+        }
+        verify(sessions, never()).refresh(anyString());
+        // 활동(토큰 갱신)인지 조회(userinfo)인지를 그대로 넘긴다 — 조회는 그 서비스의 유휴 시계를 미루지 않는다
+        given(sessionPolicy.check(any(), eq(SVC), anyBoolean())).willReturn(FeSessionPolicyEnforcer.Verdict.OK);
+        sut.recheck(SVC, "qim-1", "sid-1", false, "cid-1");
+        verify(sessionPolicy).check(any(), eq(SVC), eq(false));
     }
 }

@@ -56,19 +56,16 @@ class FeSessionServiceImplSidTest {
     }
 
     @Test
-    @DisplayName("갱신 · 정책 적용 · 안내 플래그를 지나도 sid · 인증 수단 · 인증 시각이 그대로다")
+    @DisplayName("갱신 · 안내 플래그를 지나도 sid · 인증 수단 · 인증 시각이 그대로다")
     void fieldsSurviveEveryRewrite() throws Exception {
         FeSession created = sut.create("u1", "ar-1", "L2", "https://portal.example.org/back", "MOCK");
 
         FeSession refreshed = sut.refresh(created.getFeSessionId());
         FeSessionFieldsTest.assertSameFields(refreshed, created, "lastActivityAt");
 
-        FeSession tightened = sut.applySessionPolicy(created.getFeSessionId(), 10, 60, null).orElseThrow();
-        FeSessionFieldsTest.assertSameFields(tightened, refreshed, "absoluteExpiresAt");
-
         sut.markAdvisoryFlag("u1", "test");
         FeSession flagged = sut.findById(created.getFeSessionId()).orElseThrow();
-        FeSessionFieldsTest.assertSameFields(flagged, tightened, "advisoryFlag");
+        FeSessionFieldsTest.assertSameFields(flagged, refreshed, "advisoryFlag");
         assertThat(flagged.isAdvisoryFlag()).isTrue();
         assertThat(sut.findBySid(created.getSid())).as("다시 써도 sid 로 찾아진다").isPresent();
     }

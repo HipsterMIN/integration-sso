@@ -72,6 +72,7 @@ class HandoffControllerTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(feSessionPolicyEnforcer.fresh(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true);   // 그 서비스의 절대 만료 — 기본은 한도 안(2.0 fix-14)
         given(redisTemplate.opsForValue()).willReturn(valueOps);
     }
 
@@ -135,6 +136,24 @@ class HandoffControllerTest {
                     });
 
             verify(handoffService, never()).issue(any());
+        }
+
+        @Test
+        @DisplayName("2.0 fix-14: 그 서비스의 절대 만료보다 오래된 인증으로는 발급하지 않는다(IDO_SESSION_NOT_FOUND — 재인증). 발급하면 그 서비스의 로그인으로 적는다")
+        void issue_sessionTooOldForThisService_requiresReauthentication() {
+            MockHttpServletRequest req = withFeSessionCookie();
+            given(feSessionService.findById(FE_SESSION_ID)).willReturn(Optional.of(makeFeSession(QIM_USER_ID)));
+            given(feSessionPolicyEnforcer.fresh(any(), any())).willReturn(false);
+
+            assertThatThrownBy(() -> controller.issue(null, null, makeIssueRequest(), req))
+                    .isInstanceOf(PlatformException.class)
+                    .satisfies(e -> assertThat(((PlatformException) e).getErrorCode()).isEqualTo(PlatformErrorCode.IDO_SESSION_NOT_FOUND));
+            verify(handoffService, never()).issue(any());
+
+            given(feSessionPolicyEnforcer.fresh(any(), any())).willReturn(true);
+            given(handoffService.issue(any())).willReturn(makeTicket("ticket-fresh"));
+            controller.issue(null, null, makeIssueRequest(), req);
+            verify(feSessionPolicyEnforcer).loggedIn(any(), any(), any());
         }
 
         @Test

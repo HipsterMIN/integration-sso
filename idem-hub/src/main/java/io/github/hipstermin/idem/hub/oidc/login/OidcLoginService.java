@@ -156,6 +156,8 @@ public class OidcLoginService {
         if (fe.getSid() == null || fe.getAuthTime() == null || fe.getProviderCode() == null || fe.getProviderCode().isBlank()) return false;
         Instant notBefore = req.oidc().authNotBefore();
         if (notBefore != null && fe.getAuthTime().isBefore(notBefore)) return false;
+        // 그 서비스의 절대 만료(policy.session) — 서비스가 정한 시간보다 오래된 인증이면 그 서비스에는 다시 인증하고 들어간다(2.0 fix-14)
+        if (!sessionPolicy.fresh(fe, req.agencyCode())) return false;
         return level(fe.getAuthLevel()).ordinal() >= level(req.requestedLevel()).ordinal();
     }
 
@@ -168,7 +170,7 @@ public class OidcLoginService {
         FeSession fe = session.get();
         Instant notBefore = req.oidc().authNotBefore();
         boolean usable = fe.getSid() != null && fe.getAuthTime() != null && fe.getProviderCode() != null
-                && (notBefore == null || !fe.getAuthTime().isBefore(notBefore));
+                && (notBefore == null || !fe.getAuthTime().isBefore(notBefore)) && sessionPolicy.fresh(fe, req.agencyCode());
         return usable ? OidcLoginOutcome.INTERACTION_REQUIRED : OidcLoginOutcome.LOGIN_REQUIRED;
     }
 
@@ -190,7 +192,7 @@ public class OidcLoginService {
         OidcAccessEvaluator.Decision d = evaluator.evaluate(service, fe.getQimUserId(), fe.getAuthLevel(), fe.getProviderCode(), true, correlationId);
         OidcLoginOutcome outcome;
         if (d.allowed()) {
-            sessionPolicy.applyForService(fe.getFeSessionId(), service, correlationId);
+            sessionPolicy.loggedIn(fe, service, correlationId);       // 그 서비스의 유휴 시계 · 동시 세션 — hub 의 세션은 건드리지 않는다(2.0 fix-14)
             sessions.markOidcLogin(fe.getFeSessionId());     // 이 세션의 sid 가 gate 로 나간다 — 세션이 끝나면 gate 에 알릴 세션이다(2e-1)
             outcome = OidcLoginOutcome.success(tx, new OidcLoginOutcome.Login(fe.getQimUserId(), d.subject(), service,
                     d.authLevel().name(), d.providerCode(), fe.getAuthTime(), fe.getSid()));
@@ -255,6 +257,13 @@ public class OidcLoginService {
         FeSession fe = session.get();
         OidcAccessEvaluator.Decision d = evaluator.evaluate(clientId, fe.getQimUserId(), fe.getAuthLevel(), fe.getProviderCode(), false, correlationId);
         if (!d.allowed()) return new Recheck(false, d.denyCode().getCode(), d.temporary(), Map.of());
+        // 그 서비스의 세션 한도(policy.session) — 절대 만료 · 유휴 · 동시 세션. hub 의 세션은 살아 있어도 그 서비스의 토큰은 여기서 끝난다.
+        // RP 는 인가 요청을 다시 보낸다(2.0 fix-14 — 종전에는 이 한도로 hub 의 세션 자체를 조였다)
+        FeSessionPolicyEnforcer.Verdict within = sessionPolicy.check(fe, clientId, touch);
+        if (within != FeSessionPolicyEnforcer.Verdict.OK) {
+            log.info("[OidcAccess] 재판정 거부 — 그 서비스의 세션 한도({}): service={} cid={}", within, clientId, correlationId);
+            return new Recheck(false, PlatformErrorCode.IDO_SESSION_NOT_FOUND.getCode(), false, Map.of());
+        }
         if (touch) {
             try {
                 sessions.refresh(fe.getFeSessionId());

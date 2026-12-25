@@ -16,6 +16,4 @@ public record FeSessionEnded(String sid, String qimUserId, String reason, boolea
     public static final String EXPIRED = "EXPIRED";
     /** 같은 브라우저에서 다른 사람이 인증했다 */
     public static final String REAUTH_OTHER_USER = "REAUTH_OTHER_USER";
-    /** 동시 세션 상한을 넘어 오래된 세션을 끝냈다 */
-    public static final String CONCURRENT_LIMIT = "CONCURRENT_LIMIT";
 }

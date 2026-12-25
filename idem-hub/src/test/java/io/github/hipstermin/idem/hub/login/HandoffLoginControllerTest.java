@@ -90,6 +90,8 @@ class HandoffLoginControllerTest {
 
     @BeforeEach
     void setUp() {
+        // 그 서비스의 절대 만료(policy.session) — 기본은 "인증이 충분히 새것이다"(2.0 fix-14)
+        org.mockito.Mockito.lenient().when(feSessionPolicyEnforcer.fresh(any(), any())).thenReturn(true);
         store = mock(HandoffLoginRequestStore.class, org.mockito.Mockito.withSettings().strictness(org.mockito.quality.Strictness.LENIENT));
         org.mockito.Mockito.doAnswer(inv -> { HandoffLoginRequest r = inv.getArgument(0); mem.put(r.requestId(), r); return null; }).when(store).save(any());
         org.mockito.Mockito.lenient().when(store.find(anyString())).thenAnswer(inv -> Optional.ofNullable(mem.get(inv.<String>getArgument(0))));
@@ -251,7 +253,7 @@ class HandoffLoginControllerTest {
         assertThat(cmd.getValue().getQimUserId()).isEqualTo("u1");
         assertThat(cmd.getValue().getProviderCode()).isEqualTo("MOCK");
         assertThat(cmd.getValue().getRedirectUri()).isEqualTo(CB);
-        verify(feSessionPolicyEnforcer).applyForService(eq("fe-1"), eq(AG), anyString());
+        verify(feSessionPolicyEnforcer).loggedIn(org.mockito.ArgumentMatchers.argThat(s -> "fe-1".equals(s.getFeSessionId())), eq(AG), anyString());
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, String>> params = ArgumentCaptor.forClass(Map.class);
         verify(identityLoginService).complete(eq("MOCK"), eq("tx-1"), params.capture(), anyString());
@@ -276,6 +278,28 @@ class HandoffLoginControllerTest {
         verify(handoffService).issue(cmd.capture());
         assertThat(cmd.getValue().getAuthLevel()).isEqualTo(AuthResult.AuthLevel.L2);
         assertThat(cmd.getValue().getProviderCode()).isEqualTo("SESSION");
+    }
+
+    @Test
+    @DisplayName("2.0 fix-14(4차 점검 M7): 그 서비스의 절대 만료보다 오래된 인증이면 진입에서 바로 발급하지 않는다 — 다시 인증하게 한다. "
+            + "발급하면 그 서비스의 로그인으로 적을 뿐 hub 의 세션은 조이지 않는다")
+    void entry_sessionTooOldForThisServiceMustReauthenticate() {
+        agency(IntegrationType.DIRECT, true);
+        given(feSessionService.findById("fe-1")).willReturn(Optional.of(fe("L2")));
+        given(feSessionPolicyEnforcer.fresh(any(), eq(AG))).willReturn(false);      // 이 서비스가 정한 시간보다 오래된 인증
+        given(identityLoginService.initiate(eq("MOCK"), anyString(), any(), anyString()))
+                .willReturn(new VerificationStart("MOCK", "tx-1", "http://provider/x", Map.of()));
+        MockHttpServletRequest request = browser();
+        request.setCookies(new Cookie(FeSessionCookie.NAME, "fe-1"));
+
+        ResponseEntity<String> r = sut.entry(AG, CB, null, null, null, request);
+
+        verify(handoffService, never()).issue(any());
+        verify(identityLoginService).initiate(eq("MOCK"), anyString(), any(), anyString());       // 인증 수단으로 보낸다 — 다시 인증한다
+        assertThat(location(r)).as("콜백으로 바로 넘기지 않는다").isEqualTo("http://provider/x");
+        verify(feSessionPolicyEnforcer, never()).loggedIn(any(), anyString(), anyString());
+        verify(feSessionService, never()).expire(anyString());
+        verify(feSessionService, never()).expire(anyString(), anyString());
     }
 
     @Test
