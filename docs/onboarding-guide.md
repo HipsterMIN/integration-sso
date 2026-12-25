@@ -27,7 +27,7 @@
 
 ### 1.2 콘솔에서
 
-관리 콘솔(`{IDEM_PUBLIC_URL_CONSOLE}`) → **서비스 → 새 서비스**. 폼은 스키마에서 만들어지므로 필수 항목(`schemaVersion`·`service`·`protocol`·`policy`)이 비면 저장되지 않는다. **`service.status` 는 `INACTIVE` 로 둔다.** 저장 사유(`X-Change-Reason`)에 접수 번호·담당자를 적는다.
+관리 콘솔 → **서비스 → 새 서비스**. 폼은 스키마에서 만들어지므로 필수 항목(`schemaVersion`·`service`·`protocol`·`policy`)이 비면 저장되지 않는다. **`service.status` 는 `INACTIVE` 로 둔다.** 저장 사유(`X-Change-Reason`)에 접수 번호·담당자를 적는다.
 
 ### 1.3 API 로 (자동화·대량 온보딩)
 

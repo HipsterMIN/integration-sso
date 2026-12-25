@@ -36,8 +36,8 @@ public class FeSessionPolicyEnforcer {
             log.info("[FeSessionPolicy] 세션 정책 적용: service={} idle={} absolute={} concurrent={} cid={}",
                     serviceCode, policy.idleMinutes(), policy.absoluteMinutes(), policy.concurrent(), correlationId);
         } catch (Exception e) {
-            log.error("[FeSessionPolicy] 세션 정책 적용 실패(발급은 유지): service={} feSessionId={} cid={} err={}",
-                    serviceCode, feSessionId, correlationId, e.getMessage());
+            log.error("[FeSessionPolicy] 세션 정책 적용 실패(발급은 유지): service={} session={} cid={} err={}",
+                    serviceCode, FeSessionCookie.ref(feSessionId), correlationId, e.getMessage());
         }
         return policy;
     }

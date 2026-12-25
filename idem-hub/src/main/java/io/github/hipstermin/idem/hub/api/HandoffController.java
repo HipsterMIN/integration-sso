@@ -98,12 +98,12 @@ public class HandoffController {
         }
         FeSession feSession = feSessionService.findById(feSessionId)
                 .orElseThrow(() -> {
-                    log.warn("[HandoffController][P1] feSession 없음 또는 만료 — feSessionId={} cid={}", feSessionId, cid);
+                    log.warn("[HandoffController][P1] feSession 없음 또는 만료 — session={} cid={}", FeSessionCookie.ref(feSessionId), cid);
                     return new PlatformException(PlatformErrorCode.IDO_SESSION_NOT_FOUND, cid);
                 });
         String qimUserId = feSession.getQimUserId();
-        log.debug("[HandoffController][P1] feSession 서버 조회 완료: qimUserId={} feSessionId={} cid={}",
-                qimUserId, feSessionId, cid);
+        log.debug("[HandoffController][P1] feSession 서버 조회 완료: qimUserId={} session={} cid={}",
+                qimUserId, FeSessionCookie.ref(feSessionId), cid);
         // ── P1 끝 ────────────────────────────────────────────────────────────────────
 
         // §17.5 GAP-API-02: Idempotency-Key 멱등 처리 — 기존 Ticket 재반환

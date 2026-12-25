@@ -144,8 +144,11 @@ public class OidcAccessEvaluator {
                     serviceCode, state, providerCode, authLevel, sa.roles().size(), correlationId);
             return new Decision(true, null, null, null, sub, authLevel, providerCode, claims);
         } catch (PlatformException e) {
-            // 규칙 평가·주체 해석 중의 의존 장애(authz · registry) — 닫힌 쪽으로
-            return deny(e.getErrorCode(), e.getMessage(), "DEPENDENCY", serviceCode, correlationId);
+            // 규칙 평가·주체 해석 중의 의존 장애(authz · registry) — 닫힌 쪽으로.
+            // 예외의 글은 HTTP 클라이언트의 오류 글이다 — 내부 주소와 플랫폼 ID 가 들어 있다. 로그에만 남기고, 밖으로 나가는 설명
+            // (RP 의 error_description)에는 오류 코드의 기본 글을 쓴다(2.0 fix-8 — 4차 점검)
+            log.warn("[OidcAccess] 의존 장애: service={} code={} cid={} — {}", serviceCode, e.getErrorCode().getCode(), correlationId, e.getMessage());
+            return deny(e.getErrorCode(), e.getErrorCode().getDefaultMessage(), "DEPENDENCY", serviceCode, correlationId);
         } catch (RuntimeException e) {
             log.error("[OidcAccess] 판정 중 예상하지 못한 예외 → 거부: service={} cid={}", serviceCode, correlationId, e);
             return deny(PlatformErrorCode.IDO_DEPENDENCY_UNAVAILABLE, "판정 실패", "DEPENDENCY", serviceCode, correlationId);

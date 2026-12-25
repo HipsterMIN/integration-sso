@@ -163,7 +163,7 @@ issuer 는 `{IDEM_PUBLIC_URL_GATE}` 다(경로 없이). 리버스 프록시는 g
 ## 7. 운영 전환 전 체크리스트
 
 - [ ] `IDEM_PLUGINS_MOCK_AUTH_ENABLED=false` — 그리고 `IDEM_SPRING_PROFILE` 을 지워 `prod` 로(Mock 이 켜진 채 `prod` 면 hub 가 기동을 거부한다)
-- [ ] `IDEM_PUBLIC_URL_HUB/GATE/CONSOLE` 를 실제 공개 주소(리버스 프록시·TLS)로. 앱 포트는 127.0.0.1 바인딩이므로 프록시가 필요하다. 관리 콘솔(3001)은 관리자 망에만 공개하고, TLS 뒤에 둔다(관리 세션 쿠키가 Secure). **리버스 프록시는 `/actuator` 를 밖으로 내보내지 않는다** — compose 는 actuator 가 앱 포트에 같이 있다(Helm 은 관리 포트 9090 으로 분리). 앱은 기본 `prod` 프로파일(`IDEM_SPRING_PROFILE`)로 떠서 health 상세·flyway 가 비노출이지만 `metrics`·`prometheus` 는 열려 있다
+- [ ] `IDEM_PUBLIC_URL_HUB/GATE` 를 실제 공개 주소(리버스 프록시·TLS)로. **브라우저가 보는 주소와 scheme · 호스트 · 포트가 같아야 한다** — hub 는 로그인 화면의 form 제출을 이 출처에서 온 것만 받고(다르면 403), 쿠키의 `Secure` 와 `__Host-` 도 이 값의 scheme 에서 정한다. 앱 포트는 127.0.0.1 바인딩이므로 프록시가 필요하다. 관리 콘솔(3001)은 관리자 망에만 공개하고, TLS 뒤에 둔다(관리 세션 쿠키가 Secure). **리버스 프록시는 `/actuator` 를 밖으로 내보내지 않는다** — compose 는 actuator 가 앱 포트에 같이 있다(Helm 은 관리 포트 9090 으로 분리). 앱은 기본 `prod` 프로파일(`IDEM_SPRING_PROFILE`)로 떠서 health 상세·flyway 가 비노출이지만 `metrics`·`prometheus` 는 열려 있다
 - [ ] `IDEM_PUBLIC_URL_GATE` 를 바꿨으면 gate·hub 를 함께 재기동한다 — 표준 OIDC 의 issuer 가 이 값이다. 이미 나간 토큰의 `iss` 와 달라지므로 기관 RP 의 issuer 설정도 함께 바꾼다. 기관 OIDC client 의 redirect URI 는 프로파일(`protocol.oidc.redirectUris`)로 관리한다
 - [ ] (S7) 부트스트랩 관리자의 첫 로그인(비밀번호 변경·2단계 등록)을 마쳤고, `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` 는 더 쓰이지 않는다(관리자가 있으면 무시된다). 운영 관리자는 인증 앱을 쓴다 — `admin-login.sh` 의 비밀 파일은 설치 확인용
 - [ ] (S7) 관리자 계정을 역할별로 나눈다(`SYSTEM_ADMIN` 최소 2명 — 한 명이 2단계를 잃으면 다른 한 명이 `reset-mfa`, `POLICY_ADMIN`, `AUDITOR`). `IDEM_HUB_ADMIN_COOKIE_SECURE=true`, `IDEM_HUB_ADMIN_MFA_REQUIRED=true` 가 기본이며 `prod`/`stage` 에서 false 면 기동 거부

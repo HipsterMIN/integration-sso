@@ -447,11 +447,14 @@ idem.hub:
 
   # ── CORS (React dev-server / Nginx → IdO) ──────────────────────────────
   # BFF 이관에 따라 CORS 허용 Origin 관리
+  # hub 자신의 공개 출처(idem.hub.public-url)는 언제나 허용된다 — 프록시 뒤에서 로그인 프런트의 form 제출이 "다른 출처" 로 읽혀도
+  # 통과한다(2.0 fix-8, 4차 점검 H1). 여기에는 hub 의 API 를 브라우저에서 직접 부르는 <다른> 출처만 적는다(개발용 프런트 등).
+  # 기본은 없다 — 설치본은 넘기지 않는다(관리 콘솔은 제 nginx 가 같은 출처로 넘긴다).
   cors:
     enabled: true
     allowed-origins:
-      - ${CORS_ORIGIN_DEV:http://localhost:3000}    # React dev server (개발)
-      - ${CORS_ORIGIN_PROD:http://localhost:3001}   # Nginx React (Option B 프로덕션)
+      - ${CORS_ORIGIN_DEV:}
+      - ${CORS_ORIGIN_PROD:}
 
   # ── Async Executor 설정 ───────────────────────────────────────────────────
   async:

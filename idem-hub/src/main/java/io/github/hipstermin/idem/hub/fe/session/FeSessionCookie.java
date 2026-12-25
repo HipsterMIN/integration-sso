@@ -38,6 +38,15 @@ public final class FeSessionCookie {
                 .build();
     }
 
+    /**
+     * 로그에 적는 세션의 표시 — 쿠키의 값이 아니라 그 해시의 앞 12자다(2.0 fix-8 — 4차 점검). 값 자체는 살아 있는 세션의 열쇠라
+     * 로그를 읽을 수 있는 쪽이 그대로 쓸 수 있다. 같은 세션은 같은 표시로 찍혀 줄을 이을 수 있다.
+     */
+    public static String ref(String feSessionId) {
+        if (feSessionId == null || feSessionId.isBlank()) return "-";
+        return io.github.hipstermin.idem.common.crypto.CryptoProviders.current().sha256Hex(feSessionId).substring(0, 12);
+    }
+
     /** 요청 쿠키에서 값 — 없으면 null. */
     public static String read(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();

@@ -54,8 +54,8 @@ public class RedisLocalLoginTxStore implements LocalLoginTxStore {
     }
 
     @Override
-    public void delete(String txId) {
-        redis.delete(TX_PREFIX + txId);
+    public boolean delete(String txId) {
+        return Boolean.TRUE.equals(redis.delete(TX_PREFIX + txId));
     }
 
     @Override

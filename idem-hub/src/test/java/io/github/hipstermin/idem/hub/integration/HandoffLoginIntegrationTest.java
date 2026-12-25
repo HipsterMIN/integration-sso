@@ -69,7 +69,9 @@ class HandoffLoginIntegrationTest extends IntegrationTestBase {
     private static final String KEY    = "login-front-agency-key";
     private static final String CB     = "https://agency.example.org/cb";
     private static final String USER   = "qim-login-front-0001";
-    private final RestTemplate http = noRedirect();
+    /** 로그인 프런트의 묶음 쿠키(2.0 fix-8)를 브라우저처럼 들고 다닌다 */
+    private final BindingCookieJar browserBinding = new BindingCookieJar();
+    private final RestTemplate http = browserBinding.attach(noRedirect());
     private String base;
 
     @BeforeEach

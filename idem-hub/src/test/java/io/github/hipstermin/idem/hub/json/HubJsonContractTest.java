@@ -127,7 +127,8 @@ class HubJsonContractTest {
         assertThat(stored.get()).isEqualTo(
                 "{\"requestId\":\"req-o\",\"agencyCode\":\"AGENCY001\",\"callbackUrl\":\"https://sso.example.org/oidc/login/callback\",\"requestedLevel\":\"L2\",\"providerCode\":null,"
                 + "\"txId\":null,\"state\":null,\"correlationId\":\"cid-1\",\"createdAt\":\"2026-12-05T06:00:00.120Z\","
-                + "\"oidc\":{\"tx\":\"tx-abc\",\"promptNone\":true,\"authNotBefore\":\"2026-12-05T05:55:00.120Z\"},\"brokerProvider\":false}");
+                + "\"oidc\":{\"tx\":\"tx-abc\",\"promptNone\":true,\"authNotBefore\":\"2026-12-05T05:55:00.120Z\"},\"bindingHash\":null,\"consentAskedOf\":null,\"brokerProvider\":false}");
+        // 2.0 (fix-8): bindingHash · consentAskedOf 가 생겼다 — 요청을 연 브라우저와 동의 화면을 본 세션의 해시다. 앞 판이 적은 JSON(둘이 없다)은 null 로 읽힌다
 
         when(ops.get(anyString())).thenReturn(stored.get());
         assertThat(store.find("req-o")).contains(request);
@@ -151,7 +152,7 @@ class HubJsonContractTest {
         store.save(request);
         assertThat(stored.get()).isEqualTo(
                 "{\"requestId\":\"req-1\",\"agencyCode\":\"AGENCY001\",\"callbackUrl\":\"https://agency.example.org/cb\",\"requestedLevel\":\"L2\",\"providerCode\":\"broker:mobile-id\","
-                + "\"txId\":\"tx-1\",\"state\":\"st-1\",\"correlationId\":\"cid-1\",\"createdAt\":\"2026-12-05T06:00:00.120Z\",\"oidc\":null,\"brokerProvider\":true}");
+                + "\"txId\":\"tx-1\",\"state\":\"st-1\",\"correlationId\":\"cid-1\",\"createdAt\":\"2026-12-05T06:00:00.120Z\",\"oidc\":null,\"bindingHash\":null,\"consentAskedOf\":null,\"brokerProvider\":true}");
         // 2.0 (PR-2.0-2d-2): oidc 구성요소가 생겼다 — Handoff 진입에서는 null 이다. 표준 OIDC 진입은 아래 handoffLoginRequestStore_oidc
 
         when(ops.get(anyString())).thenReturn(stored.get());

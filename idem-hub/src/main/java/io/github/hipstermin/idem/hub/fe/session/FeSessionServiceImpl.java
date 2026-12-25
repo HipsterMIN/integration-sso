@@ -90,8 +90,8 @@ public class FeSessionServiceImpl implements FeSessionService {
         // 2.0: sid 역인덱스 — 재판정·로그아웃이 sid 로 세션을 찾는다
         redisTemplate.opsForValue().set(SID_PREFIX + sid, sessionId, Duration.ofMinutes(absoluteTimeoutMinutes));
 
-        log.info("[FeSession] 세션 생성 feSessionId={} qimUserId={} authLevel={}",
-                sessionId, qimUserId, authLevel);
+        log.info("[FeSession] 세션 생성 session={} qimUserId={} authLevel={}",
+                FeSessionCookie.ref(sessionId), qimUserId, authLevel);
         return session;
     }
 
@@ -145,7 +145,7 @@ public class FeSessionServiceImpl implements FeSessionService {
             if (session.getSid() != null) redisTemplate.delete(SID_PREFIX + session.getSid());
         }
         redisTemplate.delete(key);
-        log.info("[FeSession] 세션 만료 feSessionId={} reason={}", feSessionId, reason);
+        log.info("[FeSession] 세션 만료 session={} reason={}", FeSessionCookie.ref(feSessionId), reason);
         if (session != null) ended(session, reason);
     }
 
@@ -192,7 +192,7 @@ public class FeSessionServiceImpl implements FeSessionService {
                 .lastActivityAt(now)
                 .build();
         redisTemplate.opsForValue().set(key, updated, Duration.ofSeconds(slidingTtlSeconds(updated)));
-        log.info("[FeSession] 재인증 feSessionId={} authLevel={} provider={}", feSessionId, authLevel, providerCode);
+        log.info("[FeSession] 재인증 session={} authLevel={} provider={}", FeSessionCookie.ref(feSessionId), authLevel, providerCode);
         return Optional.of(updated);
     }
 

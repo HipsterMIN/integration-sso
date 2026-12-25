@@ -119,7 +119,7 @@ public class LocalLoginService {
         if (found.isEmpty() || found.get().step() != Step.DONE || proof == null || proof.isBlank()) return Optional.empty();
         LocalLoginTx tx = found.get();
         if (!CryptoProviders.current().constantTimeEquals(tx.proofHash(), hash(proof))) return Optional.empty();
-        txs.delete(txId);
+        if (!txs.delete(txId)) return Optional.empty();                  // 한 번만 — 같은 값을 든 요청이 동시에 둘이면 하나만 받는다
         LocalAccountEntity account = accounts.findById(tx.accountId()).orElse(null);
         if (account == null || account.getStatus() != LocalAccountStatus.ACTIVE) return Optional.empty();
         String name = account.getDisplayName() != null ? account.getDisplayName() : account.getUsername();

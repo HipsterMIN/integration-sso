@@ -73,7 +73,8 @@ class LocalPasswordProviderTest {
     @DisplayName("돌아갈 주소는 hub 로그인 프런트의 continue 만 받는다 — 남의 주소를 받으면 hub 의 화면에서 인증한 이용자를 1회용 값과 함께 밖으로 보내게 된다")
     void initiateOnlyReturnsToTheLoginFront() {
         for (String elsewhere : new String[] {"https://evil.example/collect", "https://hub.example.evil.test/api/v1/handoff/login/continue?req=r1",
-                "https://hub.example/api/v1/other?req=r1", "http://hub.example/api/v1/handoff/login/continue?req=r1", "//hub.example/api/v1/handoff/login/continue?req=r1"}) {
+                "https://hub.example/api/v1/other?req=r1", "http://hub.example/api/v1/handoff/login/continue?req=r1", "//hub.example/api/v1/handoff/login/continue?req=r1",
+                "https://hub.example/api/v1/handoff/login/continue?req=r1#"}) {       // 조각 — 1회용 값이 조각 뒤에 붙어 서버로 오지 않는다(2.0 fix-8)
             assertThatThrownBy(() -> provider().initiate(new VerificationRequest("cid", elsewhere, Map.of()))).as(elsewhere)
                     .isInstanceOf(IdentityVerificationException.class).extracting("reasonCode").isEqualTo("RETURN_URL_NOT_ALLOWED");
         }

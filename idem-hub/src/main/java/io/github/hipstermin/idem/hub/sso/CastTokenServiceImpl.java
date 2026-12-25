@@ -6,6 +6,7 @@ import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
 import io.github.hipstermin.idem.common.util.UuidV7;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
+import io.github.hipstermin.idem.hub.fe.session.FeSessionCookie;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionService;
 import io.github.hipstermin.idem.hub.infrastructure.AgencyMetaRepository;
 import io.github.hipstermin.idem.hub.infrastructure.QAuthzClient;
@@ -82,13 +83,13 @@ public class CastTokenServiceImpl implements CastTokenService {
 
     @Override
     public CastToken issue(String feSessionId, String targetAgencyCode, String correlationId) {
-        log.info("[CastToken] 발급 시작 feSessionId={} targetAgency={} cid={}",
-                feSessionId, targetAgencyCode, correlationId);
+        log.info("[CastToken] 발급 시작 session={} targetAgency={} cid={}",
+                FeSessionCookie.ref(feSessionId), targetAgencyCode, correlationId);
 
         // 1. FE 세션 조회
         FeSession feSession = feSessionService.findById(feSessionId)
                 .orElseThrow(() -> {
-                    log.warn("[CastToken] FE 세션 없음 feSessionId={} cid={}", feSessionId, correlationId);
+                    log.warn("[CastToken] FE 세션 없음 session={} cid={}", FeSessionCookie.ref(feSessionId), correlationId);
                     return new PlatformException(PlatformErrorCode.SSO_CAST_SESSION_NOT_FOUND, correlationId);
                 });
 

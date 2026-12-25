@@ -36,7 +36,6 @@ IDEM_REGISTRY_BASE_URL=http://localhost:8082 IDEM_GATE_BASE_URL=http://localhost
   IDEM_PLATFORM_CODE=IDEM IDEM_PLUGINS_NICE_OACX_ENABLED=false IDEM_PLUGINS_ANYID_ENABLED=false \
   IDEM_HUB_KMS_ENABLED=true IDEM_HUB_KMS_PROVIDER=local \
   IDEM_HUB_LOCAL_LOGIN_ENABLED=true \
-  CORS_ORIGIN_DEV=http://localhost:3001 CORS_ORIGIN_PROD=http://localhost:3001 \
   SPRING_PROFILES_ACTIVE=default \
   nohup java -Xmx768m -jar "$(jar idem-hub)" --server.port=8083 > "$LOG_DIR/hub.log" 2>&1 &
 
