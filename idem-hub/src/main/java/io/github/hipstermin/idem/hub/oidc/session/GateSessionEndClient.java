@@ -1,8 +1,10 @@
 package io.github.hipstermin.idem.hub.oidc.session;
 
-import io.github.hipstermin.idem.common.crypto.CryptoProviders;
+import io.github.hipstermin.idem.common.internal.InternalSignature;
+import io.github.hipstermin.idem.common.json.JsonMappers;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -35,6 +37,9 @@ public class GateSessionEndClient {
         static Result fail(String error) { return new Result(false, error); }
     }
 
+    /** 본문은 여기서 바이트로 만든다 — 서명이 그 바이트의 해시를 묶는다 */
+    private static final tools.jackson.databind.json.JsonMapper JSON = JsonMappers.httpClient();
+
     private final RestTemplate restTemplate;
 
     @Value("${idem.hub.gate.base-url:http://localhost:8081}")
@@ -52,18 +57,18 @@ public class GateSessionEndClient {
             return Result.fail("내부 서명 비밀(IDEM_HUB_INTERNAL_SIG_SECRET)이 비어 있다");
         }
         try {
-            // 서명은 상관관계 ID 위에 있다 — 받는 쪽이 값을 바꾸지 않는 꼴(UUID)을 시도마다 새로 쓴다
-            String cid = UUID.randomUUID().toString();
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("X-Correlation-Id", cid);
-            headers.set("X-Internal-Caller", "idem-hub");
-            headers.set("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(internalSigSecret.getBytes(StandardCharsets.UTF_8),
-                    cid + ":" + (System.currentTimeMillis() / 1000L)));
+            // 상관관계 ID 는 추적에만 쓴다 — 서명(2.0 fix-12)은 요청 그 자체를 묶는다: 받는 쪽(gate) · 메서드 · 경로 · 시각 · 1회용 값 · 본문의 해시
             Map<String, String> body = new LinkedHashMap<>();
             body.put("sid", sid);
             body.put("reason", reason);
-            ResponseEntity<Void> response = restTemplate.exchange(URI.create(gateBaseUrl + PATH), HttpMethod.POST, new HttpEntity<>(body, headers), Void.class);
+            byte[] payload = JSON.writeValueAsBytes(body);                    // 서명한 바이트 그대로 보낸다
+            URI target = URI.create(gateBaseUrl + PATH);
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("X-Correlation-Id", UUID.randomUUID().toString());
+            InternalSignature.headers(internalSigSecret.getBytes(StandardCharsets.UTF_8), InternalSignature.HUB, InternalSignature.GATE, "POST",
+                    target.getRawPath(), payload, Instant.now()).forEach(headers::set);
+            ResponseEntity<Void> response = restTemplate.exchange(target, HttpMethod.POST, new HttpEntity<>(payload, headers), Void.class);
             return response.getStatusCode().is2xxSuccessful() ? Result.ok() : Result.fail("gate 응답 " + response.getStatusCode().value());
         } catch (HttpStatusCodeException e) {
             return Result.fail("gate 응답 " + e.getStatusCode().value());

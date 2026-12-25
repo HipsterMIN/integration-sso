@@ -11,7 +11,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
-import io.github.hipstermin.idem.common.crypto.CryptoProviders;
 import io.github.hipstermin.idem.hub.domain.IntegrationType;
 import io.github.hipstermin.idem.hub.fe.session.FeSession;
 import io.github.hipstermin.idem.hub.fe.session.FeSessionCookie;
@@ -20,7 +19,6 @@ import io.github.hipstermin.idem.hub.infrastructure.jpa.entity.AgencyMetaJpaEnti
 import io.github.hipstermin.idem.hub.infrastructure.jpa.repository.AgencyMetaJpaRepository;
 import java.net.HttpURLConnection;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -82,7 +80,7 @@ class OidcLogoutIntegrationTest extends IntegrationTestBase {
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper om;
 
-    private final RestTemplate http = noRedirect();
+    private final RestTemplate http = GateSigner.attach(noRedirect());
     private String base;
 
     @BeforeEach
@@ -325,13 +323,13 @@ class OidcLogoutIntegrationTest extends IntegrationTestBase {
     // ── 등록의 검증 ─────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("등록: 내부 서명이 없으면 답하지 않는다(422). 돌아갈 곳은 그 서비스의 프로파일과 글자까지 같아야 한다(400) — hub 가 다시 대조한다")
+    @DisplayName("등록: 내부 서명이 없으면 답하지 않는다(401). 돌아갈 곳은 그 서비스의 프로파일과 글자까지 같아야 한다(400) — hub 가 다시 대조한다")
     void registrationValidates() {
         String ok = "{\"clientId\":\"" + SVC + "\",\"postLogoutRedirectUri\":\"" + AFTER + "\"}";
         HttpHeaders unsigned = signed(SIG_SECRET);
-        unsigned.remove("X-Internal-Sig");
-        assertThat(registerRaw(ok, unsigned).getStatusCode().value()).isEqualTo(422);
-        assertThat(registerRaw(ok, signed("another-secret-0123456789abcdef")).getStatusCode().value()).isEqualTo(422);
+        unsigned.remove(GateSigner.MARK);
+        assertThat(registerRaw(ok, unsigned).getStatusCode().value()).isEqualTo(401);
+        assertThat(registerRaw(ok, signed("another-secret-0123456789abcdef")).getStatusCode().value()).isEqualTo(401);
 
         Map<String, String> bad = new java.util.LinkedHashMap<>();
         bad.put("등록되지 않은 주소", "{\"clientId\":\"" + SVC + "\",\"postLogoutRedirectUri\":\"https://evil.example/after\"}");
@@ -404,15 +402,13 @@ class OidcLogoutIntegrationTest extends IntegrationTestBase {
         return http.exchange(base + "/api/internal/v1/oidc/logout-requests", HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
     }
 
-    /** gate 와 같은 규격의 내부 서명 — HMAC("{cid}:{epoch}") */
+    /** gate 가 다는 내부 서명(v2) — 실제 서명은 보내는 순간에 GateSigner 가 한다(메서드 · 경로 · 본문을 묶는다). */
     private static HttpHeaders signed(String secret) {
         String cid = UUID.randomUUID().toString();
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         h.set("X-Correlation-Id", cid);
-        h.set("X-Internal-Caller", "idem-gate");
-        h.set("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(secret.getBytes(StandardCharsets.UTF_8),
-                cid + ":" + (System.currentTimeMillis() / 1000L)));
+        GateSigner.mark(h, secret);      // 보내는 순간에 서명한다 — 메서드 · 경로 · 본문 위에
         return h;
     }
 

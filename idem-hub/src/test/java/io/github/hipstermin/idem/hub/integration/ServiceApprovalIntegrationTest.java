@@ -2,8 +2,6 @@ package io.github.hipstermin.idem.hub.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.hipstermin.idem.common.crypto.CryptoProviders;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -56,6 +54,7 @@ class ServiceApprovalIntegrationTest extends IntegrationTestBase {
     @BeforeEach
     void setUp() {
         wireMockServer.resetAll();     // 이 테스트는 바깥을 부르지 않는다 — 다른 클래스가 남긴 대역만 치운다
+        GateSigner.attach(rest.getRestTemplate());
         jdbcTemplate.update("DELETE FROM idem_hub.agency_meta_history WHERE agency_code = ?", CODE);
         jdbcTemplate.update("DELETE FROM idem_hub.agency_webhook_config WHERE agency_code = ?", CODE);
         jdbcTemplate.update("DELETE FROM idem_hub.agency_meta WHERE agency_code = ?", CODE);
@@ -83,15 +82,13 @@ class ServiceApprovalIntegrationTest extends IntegrationTestBase {
         return om.readTree(r.getBody());
     }
 
-    /** gate 와 같은 규격의 내부 서명 — HMAC("{cid}:{epoch}") */
+    /** gate 가 다는 내부 서명(v2) — 실제 서명은 보내는 순간에 GateSigner 가 한다(메서드 · 경로 · 본문을 묶는다). */
     private static HttpHeaders signed() {
         String cid = UUID.randomUUID().toString();
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         h.set("X-Correlation-Id", cid);
-        h.set("X-Internal-Caller", "idem-gate");
-        h.set("X-Internal-Sig", CryptoProviders.current().hmacSha256Hex(SIG_SECRET.getBytes(StandardCharsets.UTF_8),
-                cid + ":" + (System.currentTimeMillis() / 1000L)));
+        GateSigner.mark(h, SIG_SECRET);      // 보내는 순간에 서명한다 — 메서드 · 경로 · 본문 위에
         return h;
     }
 

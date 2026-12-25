@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.hipstermin.idem.common.domain.AuthResult;
+import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.gate.api.dto.IdOAuthInputRequest;
 import io.github.hipstermin.idem.gate.application.AuthService;
 import io.github.hipstermin.idem.gate.config.QSignWebConfig;
@@ -37,12 +38,13 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * AuthController 슬라이스 테스트 — @WebMvcTest
  *
- * <p>의존: {@link AuthService}, {@link InternalSigVerifier} 는 @MockitoBean 으로 대체.
+ * <p>의존: {@link AuthService} 는 @MockitoBean 으로 대체. 내부 서명은 필터({@code InternalSignatureFilter})가 보고 요청에 표시를 남긴다 —
+ * 이 슬라이스에는 필터가 없으므로 표시를 직접 실어 "필터를 지난 요청" 을 만든다(필터 자체는 idem-common 의 테스트와 흐름 테스트가 본다).
  *
  * <p>커버 케이스:
  * <ul>
  *   <li>POST /api/v1/auth/broker-input — X-Internal-Sig 누락 → 400 (헤더 required)</li>
- *   <li>POST /api/v1/auth/broker-input — X-Internal-Sig 검증 실패 → 서명 검증 실패 + AuthService 호출 없음</li>
+ *   <li>POST /api/v1/auth/broker-input — 필터를 지나지 않은 요청(표시 없음) → AuthService 호출 없음</li>
  *   <li>POST /api/v1/auth/broker-input — 정상 흐름 200, IdOAuthInput 빌딩 확인</li>
  *   <li>GET /api/v1/auth/{authResultId} — 정상 200</li>
  * </ul>
@@ -79,9 +81,6 @@ class AuthControllerTest {
     @MockitoBean
     private AuthService authService;
 
-    @MockitoBean
-    private InternalSigVerifier internalSigVerifier;
-
     private AuthResult stubAuthResult;
 
     @BeforeEach
@@ -116,15 +115,12 @@ class AuthControllerTest {
                             .content(objectMapper.writeValueAsString(req)))
                     .andExpect(status().isBadRequest());
 
-            then(internalSigVerifier).should(never()).verify(anyString(), anyString());
             then(authService).should(never()).issueFromIdOAuthInput(any());
         }
 
         @Test
-        @DisplayName("X-Internal-Sig 검증 실패 → AuthService 호출되지 않음 (신뢰 루트 차단)")
+        @DisplayName("필터를 지나지 않은 요청(서명을 확인했다는 표시가 없다) → AuthService 호출되지 않음 (신뢰 루트 차단)")
         void invalidInternalSig_doesNotInvokeAuthService() throws Exception {
-            given(internalSigVerifier.verify(eq(FAKE_SIG), anyString())).willReturn(false);
-
             IdOAuthInputRequest req = buildValidBrokerRequest();
 
             // ControllerAdvice 가 없으므로 PlatformException 이 그대로 전파됨 → status 검증 대신
@@ -139,20 +135,19 @@ class AuthControllerTest {
                 // PlatformException 은 ServletException 으로 래핑되어 던져질 수 있음 — 의도된 동작
             }
 
-            // 핵심 보안 회귀 방어: 서명 검증 실패 시 AuthService 는 절대 호출되면 안 된다
-            then(internalSigVerifier).should().verify(eq(FAKE_SIG), eq("corr-broker-bad"));
+            // 핵심 보안 회귀 방어: 서명을 확인하지 않은 요청에 AuthService 는 절대 호출되면 안 된다 — 헤더에 무엇이 실려 있든
             then(authService).should(never()).issueFromIdOAuthInput(any());
         }
 
         @Test
-        @DisplayName("X-Internal-Sig 검증 성공 → 200 + IdOAuthInput 빌딩 확인")
+        @DisplayName("필터가 서명을 확인한 요청 → 200 + IdOAuthInput 빌딩 확인")
         void validInternalSig_returns200AndDelegates() throws Exception {
-            given(internalSigVerifier.verify(eq(FAKE_SIG), anyString())).willReturn(true);
             given(authService.issueFromIdOAuthInput(any())).willReturn(stubAuthResult);
 
             IdOAuthInputRequest req = buildValidBrokerRequest();
 
             mockMvc.perform(post("/api/v1/auth/broker-input")
+                            .requestAttr(InternalSignatureFilter.VERIFIED_ATTRIBUTE, "idem-hub")
                             .header("X-Internal-Sig", FAKE_SIG)
                             .header("X-Correlation-Id", "corr-broker-good")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -160,7 +155,6 @@ class AuthControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.authResultId").value("ar-test-0001"));
 
-            then(internalSigVerifier).should().verify(eq(FAKE_SIG), eq("corr-broker-good"));
             then(authService).should().issueFromIdOAuthInput(any());
         }
 

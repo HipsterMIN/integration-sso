@@ -4,9 +4,11 @@ import io.github.hipstermin.idem.common.domain.AuthResult;
 import io.github.hipstermin.idem.common.domain.IdOAuthInput;
 import io.github.hipstermin.idem.common.error.PlatformErrorCode;
 import io.github.hipstermin.idem.common.error.PlatformException;
+import io.github.hipstermin.idem.common.internal.InternalSignatureFilter;
 import io.github.hipstermin.idem.common.util.CorrelationIdHolder;
 import io.github.hipstermin.idem.gate.api.dto.IdOAuthInputRequest;
 import io.github.hipstermin.idem.gate.application.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
@@ -28,31 +30,29 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService          authService;
-    private final InternalSigVerifier  internalSigVerifier;
 
     /**
      * GAP-QS-04: IdO → Q-Sign 비OIDC/반표준 인증 정규화 입력
      * POST /api/v1/auth/broker-input
      * 설계서 11.7절 — 내부 전용 (mTLS 보호 구간)
      *
-     * <p>X-Internal-Sig 헤더를 HMAC-SHA256으로 검증한다 — 항상 strict(불일치·누락 시 403). (D2) PoC non-strict 경로는 없다.
+     * <p>내부 서명은 필터가 본다({@code InternalSignatureFilter} — 2.0 fix-12). 필터를 거치지 않은 요청은 받지 않는다.
      */
     @PostMapping("/broker-input")
     public ResponseEntity<AuthResult> authenticateFromBroker(
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId,
             @RequestHeader(value = "X-Internal-Sig", required = true) String internalSig,
+            HttpServletRequest servletRequest,
             @Valid @RequestBody IdOAuthInputRequest request) {
 
         String cid = correlationId != null ? correlationId : CorrelationIdHolder.generate();
         CorrelationIdHolder.set(cid);
 
-        // ── GAP-QS-04: X-Internal-Sig HMAC-SHA256 검증 ───────────────────
-        // 설계서 §9.4 — IdO → Q-Sign 내부 서명 검증 (재계산 + ±60초 타임스탬프 유효성)
-        if (!internalSigVerifier.verify(internalSig, cid)) {
-            log.warn("[AuthController] X-Internal-Sig 검증 실패: correlationId={}", cid);
+        // 내부 서명(받는 쪽 · 메서드 · 경로 · 시각 · 1회용 값 · 본문의 해시)은 필터가 확인했다 — 그 표시가 없는 요청은 거절한다
+        if (!InternalSignatureFilter.verified(servletRequest)) {
+            log.warn("[AuthController] 내부 서명을 확인하지 않은 요청을 거절했다: correlationId={}", cid);
             throw new PlatformException(PlatformErrorCode.IDP_SIGNATURE_MISMATCH, cid);
         }
-        log.debug("[AuthController] X-Internal-Sig 검증 통과: correlationId={}", cid);
 
         IdOAuthInput input = IdOAuthInput.builder()
                 .correlationId(cid)

@@ -50,6 +50,9 @@ class GateExistingPathsGuardTest {
     /** gate 의 SecurityHeadersFilter 가 내는 헤더 + 본문 타입. */
     private static final String FULL = "[cache-control, content-security-policy, content-type, permissions-policy, pragma, referrer-policy, "
             + "strict-transport-security, x-content-type-options, x-frame-options]";
+    /** 내부 서명의 필터가 거절한 답 — 본문이 없다. */
+    private static final String UNSIGNED_INTERNAL = "[cache-control, content-security-policy, permissions-policy, pragma, referrer-policy, "
+            + "strict-transport-security, x-content-type-options, x-frame-options]";
     private static final String NO_CACHE_HEADERS = "[content-security-policy, content-type, permissions-policy, referrer-policy, "
             + "strict-transport-security, x-content-type-options, x-frame-options]";
 
@@ -76,8 +79,9 @@ class GateExistingPathsGuardTest {
 
     /** {요청, 기대 상태, 기대 헤더 이름} — Spring Security 를 넣기 전에 잰 값. */
     private static final String[][] BEFORE_SPRING_SECURITY = {
-            // 내부 API 는 gate 의 서명 검증이 막는다(Spring Security 가 아니다) — 서명 없는 요청의 응답이 그대로여야 한다
-            {"POST /api/v1/auth/broker-input {}", "400", FULL},
+            // 내부 API 는 gate 의 서명 검증이 막는다(Spring Security 가 아니다). 2.0 fix-12 에서 달라졌다: 서명은 컨트롤러 앞의 필터가 본다 —
+            // 서명 없는 요청은 본문을 읽기 전에 401 이고 본문이 없다(종전에는 "필수 헤더가 없다" 의 400 이었다)
+            {"POST /api/v1/auth/broker-input {}", "401", UNSIGNED_INTERNAL},
             {"GET /no/such/path", "404", FULL},
             {"GET /api/v1/auth/a%2Fb", "400", "[content-language, content-type]"},      // 인코딩된 슬래시 — Tomcat 이 막는다
             // 관리 포트가 따로 뜨면 앱 포트의 actuator 는 없다
@@ -135,14 +139,21 @@ class GateExistingPathsGuardTest {
     @Test
     @DisplayName("Keycloak 중계 로그인과 세션 종료의 경로는 없다 — 인가 URL 발급 · 콜백 · 내부 세션 종료가 404 이고, Keycloak 설정 없이 뜬다")
     void keycloakRelayIsGone() throws Exception {
-        // 2h-2 앞에는 서명 없는 요청에 차례로 403 · (콜백) · 401 이었다 — 이제 받는 곳이 없다
-        for (String request : List.of("POST /api/v1/oidc/KAKAO_OIDC/auth-url {}", "GET /api/v1/oidc/keycloak/callback?code=x&state=y",
-                "POST /api/v1/internal/session/logout {}")) {
+        // 2h-2 앞에는 서명 없는 요청에 차례로 403 · (콜백) 이었다 — 이제 받는 곳이 없다
+        for (String request : List.of("POST /api/v1/oidc/KAKAO_OIDC/auth-url {}", "GET /api/v1/oidc/keycloak/callback?code=x&state=y")) {
             String[] parts = request.split(" ", 3);
             Seen seen = call(port, parts[0], parts[1], parts.length > 2 ? parts[2] : null);
             assertThat(seen.status()).as(request).isEqualTo(404);
             assertThat(seen.headers()).as(request).isEqualTo(FULL);
         }
+        // 내부 세션 종료(…/internal/session/logout)도 받는 곳이 없다. 밖에서는 404 로 보이지 않는다 — 내부 경로는 서명 없는 요청에 무엇이 있는지
+        // 말하지 않는다(2.0 fix-12: 필터가 401). 그래서 받는 곳이 없다는 것은 등록된 경로에서 본다
+        assertThat(call(port, "POST", "/api/v1/internal/session/logout", "{}")).isEqualTo(new Seen(401, UNSIGNED_INTERNAL));
+        assertThat(call(port, "POST", "/api/v1/internal/no/such/path", "{}")).as("있는 경로와 없는 경로의 답이 같다").isEqualTo(new Seen(401, UNSIGNED_INTERNAL));
+        java.util.Set<String> mapped = new java.util.TreeSet<>();
+        context.getBean("requestMappingHandlerMapping", org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class)
+                .getHandlerMethods().keySet().forEach(info -> mapped.addAll(info.getPatternValues()));
+        assertThat(mapped).doesNotContain("/api/v1/internal/session/logout").noneMatch(path -> path.contains("/session/logout"));
         assertThat(context.getBeanDefinitionNames()).noneMatch(n -> n.toLowerCase(java.util.Locale.ROOT).contains("keycloak"));
         // 이 테스트의 gate 는 idem.gate.keycloak.* 를 하나도 주지 않고 떴다 — 2h-2 앞에는 client secret 이 없으면 기동을 거부했다
         assertThat(context.getEnvironment().getProperty("idem.gate.keycloak.base-url")).isNull();

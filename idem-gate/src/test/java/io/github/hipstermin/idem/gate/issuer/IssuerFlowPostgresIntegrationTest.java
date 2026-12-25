@@ -219,11 +219,16 @@ class IssuerFlowPostgresIntegrationTest extends IssuerFlowContract {
     }
 
     @Test
-    @DisplayName("발급 엔진을 켜도 기존 경로는 그대로다 — 서명 없는 내부 API 는 종전대로 거절되고, 없는 경로는 404 다(2h-2 에서 없어진 Keycloak 세션 종료 API 도)")
+    @DisplayName("발급 엔진을 켜도 기존 경로는 그대로다 — 서명 없는 내부 API 는 거절되고(401 — 있는 경로든 없는 경로든), 없는 경로는 404 다"
+            + "(2h-2 에서 없어진 Keycloak 세션 종료 API 도 — 서명한 요청으로 본다)")
     void existingPathsAnswerAsBefore() throws Exception {
-        assertThat(IssuerFlowSupport.postJson(base(), "/api/v1/internal/session/logout", "{}").status()).as("Keycloak 세션 종료 API 는 없다").isEqualTo(404);
+        // 내부 경로는 서명 없는 요청에 무엇이 있는지 말하지 않는다(2.0 fix-12 — 문이 컨트롤러 앞에 있다)
+        assertThat(IssuerFlowSupport.postJson(base(), "/api/v1/internal/session/logout", "{}").status()).as("서명 없는 요청 — 없는 경로").isEqualTo(401);
         assertThat(IssuerFlowSupport.postJson(base(), "/api/v1/internal/oidc/session-end", "{\"sid\":\"x\"}").status()).as("서명 없는 세션 종료 통지").isEqualTo(401);
-        assertThat(IssuerFlowSupport.postJson(base(), "/api/v1/auth/broker-input", "{}").status()).isEqualTo(400);
+        assertThat(IssuerFlowSupport.postJson(base(), "/api/v1/auth/broker-input", "{}").status()).as("서명 없는 1.x 의 인증 입력").isEqualTo(401);
+        // 서명한 요청으로 보면 Keycloak 세션 종료 API 는 없다
+        assertThat(IssuerFlowSupport.postJson(base(), "/api/v1/internal/session/logout", "{}", hubSignature("/api/v1/internal/session/logout", "{}")).status())
+                .as("Keycloak 세션 종료 API 는 없다").isEqualTo(404);
         assertThat(IssuerFlowSupport.get(base(), "/no/such/path", null).status()).isEqualTo(404);
         assertThat(IssuerFlowSupport.get(base(), "/realms/other/.well-known/openid-configuration", null).status()).isEqualTo(404);
         assertThat(IssuerFlowSupport.get(base(), "/api/v1/auth/a%2Fb", null).status()).isEqualTo(400);
