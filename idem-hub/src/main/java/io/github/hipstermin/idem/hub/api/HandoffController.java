@@ -101,6 +101,13 @@ public class HandoffController {
                     log.warn("[HandoffController][P1] feSession 없음 또는 만료 — session={} cid={}", FeSessionCookie.ref(feSessionId), cid);
                     return new PlatformException(PlatformErrorCode.IDO_SESSION_NOT_FOUND, cid);
                 });
+        // 2.0 fix-14: 그 서비스가 정한 시간(policy.session 의 절대 만료)보다 오래된 인증으로는 발급하지 않는다 — 다시 로그인한다.
+        // 종전에는 발급하면서 그 한도로 hub 의 세션 자체를 조였다(다른 서비스가 함께 쓰는 세션이다)
+        if (!feSessionPolicyEnforcer.fresh(feSession, req.getAgencyCode())) {
+            log.info("[HandoffController] 그 서비스의 절대 만료보다 오래된 인증 — 재인증 필요: service={} session={} cid={}",
+                    req.getAgencyCode(), FeSessionCookie.ref(feSessionId), cid);
+            throw new PlatformException(PlatformErrorCode.IDO_SESSION_NOT_FOUND, cid);
+        }
         String qimUserId = feSession.getQimUserId();
         log.debug("[HandoffController][P1] feSession 서버 조회 완료: qimUserId={} session={} cid={}",
                 qimUserId, FeSessionCookie.ref(feSessionId), cid);
@@ -148,8 +155,8 @@ public class HandoffController {
 
         HandoffTicket ticket = handoffService.issue(cmd);
 
-        // D3: 프로파일 policy.session 을 이 FE 세션에 적용 (발급 실패가 아니므로 예외는 안에서 삼킨다)
-        feSessionPolicyEnforcer.applyForService(feSessionId, req.getAgencyCode(), cid);
+        // 그 서비스에 로그인했다 — 유휴 시계 · 동시 세션(발급 실패가 아니므로 예외는 안에서 삼킨다). hub 의 세션은 건드리지 않는다(2.0 fix-14)
+        feSessionPolicyEnforcer.loggedIn(feSession, req.getAgencyCode(), cid);
 
         // Idempotency-Key 캐시 저장 (TTL 1일) — 신규 발급 또는 재발급 모두
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {

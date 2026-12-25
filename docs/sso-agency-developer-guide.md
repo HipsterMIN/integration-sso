@@ -75,7 +75,7 @@ Idem 은 기관 회원 DB 를 **조회하거나 등록하지 않는다**. 기관
 | **상태(state)** | `APPROVED` 허용 · `GUEST` 인증은 됐으나 이 서비스에 미할당(프로파일이 `policy.assignment.selfSignup` 을 허용할 때만) · `HOLD` Idem 쪽 일시 오류(재시도) · `REJECTED` 거부 · `MANUAL_REVIEW` |
 | **인증수준** | `L1`(ID/PW·소셜) · `L2`(휴대폰 본인확인 등) · `L3`(전자서명). 프로파일 `policy.minAuthLevel` 미달이면 발급 단계에서 거부 |
 | **역할·할당** | `idem-authz` 가 정본. 어설션의 `roles`(옵션 C 는 `idem_roles`)와 `assigned` 는 굵은 RBAC 이며 세밀한 권한 집행은 기관 몫 |
-| **세션 정책** | 프로파일 `policy.session`(유휴·절대·동시). 어설션의 `sessionPolicy` 로 전달되며 기관 세션에도 같은 상한을 적용하라는 계약이다 |
+| **세션 정책** | 프로파일 `policy.session`(유휴·절대·동시). 어설션의 `sessionPolicy` 로 전달되며 기관 세션에도 같은 상한을 적용하라는 계약이다. Idem 쪽에서는 그 서비스의 판정에만 쓴다(2.0) — 절대 만료보다 오래된 인증이면 다시 인증하고 넘어오고, 표준 OIDC 의 토큰은 한도를 넘으면 갱신 · userinfo 가 거부된다. 다른 서비스와 함께 쓰는 Idem 의 로그인 세션을 조이거나 끝내지 않는다 |
 | **CI** | 연계정보는 Idem 회원원장 밖으로 나가지 않는다. 기관은 CI 를 받지도, 보관할 필요도 없다 |
 
 ---

@@ -16,7 +16,7 @@
 | ☐ | "우리 필드명은 `userNm`" | `identity.attributeMapping` | 클레임 키 |
 | ☐ | "CI 를 못 받는다 / 이메일로 식별" | `identity.subjectScheme=EMAIL\|PHONE\|EXTERNAL_SUB` (CI 는 registry 밖으로 안 나간다) | `sub` 값 · 미등록 사용자는 GUEST |
 | ☐ | "사용자 식별자를 다른 기관과 공유하지 말 것" | `identity.subjectScheme=PAIRWISE_HMAC`(기본) | 두 기관의 `sub` 가 다르다 |
-| ☐ | "세션 30분, 동시 1개" | `policy.session.idleMinutes/absoluteMinutes/concurrent` | 두 브라우저 로그인 |
+| ☐ | "세션 30분, 동시 1개" | `policy.session.idleMinutes/absoluteMinutes/concurrent` | 두 브라우저로 그 서비스에 로그인 — 먼저 들어온 쪽의 토큰 갱신이 거부된다(Idem 의 로그인 세션은 남는다. 2.0) |
 | ☐ | "점검 시간에는 차단" | `policy.maintenance[]` | 시뮬레이션 `at` |
 | ☐ | "콜백은 우리 도메인만, mTLS, IP 제한" | 콜백 주소는 `protocol.endpoints.callbackWhitelist` · `protocol.oidc.redirectUris` 로 대조한다. **mTLS 와 IP 제한은 제품에 없다** — 프로파일의 `protocol.security`(`ipAllowlist` · `mtlsRequired`)는 선언만 있고 동작이 없어 2.0 에서 뺐다(PR-2.0-4a). 필요하면 앞단(리버스 프록시 · Ingress)에서 건다 | 다른 redirect_uri 로 400 |
 | ☐ | "초당 50건 제한" | `limits.tps`, `limits.daily` | 넘기면 429 |

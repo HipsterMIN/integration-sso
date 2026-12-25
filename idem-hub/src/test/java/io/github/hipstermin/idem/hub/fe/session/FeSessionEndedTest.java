@@ -62,10 +62,9 @@ class FeSessionEndedTest {
         assertThat(redis.values.get(key)).isEqualTo(before);
         assertThat(redis.ttls.get(key)).isEqualTo(Duration.ofSeconds(777));
         assertThat(redis.values).containsKey(MARK + fe.getFeSessionId());
-        // 갱신 · 재인증 · 정책 적용이 세션을 통째로 다시 써도 표시는 남는다
+        // 갱신 · 재인증이 세션을 통째로 다시 써도 표시는 남는다
         sut.refresh(fe.getFeSessionId());
         sut.reauthenticated(fe.getFeSessionId(), "ar-2", "L3", "MOCK");
-        sut.applySessionPolicy(fe.getFeSessionId(), 10, 60, null);
 
         sut.expire(fe.getFeSessionId(), FeSessionEnded.REAUTH_OTHER_USER);
 
@@ -81,7 +80,10 @@ class FeSessionEndedTest {
         sut.markOidcLogin(fe.getFeSessionId());
         assertThat(redis.ttls.get(MARK + fe.getFeSessionId()).getSeconds()).isBetween(480 * 60L - 5, 480 * 60L);
 
-        sut.applySessionPolicy(fe.getFeSessionId(), null, 1, null);          // 서비스의 정책이 절대 만료를 만든 지 1분 뒤로 당겼다
+        // 절대 만료가 1분 남은 세션
+        FeSession stored = sut.findById(fe.getFeSessionId()).orElseThrow();
+        redis.template().opsForValue().set(SESSION + fe.getFeSessionId(),
+                stored.toBuilder().absoluteExpiresAt(Instant.now().plusSeconds(60)).build(), Duration.ofMinutes(5));
         sut.markOidcLogin(fe.getFeSessionId());
         assertThat(redis.ttls.get(MARK + fe.getFeSessionId()).getSeconds()).isBetween(1L, 60L);
     }
@@ -136,7 +138,6 @@ class FeSessionEndedTest {
     void expiredOnReadIsToldApart() {
         FeSession fe = sut.create("u1", "ar-1", "L2", null, "MOCK");
         sut.markOidcLogin(fe.getFeSessionId());
-        sut.applySessionPolicy(fe.getFeSessionId(), null, 1, null);          // 절대 만료를 1분 뒤로 당긴다
         FeSession stored = sut.findById(fe.getFeSessionId()).orElseThrow();
         redis.template().opsForValue().set(SESSION + fe.getFeSessionId(),
                 stored.toBuilder().absoluteExpiresAt(Instant.now().minusSeconds(5)).build(), Duration.ofMinutes(5));

@@ -211,8 +211,9 @@ public class HandoffLoginController {
         log.info("[HandoffLogin] 진입: req={} service={} level={} cid={}", req.requestId(), service, requestedLevel, cid);
 
         // 이미 로그인돼 있으면 바로 발급
+        // 그 서비스가 정한 시간(policy.session 의 절대 만료)보다 오래된 인증이면 화면 없이 넘기지 않는다 — 다시 인증한다(2.0 fix-14)
         Optional<FeSession> existing = currentSession(request);
-        if (existing.isPresent()) {
+        if (existing.isPresent() && feSessionPolicyEnforcer.fresh(existing.get(), req.agencyCode())) {
             return complete(req.toBuilder().providerCode("SESSION").build(), existing.get(), cid, request);
         }
 
@@ -255,6 +256,14 @@ public class HandoffLoginController {
         req = req.toBuilder().bindingHash(LoginBrowserBinding.hash(browser.value())).build();
         store.save(req);
         return browser.attach(oidcEnter(req, request, cid));
+    }
+
+    /**
+     * 지금 있는 세션으로 이 요청에 답해도 되는가 — 표준 OIDC 는 그 조건(prompt · max_age · 수준 · 그 서비스의 절대 만료)으로,
+     * Handoff 는 그 서비스의 절대 만료로 본다(2.0 fix-14: 서비스의 세션 한도는 hub 의 세션을 조이지 않고 그 서비스의 판정에만 쓴다).
+     */
+    private boolean usable(HandoffLoginRequest req, FeSession fe) {
+        return req.usesOidc() ? oidcLogin.satisfies(req, fe) : feSessionPolicyEnforcer.fresh(fe, req.agencyCode());
     }
 
     private ResponseEntity<String> oidcEnter(HandoffLoginRequest req, HttpServletRequest request, String cid) {
@@ -363,7 +372,7 @@ public class HandoffLoginController {
         }
 
         Optional<FeSession> session = currentSession(request);
-        if (session.isPresent() && (!req.usesOidc() || oidcLogin.satisfies(req, session.get()))) {
+        if (session.isPresent() && usable(req, session.get())) {
             return complete(req, session.get(), cid, request);
         }
         if (req.isBrokerProvider()) {
@@ -607,7 +616,7 @@ public class HandoffLoginController {
                 .build();
         try {
             HandoffTicket ticket = handoffService.issue(cmd);
-            feSessionPolicyEnforcer.applyForService(fe.getFeSessionId(), req.agencyCode(), cid);
+            feSessionPolicyEnforcer.loggedIn(fe, req.agencyCode(), cid);     // 그 서비스의 유휴 시계 · 동시 세션(2.0 fix-14)
             log.info("[HandoffLogin] 발급 → 콜백: req={} service={} ticket={} cid={}", req.requestId(), req.agencyCode(), ticket.getTicketId(), cid);
             return redirect(appendQuery(req.callbackUrl(), Map.of("ticketId", ticket.getTicketId()), req.state()));
         } catch (PlatformException e) {

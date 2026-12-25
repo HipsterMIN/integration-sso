@@ -45,6 +45,14 @@ final class FakeRedis {
             return null;
         }).when(v).set(anyString(), any(), any(Duration.class));
 
+        // 있는 열쇠에만 쓴다(SET … XX) — 2.0 fix-14: 갱신 · 재인증 · 안내 플래그가 그사이 끝난 세션을 되살리지 않는다
+        lenient().when(v.setIfPresent(anyString(), any(), any(Duration.class))).thenAnswer(inv -> {
+            if (!values.containsKey(inv.<String>getArgument(0))) return false;
+            values.put(inv.getArgument(0), serializer.serialize(inv.getArgument(1)));
+            ttls.put(inv.getArgument(0), inv.getArgument(2));
+            return true;
+        });
+
         lenient().when(redis.delete(anyString())).thenAnswer(inv -> {
             String key = inv.getArgument(0);
             boolean existed = values.remove(key) != null | sets.remove(key) != null;

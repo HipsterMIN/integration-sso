@@ -82,6 +82,7 @@ class HandoffLoginControllerOidcTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(feSessionPolicyEnforcer.fresh(any(), any())).thenReturn(true);       // 그 서비스의 절대 만료 — 기본은 한도 안(2.0 fix-14)
         sut = controller(List.of(provider("MOCK")), "");
         lenient().when(oidcLogin.approve(any(), any(), any(), anyString())).thenReturn(BACK);
         lenient().when(oidcLogin.refuse(any(), anyString(), any(), anyString())).thenReturn(BACK);
