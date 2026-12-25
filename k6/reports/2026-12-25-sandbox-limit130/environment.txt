@@ -1,0 +1,8 @@
+label: 샌드박스 — 4 vCPU · 15 GiB, 한 호스트, loopback http (보조: 서비스 한도 130 tps)
+date: 2026-12-25T08:31:04+00:00
+k6: k6 v2.3.0 (commit/e088784614, go1.26.8, linux/amd64)
+hub: http://localhost:8083 (build 2.0.0)
+gate: (없음 — 시나리오 12 생략)
+service: PERF_HO (DIRECT, limits.tps=130) / PERF_RP (OIDC_RP)
+generator: Linux 6.18.44-fc-v5705 x86_64, 4 vCPU, 16087 MB
+scenarios: 11

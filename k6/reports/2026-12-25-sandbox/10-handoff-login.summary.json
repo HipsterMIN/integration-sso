@@ -1,0 +1,236 @@
+{
+    "metrics": {
+        "handoff_verify_duration": {
+            "p(99)": 176.8848766000001,
+            "max": 272.634109,
+            "avg": 54.61442786051307,
+            "min": 10.905297,
+            "med": 44.568267,
+            "p(90)": 101.666388,
+            "p(95)": 126.741078,
+            "thresholds": {
+                "p(95)<2000": false
+            }
+        },
+        "handoff_login_continue_duration": {
+            "p(99)": 227.89336400000008,
+            "max": 414.628719,
+            "avg": 69.89164540123559,
+            "min": 16.756054,
+            "med": 57.344828,
+            "p(90)": 125.905639,
+            "p(95)": 153.216331,
+            "thresholds": {
+                "p(95)<2000": false
+            }
+        },
+        "http_req_waiting": {
+            "p(90)": 98.161017,
+            "p(95)": 125.3188752,
+            "p(99)": 189.9418381000004,
+            "max": 414.355117,
+            "avg": 45.88472222954472,
+            "min": 2.868708,
+            "med": 35.171554
+        },
+        "data_received": {
+            "count": 18366218,
+            "rate": 91732.04307364872
+        },
+        "http_req_receiving": {
+            "avg": 0.39981366847656585,
+            "min": 0.025564,
+            "med": 0.169895,
+            "p(90)": 0.7868306000000005,
+            "p(95)": 1.5115502999999995,
+            "p(99)": 3.9059003600000044,
+            "max": 27.817599
+        },
+        "http_req_duration": {
+            "p(95)": 126.27612069999999,
+            "p(99)": 190.78746792000032,
+            "max": 414.628719,
+            "avg": 46.3379497071711,
+            "min": 3.007535,
+            "med": 35.541456,
+            "p(90)": 98.98955720000001
+        },
+        "http_req_connecting": {
+            "avg": 0.003970325906509392,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "p(99)": 0.12113382000000125,
+            "max": 3.225982
+        },
+        "http_req_tls_handshaking": {
+            "avg": 0,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "p(99)": 0,
+            "max": 0
+        },
+        "http_req_sending": {
+            "min": 0.006373,
+            "med": 0.028386,
+            "p(90)": 0.08359700000000003,
+            "p(95)": 0.14247109999999996,
+            "p(99)": 0.46977108000000045,
+            "max": 4.013227,
+            "avg": 0.053413809149347485
+        },
+        "iterations": {
+            "count": 5341,
+            "rate": 26.676196594005244
+        },
+        "iteration_duration": {
+            "avg": 643.6549060795764,
+            "min": 344.593434,
+            "med": 643.45304,
+            "p(90)": 822.826618,
+            "p(95)": 878.292743,
+            "p(99)": 1004.4275982000005,
+            "max": 1339.743046
+        },
+        "handoff_login_entry_duration": {
+            "min": 3.007535,
+            "med": 11.136736,
+            "p(90)": 27.392788,
+            "p(95)": 35.528166,
+            "p(99)": 56.23499540000002,
+            "max": 148.518016,
+            "avg": 14.507775859764077
+        },
+        "data_sent": {
+            "count": 4866810,
+            "rate": 24307.8038467835
+        },
+        "http_req_duration{expected_response:true}": {
+            "avg": 46.3379497071711,
+            "min": 3.007535,
+            "med": 35.541456,
+            "p(90)": 98.98955720000001,
+            "p(95)": 126.27612069999999,
+            "p(99)": 190.78746792000032,
+            "max": 414.628719
+        },
+        "vus": {
+            "value": 1,
+            "min": 0,
+            "max": 30
+        },
+        "checks": {
+            "passes": 42728,
+            "fails": 0,
+            "thresholds": {
+                "rate>0.99": false
+            },
+            "value": 1
+        },
+        "vus_max": {
+            "value": 30,
+            "min": 30,
+            "max": 30
+        },
+        "http_reqs": {
+            "count": 16023,
+            "rate": 80.02858978201573
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 16023,
+            "thresholds": {
+                "rate<0.01": false
+            },
+            "value": 0
+        },
+        "http_req_blocked": {
+            "p(99)": 0.27099608000000003,
+            "max": 3.594349,
+            "avg": 0.01622162840916172,
+            "min": 0.001654,
+            "med": 0.006688,
+            "p(90)": 0.010193800000000001,
+            "p(95)": 0.017552299999999996
+        },
+        "handoff_login_e2e_duration": {
+            "p(95)": 184.378971,
+            "p(99)": 270.0722576000011,
+            "max": 465.10056199999997,
+            "avg": 84.3994212609996,
+            "min": 20.070874999999997,
+            "med": 69.439493,
+            "p(90)": 152.98529399999998,
+            "thresholds": {
+                "p(95)<3000": false
+            }
+        }
+    },
+    "root_group": {
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {
+                "login: entry 302": {
+                    "id": "cf6078a6f1813baccfffd0014265ac97",
+                    "passes": 5341,
+                    "fails": 0,
+                    "name": "login: entry 302",
+                    "path": "::login: entry 302"
+                },
+                "login: entry → continue(mockTxId)": {
+                    "name": "login: entry → continue(mockTxId)",
+                    "path": "::login: entry → continue(mockTxId)",
+                    "id": "bbc604806ffcd04d5a354c4e49b36060",
+                    "passes": 5341,
+                    "fails": 0
+                },
+                "login: continue 302 → callback": {
+                    "passes": 5341,
+                    "fails": 0,
+                    "name": "login: continue 302 → callback",
+                    "path": "::login: continue 302 → callback",
+                    "id": "1a7a108b922d1adb21d6a27099388d0a"
+                },
+                "login: callback has ticketId": {
+                    "name": "login: callback has ticketId",
+                    "path": "::login: callback has ticketId",
+                    "id": "029f178839e534b43088d1ece4e915f1",
+                    "passes": 5341,
+                    "fails": 0
+                },
+                "login: state echoed": {
+                    "passes": 5341,
+                    "fails": 0,
+                    "name": "login: state echoed",
+                    "path": "::login: state echoed",
+                    "id": "90d9d0cfe08b0724c2eb892012f1e761"
+                },
+                "login: feSessionId cookie": {
+                    "name": "login: feSessionId cookie",
+                    "path": "::login: feSessionId cookie",
+                    "id": "1ad48e452f9fc524d9b4f3045178192b",
+                    "passes": 5341,
+                    "fails": 0
+                },
+                "verify: 200": {
+                    "id": "ccc10dee75bf33212c9fe105762e18a9",
+                    "passes": 5341,
+                    "fails": 0,
+                    "name": "verify: 200",
+                    "path": "::verify: 200"
+                },
+                "verify: state APPROVED|GUEST": {
+                    "passes": 5341,
+                    "fails": 0,
+                    "name": "verify: state APPROVED|GUEST",
+                    "path": "::verify: state APPROVED|GUEST",
+                    "id": "490e7184dbb654c1740ebe40bdb4138a"
+                }
+            },
+        "name": "",
+        "path": ""
+    }
+}

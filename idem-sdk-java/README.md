@@ -6,7 +6,7 @@
 좌표(Coordinates):
   groupId:    io.github.hipstermin.idem
   artifactId: idem-sdk-java
-  version:    1.2.0
+  version:    2.0.0
 ```
 
 ---

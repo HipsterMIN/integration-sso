@@ -1,6 +1,6 @@
 # Idem 2.0 관리자 매뉴얼
 
-> 2.0 동결 문서(PR-2.0-4c, 2026-12-25 다시 씀). 시험 결과 · 화면 캡처는 PR-2.0-4d 에서 채운다. 이 문서의 화면 이름 · 버튼 글자는 콘솔의 화면 코드(`idem-console-admin/src/`)에서, 경로 · 오류 코드는 관리 API 컨트롤러와 `PlatformErrorCode.java` 에서 확인한 것이다. 그림(`images/console/`)은 1.1.1 때 찍은 것이라 2.0 의 화면과 다를 수 있다(§10).
+> 2.0 동결 문서(PR-2.0-4c 에서 다시 썼고 PR-2.0-4d, 2026-12-25 에 재시험과 화면 캡처를 채웠다). 그림 20장(`images/console/`)은 모두 2.0.0 빌드를 띄워 다시 찍었다. 이 문서의 화면 이름 · 버튼 글자는 콘솔의 화면 코드(`idem-console-admin/src/`)와 그림에서, 경로 · 오류 코드는 관리 API 컨트롤러와 `PlatformErrorCode.java` 에서 확인한 것이다(§10).
 
 > 대상: 운영기관 관리자(SYSTEM_ADMIN · POLICY_ADMIN · AUDITOR). 관리 콘솔(`idem-console-admin`, 공개 URL `{console}`)의 화면과 그 뒤의 관리 API(`/api/v1/admin/**`)를 기능별로 적는다. 인증·인가 모델은 `docs/admin-auth.md`, 기관 온보딩 절차는 `docs/onboarding-guide.md`.
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | 로그인 | 사용자명·비밀번호 → 2단계 코드 | 실패 5회 → 15분 잠금(`E-HUB-133`). 세션 쿠키 `idemAdminSid`, 유휴 15분 · 절대 8시간 · 동시 1개(새 로그인이 이전 세션을 끝낸다) |
 | 첫 로그인 | 인증 앱으로 **QR 을 찍거나**(`otpauth://` URI 를 브라우저 안에서 QR 로 그린다, 서버·네트워크로 다시 나가지 않는다) base32 비밀을 직접 입력 → 코드 입력 → **비밀번호 변경 강제**(`E-HUB-137`) | 비밀번호 정책: 10자 이상, 대/소문자·숫자·특수문자 중 3종, 사용자명 포함 금지, 최근 3개 재사용 금지 |
-| 비밀번호 변경 | 현재 비밀번호 + 새 비밀번호 | 감사 `ADMIN_PASSWORD_CHANGED` |
+| 비밀번호 변경 | 현재 비밀번호 + 새 비밀번호 + 새 비밀번호 확인(오른쪽 위 "비밀번호" 링크) | 감사 `ADMIN_PASSWORD_CHANGED` |
 | 로그아웃 | 세션 종료 | 이후 같은 쿠키는 401 |
 
 ![로그인 화면](images/console/01-login.png)
@@ -20,6 +20,8 @@
 ![첫 로그인 — 2단계 등록 QR 과 base32 비밀](images/console/02-mfa-enroll-qr.png)
 
 ![첫 로그인 — 비밀번호 변경 강제](images/console/03-password-change-forced.png)
+
+![비밀번호 변경 화면 — 현재 · 새 · 확인 세 칸과 규칙 안내](images/console/18-password.png)
 
 첫 관리자(`admin`)는 설치 때 `IDEM_HUB_ADMIN_BOOTSTRAP_PASSWORD` 로 만들어진다. 관리자가 한 명이라도 있으면 그 값은 더 쓰이지 않는다. 인증 앱을 잃은 관리자는 다른 SYSTEM_ADMIN 이 **2단계 초기화**(§6) 한다. 관리자 계정은 **관리 콘솔에 들어오는 사람**이고, 서비스의 이용자가 로그인하는 아이디 · 비밀번호 계정은 따로 있다(§15).
 
@@ -86,6 +88,8 @@
 | redirect URIs | 프로파일의 `protocol.oidc.redirectUris` |
 
 - **secret 발급·회전**(카드의 "client secret 발급" / "client secret 회전" 버튼, API `POST /api/v1/admin/services/{code}/oidc-client/secret`): hub 가 새 secret 을 만들어 응답에 **한 번만** 보이고 hub 에는 해시만 남는다. 프로파일을 저장한 뒤 한 번은 발급해야 한다 — 발급 전의 client 는 토큰을 받지 못한다. 기관에는 **issuer · client_id · client_secret** 셋만 안전한 경로로 전달한다(나머지는 RP 가 Discovery 로 찾는다). 콘솔의 회전은 옛 secret 을 바로 무효로 한다 — 기관과 시각을 맞춘다. 겹쳐 받게 하려면 API 에 `?overlapHours=`(0~168, 기본 0)를 준다 — 옛 secret 을 그 시간만큼 함께 받는다. 감사에 남는다. `OIDC_RP` 가 아닌 서비스는 `400 E-HUB-121`.
+![표준 OIDC client 카드 — client_id · issuer · discovery · client 상태 · secret 발급 시각 · redirect URIs, 버튼 "client secret 회전"](images/console/19-oidc-client.png)
+
 - **상태 보기**(`GET …/{code}/oidc-client`): `provisioned` · `clientId` · issuer · discoveryUrl · redirectUris · `enabled` · `secretIssued` · `secretRotatedAt`. secret 은 보이지 않는다.
 - 서비스에 `ACTIVE` 가 아니거나 Idem 의 정책(점검 · 인증수준 · 허용 제공자 · 사용자 상태 · 할당)이 거부하면 코드가 나가지 않고 RP 의 콜백으로 `error=access_denied`(사유 `E-HUB-1xx`)가 돌아온다. 코드 교환 · 토큰 갱신 · userinfo 때 다시 판정한다. 토큰 수명은 인가 코드 60초 · 액세스 토큰 5분 · ID 토큰 30분이고 refresh 는 세션이 끝나면 함께 끝난다(`docs/oidc-issuer-design.md` §6.3).
 
@@ -158,15 +162,16 @@
 
 ## 10. 검증한 것 / 못 한 것
 
-이번 재작성은 **코드와 문서를 읽고 한 것이다.** 콘솔 화면을 띄워 보거나 관리 API 를 호출해 본 것이 아니다. 화면 캡처와 수동 확인은 PR-2.0-4d 에서 한다.
+재시험(2026-12-25, 2.0.0 빌드)은 샌드박스 한 호스트에서 PostgreSQL 16 · Redis 7 컨테이너와 boot jar 넷(gate · hub · registry · authz)으로 했다 — CI 의 설치본 스모크와 같은 레시피이고 `docker compose up` 으로 올린 것이 아니다. 화면 캡처는 같은 스택에 콘솔을 띄워 찍었다.
 
 - ✅ 코드로 확인한 것: 메뉴 · 화면 제목 · 버튼 글자(`idem-console-admin/src/App.tsx` · `pages/*.tsx`), 관리 API 경로(`idem-hub/…/*AdminController.java`), 프로파일 항목(스키마 파일), 오류 코드(`PlatformErrorCode.java`), 이용자 계정의 기본값과 규칙(`LocalAccountProperties` · `LocalAccountService`).
-- ✅ CI 설치본 스모크(`scripts/ci/install-smoke.sh`)가 관리자 로그인 → OIDC_RP 프로파일 PUT → client 상태 · secret 발급 → 이용자 계정 만들기(임시 비밀번호 → 첫 로그인 변경) → 계정을 끄면 세션과 토큰 종료 → 감사 조회를 실기동으로 본다(§2~§4 · §8 · §15 의 흐름). 시험 결과 열은 2.0 재시험 전(4d)이다.
-- ⚠️ **그림(`images/console/`)은 1.1.1 때(2026-10-10, `scripts/dev/console-screenshots.cjs`) 찍은 것이다.** 2.0 의 화면과 다를 수 있고, "표준 OIDC client" 카드와 "이용자 계정" 화면(§15)과 AI 운영(§11)의 그림은 없다. 4d 에서 같은 스크립트로 다시 뜬다.
+- ✅ CI 설치본 스모크(`scripts/ci/install-smoke.sh`)가 관리자 로그인 → OIDC_RP 프로파일 PUT → client 상태 · secret 발급 → 이용자 계정 만들기(임시 비밀번호 → 첫 로그인 변경) → 계정을 끄면 세션과 토큰 종료 → 감사 조회를 실기동으로 본다(§2~§4 · §8 · §15 의 흐름). 2026-12-25 재시험에서 118 항목 모두 통과했다(실패 0). 그 밖의 결과는 `installation-manual.md` §8 과 시험 항목표의 실행 결과 열.
+- ✅ **그림 20장은 2.0.0 빌드를 띄워 다시 찍었다**(2026-12-25, `scripts/dev/console-screenshots.cjs`, Chromium 하나). 새 그림은 "표준 OIDC client" 카드(19)와 "이용자 계정" 화면(20)이다. 2단계 등록 화면(02)은 비밀 글자를 가리고 QR 을 흐리게 했고 웹훅 서명 비밀(07)은 값을 가렸다. 그림이 없는 화면(AI 운영 §11 · 규칙 할당 · SCIM 상태)의 서술은 코드를 읽고 쓴 것이다.
+- ⚠️ 그림은 한 해상도의 Chromium 으로 찍었다 — 다른 브라우저 · OS 에서의 모양은 확인하지 못했다. 기관 상세(05)와 온보딩(12)의 그림은 `DIRECT`(Handoff) 서비스라서 "표준 OIDC client" 카드가 없다(카드는 `OIDC_RP` 서비스에만 나온다 — 19).
 - ⚠️ 콘솔에 화면이 없는 것: 규칙 할당(authz 의 `assignment-rules` — 내부 API 를 `X-Internal-Api-Key` 로 직접 호출: `POST /api/v1/internal/authz/assignment-rules {agencyCode, ruleType: GROUP|ATTRIBUTE, matchKey, matchValues[], expiresDays}`, `GET …?agencyCode=`, `DELETE …/{id}`), SCIM 아웃바운드(프로파일 `protocol.scim` 블록은 "JSON (전체 스키마)" 탭으로 편집, 상태·전체 동기화는 `GET /api/v1/admin/services/{code}/scim/status` · `POST …/scim/sync`).
 - ⚠️ AI 운영 보조(§11)는 단위 테스트와 콘솔 빌드로만 확인했다 — 실제 LLM 컨테이너와의 끝-끝은 `--profile ai` 설치본에서 운영자가 한 번 돌려 본다(응답 품질은 모델에 달렸다).
 - ⚠️ 감사 이상 징후(§12)의 운영 기준선(3개월)은 설치 뒤 쌓인다.
-- ⚠️ 이 문서의 1.x 판이 적던 "관리 콘솔 실기동 끝-끝" 확인(S7)과 1.1.1 의 화면 캡처 기록은 2.0 의 결과가 아니라서 뺐다. 2.0 의 콘솔 끝-끝은 4d 에서 본다.
+- ⚠️ 이 문서의 1.x 판이 적던 "관리 콘솔 실기동 끝-끝" 확인(S7)과 1.1.1 의 화면 캡처 기록은 2.0 의 결과가 아니라서 뺐다. 2.0 의 콘솔은 화면을 띄워 캡처했고 스모크가 관리 API 의 흐름을 봤지만, 모든 버튼을 사람이 눌러 본 끝-끝 확인은 아니다.
 
 ## 11. AI 운영 보조 (선택)
 
@@ -199,7 +204,7 @@
 
 1. **플랫폼 공통 항목** — 메뉴 "동의 항목"(전역 관리자만). 유형(`TERMS_OF_SERVICE` 처럼 영대문자·숫자·`_`), 버전 태그, 제목(로그인 화면 문구), 전문 URL(http(s), "전문 보기" 링크), 필수 여부, 시행 시각(비우면 즉시)을 넣고 **발행**한다. 같은 유형의 이전 버전은 자동으로 종료(SUPERSEDED)되고, 사용자는 다음 로그인에서 새 버전에 다시 동의한다. **종료**는 더 묻지 않게 한다(동의 기록은 남는다). API `GET/POST /api/v1/admin/consents` · `POST …/{versionId}/retire`.
 2. **서비스 전용 항목** — 기관 상세의 "동의 항목 — 이 서비스 전용" 카드(테넌트 관리자는 자기 테넌트 기관만). 입력은 공통과 같다. 로그인 화면에는 공통 + 전용이 함께 보인다. API `GET/POST /api/v1/admin/services/{code}/consents` · `POST …/{versionId}/retire`.
-3. **켜기** — 프로파일 폼 "로그인 화면 동의 단계"(`consent.enabled`). "플랫폼 공통 항목 포함"(`consent.includePlatform`, 기본 켜짐)을 끄면 그 서비스는 전용 항목만 묻는다. 코드상 hub 로그인 프런트의 동의 단계는 서비스 유형과 무관하게 같은 판정을 쓴다 — 표준 OIDC 로 붙는 서비스에도 적용된다(`HandoffLoginController`, `docs/oidc-issuer-design.md` §3.1·§3.3). 폼의 이 체크박스 글자에는 아직 "Handoff 유형, 1.1" 이 붙어 있다.
+3. **켜기** — 프로파일 폼 "로그인 화면 동의 단계"(`consent.enabled`). "플랫폼 공통 항목 포함"(`consent.includePlatform`, 기본 켜짐)을 끄면 그 서비스는 전용 항목만 묻는다. 코드상 hub 로그인 프런트의 동의 단계는 서비스 유형과 무관하게 같은 판정을 쓴다 — 표준 OIDC 로 붙는 서비스에도 적용된다(`HandoffLoginController`, `docs/oidc-issuer-design.md` §3.1·§3.3). 폼의 체크박스 글자도 "Handoff · 표준 OIDC 공통" 이다(2.0 fix-17 에서 고쳤다 — 종전에는 "Handoff 유형" 이라고 적혀 있었다).
 4. **동작** — 필수 미동의 항목이 있을 때만 동의 화면이 뜨고, 그때 선택 항목도 같이 보인다. 필수를 빼고 제출하면 다시 묻는다. "동의하지 않음" 은 Handoff 서비스에서는 기관 콜백으로 `error=E-HUB-125`, 표준 OIDC 서비스에서는 RP 의 콜백으로 `error=access_denied`(`E-HUB-125`)를 보낸다. 표준 OIDC 의 `prompt=none` 요청에 동의가 빠져 있으면 `consent_required` 다. registry 가 응답하지 않으면 발급하지 않는다(오류 화면 `E-HUB-106`).
 5. **감사** — 발행·종료는 `ADMIN/CONSENT_VERSION_PUBLISHED·CONSENT_VERSION_RETIRED`(범위·유형·버전), 사용자의 동의·거부는 `MEMBER/CONSENT_AGREED·CONSENT_DECLINED`(버전 ID 목록, 출처 IP). 동의 기록 자체는 registry `consent_record`(INSERT 전용, 경로 `LOGIN_FRONT:<서비스코드>`).
 6. **권한** — 목록은 전 역할, 발행·종료는 SYSTEM_ADMIN·POLICY_ADMIN. 플랫폼 공통은 전역 관리자만(테넌트 관리자는 403).
@@ -231,6 +236,8 @@
 **켜기**: `IDEM_HUB_LOCAL_LOGIN_ENABLED`(설치본 기본 true — compose · Helm 이 준다. 앱의 코드 기본값은 false 다). false 면 계정 관리만 되고 로그인 화면에는 나오지 않는다. `IDEM_HUB_LOCAL_MFA_REQUIRED`(기본 false) 가 true 면 모든 계정이 2단계(TOTP)를 등록한다 — false 면 그 로그인이 L2 이상을 청할 때(서비스의 최소 인증 수준 `policy.minAuthLevel` 이 L2 이상이거나, 요청이 Handoff 의 `level` · 표준 OIDC 의 `acr_values` 로 청할 때)와 이미 등록한 계정만. 인증 수준은 비밀번호만 L1, 2단계까지 L2 다. L1 로 로그인한 세션으로 L2 를 요구하는 서비스에 가면 거절하지 않고 다시 인증하게 한다(2단계까지).
 
 ### 화면에서 하는 일
+
+![이용자 계정 — 추가 폼과 계정 목록(2단계 열의 "미등록" · "비번 변경 필요", 행마다 저장 · 임시 비밀번호 · 잠금 해제 · 2단계 초기화)](images/console/20-local-accounts.png)
 
 "이용자 계정 추가" 폼 — **아이디**(소문자·숫자·`._-` 3~64자, 만든 뒤에는 바꿀 수 없다) · **표시 이름**(100자 이하, 선택) → **추가**. 임시 비밀번호가 **지금만 한 번** 표시된다 — 이용자에게 안전한 경로로 전한다. 목록(아이디 · 표시 이름 · 상태 · 2단계 · 마지막 로그인 · 작업)의 행마다:
 

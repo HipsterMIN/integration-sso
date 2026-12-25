@@ -1,19 +1,22 @@
-# Idem 성능 시험 보고서 — 2.0 양식 (측정은 PR-2.0-4d)
+# Idem 성능 시험 보고서 — 2.0.0 (샌드박스 측정 2026-12-25)
 
-> 2.0 동결 문서(PR-2.0-4c, 2026-12-25 다시 씀). **시험 결과 · 측정값은 PR-2.0-4d 에서 채운다** — 이 문서의 결과 칸은 모두 "2.0 측정 전(4d)" 이다.
+> 2.0 동결 문서(PR-2.0-4c 에서 양식을 다시 쓰고 PR-2.0-4d 에서 2026-12-25 의 측정을 채웠다). **측정은 샌드박스 한 호스트에서 한 번 했다** — 앱 · DB · Redis · 부하 발생기가 CPU 를 나눠 쓰고 네트워크가 없다(§2). 시험 환경(GS)의 값이 아니다 — 같은 실행기로 그 환경에서 다시 잰다.
 > 측정 자산은 `k6/`(시나리오)·`scripts/perf/run-k6.sh`(실행기)·`scripts/perf/summarize-k6.py`(요약), 결과 원본은 `k6/reports/<일시>/`(요약 `summary.md`, k6 요약 JSON, 로그, `environment.txt`).
 > **1.1.2 의 샌드박스 측정값은 2.0 의 결과가 아니다** — 그때는 Keycloak 이 토큰을 냈다. §7 에 "1.x 의 기록" 으로만 남긴다.
 
 ## 0. 요약
 
-| 항목 | 기준(SLO) | 2.0 측정 |
-|---|---|---|
-| Handoff 브라우저 로그인 — 로그인+발급 서버 처리 p95 (`handoff_login_continue_duration`) | < 2,000 ms | 2.0 측정 전(4d) |
-| Handoff 발급 API p95 @100 rps (`handoff_issue_duration{phase:sustain}`) | < 2,000 ms, sustain 구간 429 없음 | 2.0 측정 전(4d) |
-| Handoff 검증 API p95 @100 rps (`handoff_verify_duration{phase:sustain}`) | < 2,000 ms | 2.0 측정 전(4d) |
-| 기관 한도 200 tps — 300 rps 로 넘길 때 429 `E-AGENCY-306` 비율, 회복 뒤 0 | ≥ 17 %(기대 ≈ 33 %) / 0 | 2.0 측정 전(4d) |
-| 표준 OIDC 토큰 교환 p95 (`oidc_token_duration` — gate 의 `/oauth2/token`, hub 재판정 포함) | < 2,000 ms | 2.0 측정 전(4d) |
-| 공통: HTTP 실패율 / 체크 통과율 | < 1 % / > 99 % | 2.0 측정 전(4d) |
+| 항목 | 기준(SLO) | 2.0.0 측정(샌드박스, 2026-12-25) | 판정 |
+|---|---|---|---|
+| Handoff 브라우저 로그인 — 로그인+발급 서버 처리 p95 (`handoff_login_continue_duration`) | < 2,000 ms | **153 ms**(끝-끝 184 ms) | ✅ |
+| Handoff 발급 API p95 @100 rps (`handoff_issue_duration{phase:sustain}`) | < 2,000 ms, sustain 구간 429 없음 | **207 ms**, 429 0건 | ✅ |
+| Handoff 검증 API p95 @100 rps (`handoff_verify_duration{phase:sustain}`) | < 2,000 ms | **173 ms** | ✅ |
+| 기관 한도 200 tps — 300 rps 로 넘길 때 429 `E-AGENCY-306` 비율, 회복 뒤 0 | ≥ 17 %(기대 ≈ 33 %) / 0 | **이 호스트에서 확인하지 못했다** — 도착률이 138/s 에서 포화해 한도를 넘지 못했다(429 0건). 한도를 130 tps 로 낮춘 보조 실행: 넘는 만큼 거절(22.5 %) · 회복 뒤 0 (§5) | ⚠️ |
+| 표준 OIDC 토큰 교환 p95 (`oidc_token_duration` — gate 의 `/oauth2/token`, hub 재판정 포함) | < 2,000 ms | **88 ms**(로그인 104 ms · 끝-끝 282 ms) | ✅ |
+| 공통: HTTP 실패율 / 체크 통과율 | < 1 % / > 99 % | 0.00 % / 100 % (세 시나리오) | ✅ |
+
+- 주소당 요청 한도를 올리고 쟀다 — 부하 발생기가 주소 하나라 기본값(로그인 프런트 분당 3,000건)에 걸린다. 올리지 않은 첫 실행은 무효다(§5).
+- 감사 유실 없음: 측정 구간의 감사 행 수가 k6 의 반복 수와 같다(§6).
 
 ## 1. 측정 항목 ↔ 시나리오 ↔ 문턱
 
@@ -35,18 +38,19 @@
 
 ## 2. 환경
 
-### 2.1 구성 (양식 — 4d 에서 채운다)
+### 2.1 구성
 
-| 항목 | 2.0 측정(4d) |
+| 항목 | 2.0.0 측정(2026-12-25) |
 |---|---|
-| 대상 버전 | 2.0 측정 전(4d) — 빌드 버전은 4d 에서 `2.0.0` 으로 오른다 |
-| 배포 형태 | compose(`infra/docker/compose.install.yml`) 또는 Helm(`infra/helm/idem`) — `docs/install.md` · `docs/manuals/installation-manual.md`. 컨테이너: postgres · redis · `idem-gate` · `idem-hub` · `idem-registry` · `idem-authz` (· `idem-console-admin`). **Keycloak 은 없다** |
-| 호스트 | 4d 에서 적는다(호스트 수 · vCPU · 메모리 · OS). 앱 / DB / 발생기 분리를 권장한다 |
-| PostgreSQL / Redis | 4d 에서 적는다(설치본의 이미지 태그: `compose.install.yml` 의 postgres · redis) |
-| 네트워크 | 4d 에서 적는다(loopback · http 인지, https · 실 네트워크 RTT 인지) |
-| 부하 발생기 | k6 v1.x(`k6 version`), 대상과 다른 호스트 권장 |
-| 대상 설정 차이 | hub `IDEM_PLUGINS_MOCK_AUTH_ENABLED=true` + 기본 프로파일(`IDEM_SPRING_PROFILE=default`, 설치 검증과 같다 — `docs/install.md`) · gate 의 자체 발급 엔진(`IDEM_GATE_ISSUER_ENABLED=true`, 설치본 기본). 주소당 요청 한도(hub `IDEM_HUB_AUTH_RL_*` 기본 100/초 · 3,000/분, gate `IDEM_GATE_ISSUER_RL_*` 기본 100/초 · 3,000/분)는 **부하 발생기가 한 주소이면 닿는다**(로그인 프런트로 가는 요청이 분당 3,000건을 넘는다 — 4d 의 첫 측정에서 확인했다. 실행기의 머리말은 "닿지 않는다" 고 적고 있다 — 4d 에서 고친다). 한 주소에서 잴 때는 `IDEM_HUB_AUTH_RL_TPS` · `_PER_MIN` 과 `IDEM_GATE_ISSUER_RL_PER_SECOND` · `_PER_MINUTE` 를 올린다. 기관 한도 200 tps 는 그대로 둔다. 측정 뒤 되돌린다 |
-| 시험 서비스 | `PERF_HO`(DIRECT, `callbackWhitelist` 1개, `limits` 없음 = 200 tps) · `PERF_RP`(OIDC_RP, `redirectUris` 1개 — client_id 는 서비스 코드) — 실행기가 만든다 |
+| 대상 버전 | **2.0.0** — 동결 커밋의 코드(버전 2.0.0 · Tomcat 11.0.30). boot jar `idem-{gate,hub,registry,authz}-2.0.0.jar` |
+| 배포 형태 | **boot jar 넷을 한 호스트에 직접 띄웠다**(`scripts/ci/start-apps.sh` — CI 의 설치본 스모크 잡과 같은 레시피, 환경변수 이름은 `compose.install.yml` 과 같다). compose 의 컨테이너로 올린 것이 아니다. PostgreSQL · Redis 는 컨테이너. **Keycloak 은 없다** |
+| 호스트 | 샌드박스 1대 — 4 vCPU · 15 GiB, Linux 6.18(x86_64). **앱 넷 · DB · Redis · 부하 발생기가 같은 호스트** |
+| JVM | OpenJDK 21.0.13. 힙: hub 768 MB · gate 512 MB · registry 512 MB · authz 384 MB(`start-apps.sh`) |
+| PostgreSQL / Redis | PostgreSQL 16.16(`postgres:16-alpine`) · Redis 7.4.12(`redis:7-alpine` — 설치본의 태그는 `redis:7.2-alpine` 이다) |
+| 네트워크 | loopback · http(TLS 없음 · RTT 없음) |
+| 부하 발생기 | k6 v2.3.0(CI 와 같은 판), 대상과 같은 호스트 |
+| 대상 설정 차이 | hub `IDEM_PLUGINS_MOCK_AUTH_ENABLED=true` + 기본 프로파일 · gate 의 자체 발급 엔진(설치본 기본). **주소당 요청 한도를 올렸다**: hub `IDEM_HUB_AUTH_RL_TPS=2000` · `IDEM_HUB_AUTH_RL_PER_MIN=120000`, gate `IDEM_GATE_ISSUER_RL_PER_SECOND=2000` · `IDEM_GATE_ISSUER_RL_PER_MINUTE=120000`(기본은 100/초 · 3,000/분 — 발생기가 주소 하나라 기본값에 걸린다, §5). 기관 한도 200 tps 는 그대로 |
+| 시험 서비스 | `PERF_HO`(DIRECT, `callbackWhitelist` 1개, `limits` 없음 = 200 tps) · `PERF_RP`(OIDC_RP, `redirectUris` 1개 — client_id 는 서비스 코드) — 실행기가 만들었다 |
 | 시험 사용자 | 없다 — Mock 본인확인으로 VU 마다 다른 사람이 로그인한다 |
 
 ### 2.2 값을 읽는 조건
@@ -57,7 +61,7 @@
 
 ## 3. 절차
 
-1. 설치본을 띄운다(`docs/install.md`, `docs/manuals/installation-manual.md`). 대상 쪽 준비는 `k6/README.md` §2 "시험 대상(설치본) 쪽 준비" 의 표 — hub 의 Mock 제공자 + 기본 프로파일, gate 의 발급 엔진 켜짐, (더 세게 걸 때만) 주소당 한도.
+1. 설치본을 띄운다(`docs/install.md`, `docs/manuals/installation-manual.md`). 대상 쪽 준비는 `k6/README.md` §2 "시험 대상(설치본) 쪽 준비" 의 표 — hub 의 Mock 제공자 + 기본 프로파일, gate 의 발급 엔진 켜짐, **부하 발생기가 한 주소면 주소당 한도를 올린다**(§2.1 — 올리지 않으면 로그인 프런트의 진입이 429 로 거절된다).
 2. `scripts/ci/install-smoke.sh` 가 통과하는지 본다(`IDEM_EDITION=core`). 스모크가 보는 것: 헬스 · Discovery · 프로파일이 곧 client · 인가 요청의 사전 검사 · Mock 라운드트립 · Handoff 브라우저 진입 · 자체 발급 엔진의 토큰 · 로그아웃 · 이용자 계정 로그인 — 성능 시나리오의 전제다.
 3. 발생기에서:
    ```bash
@@ -72,40 +76,61 @@
 4. `k6/reports/<일시>/summary.md` 의 값을 §4 와 §0 에 옮기고, 결과 디렉터리(요약 JSON · 로그 · `environment.txt`, 모두 작다)를 커밋한다.
 5. 되돌린다: Mock 제공자 off + `prod` 프로파일, 시험 서비스 `PERF_HO` · `PERF_RP` 는 콘솔에서 `INACTIVE`(또는 삭제).
 
-## 4. 결과 (2.0 측정 전(4d))
+## 4. 결과 (2.0.0, 2026-12-25)
+
+결과 디렉터리: `k6/reports/2026-12-25-sandbox/`(요약 `summary.md` · k6 요약 JSON · 로그 · `environment.txt`). 보조 실행: `k6/reports/2026-12-25-sandbox-limit130/`.
 
 | 시나리오 | 요청 수 | 실패율 | 체크 | 지표 | p95 (ms) | p99 (ms) | 문턱 | 판정 |
 |---|---|---|---|---|---|---|---|---|
-| 10 Handoff 로그인 | 2.0 측정 전(4d) | | | `handoff_login_continue_duration` | | | < 2,000 | |
-| 〃 | | | | `handoff_login_e2e_duration` | | | < 3,000 | |
-| 〃 | | | | `handoff_verify_duration` | | | < 2,000 | |
-| 11 발급 API | 2.0 측정 전(4d) | | | `handoff_issue_duration{phase:sustain}` | | | < 2,000 | |
-| 〃 | | | | `handoff_verify_duration{phase:sustain}` | | | < 2,000 | |
-| 11 한도 | | | | `handoff_issue_rate_limited{phase:limit}` (429 비율) | | | ≥ 17 % | |
-| 〃 | | | | `handoff_issue_rate_limited{phase:sustain}` · `{phase:recovery}` | | | 0 | |
-| 12 토큰 교환 | 2.0 측정 전(4d) | | | `oidc_token_duration` | | | < 2,000 | |
-| 〃 | | | | `oidc_login_duration` | | | < 3,000 | |
-| 〃 | | | | `oidc_e2e_duration` | | | < 5,000 | |
-| 〃 | | | | `oidc_token_denied_total` | — | — | 0 | |
+| 10 Handoff 로그인 | 16,023 (80.0 req/s, 반복 5,341) | 0.00 % | 100 % (42,728/42,728) | `handoff_login_continue_duration` | 153.2 | 227.9 | < 2,000 | ✅ |
+| 〃 | | | | `handoff_login_e2e_duration` | 184.4 | 270.1 | < 3,000 | ✅ |
+| 〃 | | | | `handoff_verify_duration` | 126.7 | 176.9 | < 2,000 | ✅ |
+| 11 발급 API | 33,662 (164.2 req/s, 반복 16,362) | 0.00 % | 100 % (68,262/68,262) | `handoff_issue_duration{phase:sustain}` | 207.1 | 397.0 | < 2,000 | ✅ |
+| 〃 | | | | `handoff_verify_duration{phase:sustain}` | 173.1 | 292.1 | < 2,000 | ✅ |
+| 11 한도 | | | | `handoff_issue_rate_limited{phase:limit}` (429 비율) | 0.00 % (0 / 2,769) | — | ≥ 17 % | ⚠️ 한도에 닿지 못했다(§5) |
+| 〃 | | | | `handoff_issue_rate_limited{phase:sustain}` · `{phase:recovery}` | 0 / 11,991 · 0 / 1,001 | — | 0 | ✅ |
+| 12 토큰 교환 | 17,881 (89.2 req/s, 반복 1,788) | 0.00 % | 100 % (12,516/12,516) | `oidc_token_duration` | 88.4 | 117.4 | < 2,000 | ✅ |
+| 〃 | | | | `oidc_login_duration` | 104.2 | 130.0 | < 3,000 | ✅ |
+| 〃 | | | | `oidc_e2e_duration` | 281.6 | 339.9 | < 5,000 | ✅ |
+| 〃 | | | | `oidc_token_denied_total` | 0 건 | — | 0 | ✅ |
 
-환경(호스트 · vCPU · 네트워크 · 버전)은 §2.1 에, 결과 디렉터리 경로는 여기에 적는다: `k6/reports/________/`.
+참고 지표(문턱 없음): 10 번 `handoff_login_entry_duration` p95 35.5 ms · 12 번 `oidc_authorize_duration` p95 54.4 ms · `oidc_userinfo_duration` p95 50.8 ms. 11 번의 전 구간 합산 p95(발급 1,830 ms · 검증 1,358 ms)는 포화한 limit 구간(300 rps)이 섞인 값이다 — 발급 서비스의 값은 sustain 구간이다(§2.2).
+
+**보조 실행 — 기관 한도를 130 tps 로**(`PERF_SCENARIOS=11 PERF_TPS_LIMIT=130`, 프로파일 `limits.tps=130`):
+
+| 구간 | 발급 요청 | 429 `E-AGENCY-306` | 비고 |
+|---|---|---|---|
+| sustain (100 rps × 120초) | 11,966 | 0 (0.00 %) | 발급 p95 154.4 ms · 검증 p95 135.1 ms |
+| limit (300 rps × 20초) | 3,146 (실제 도착률 157/s) | **707 (22.47 %)** | 도착률이 한도를 넘는 만큼의 기대치는 (157−130)/157 ≈ 17 % |
+| recovery (50 rps × 20초) | 1,001 | 0 (0.00 %) | 한도 아래로 내려오면 바로 받는다 |
 
 ## 5. 판정과 관찰
 
-2.0 측정 전(4d). 4d 에서 §4 를 채운 뒤 아래 표를 채운다.
-
-| 항목 | 기준 | 2.0 측정 | 판정 |
+| 항목 | 기준 | 2.0.0 측정 | 판정 |
 |---|---|---|---|
-| Handoff p95 (로그인+발급 서버 처리 / 발급 API @100 rps) | < 2,000 ms | 2.0 측정 전(4d) | |
-| 토큰 교환 p95 (hub 판정 포함) | < 2,000 ms | 2.0 측정 전(4d) | |
-| 200 tps 한도 | 넘기면 429, 이내 · 회복은 0 | 2.0 측정 전(4d) | |
-| 실패율 / 체크 | < 1 % / > 99 % | 2.0 측정 전(4d) | |
+| Handoff p95 (로그인+발급 서버 처리 / 발급 API @100 rps) | < 2,000 ms | 153 ms / 207 ms | ✅ |
+| 토큰 교환 p95 (hub 판정 포함) | < 2,000 ms | 88 ms | ✅ |
+| 200 tps 한도 | 넘기면 429, 이내 · 회복은 0 | 이내(100 rps) · 회복은 0 ✅. **넘기는 것은 이 호스트에서 보지 못했다** — 보조 실행(130 tps)으로 동작만 확인 | ⚠️ |
+| 실패율 / 체크 | < 1 % / > 99 % | 0.00 % / 100 % | ✅ |
 
-측정 중 찾은 결함이 있으면 §6 에 적는다(그때의 1.x 사례는 §7.2).
+**확인하지 못한 것 — 200 tps 한도.** 11 번의 limit 구간은 300 rps 를 건다. 이 호스트에서는 발생기와 앱이 4 vCPU 를 나눠 써 그 구간의 실제 도착률이 138/s 에 그쳤다(계획 6,000 가운데 2,769 만 시작했다 — 버려진 반복은 실행 전체에서 3,241. k6 가 `Insufficient VUs, reached 400 active VUs` 를 남겼다 — 응답이 느려져 그 구간의 VU 상한에 닿았다) — 한도(200)에 닿지 못해 429 가 0건이다. 한도가 듣는지 보려고 서비스의 한도를 130 tps 로 낮춰 11 번만 다시 돌렸다(§4 의 보조 실행): 넘는 만큼 429 로 거절하고(22.5 %), 한도 아래의 구간과 회복 뒤에는 0 이다. 시나리오의 문턱(28 % — 300 rps 가 다 도착한다고 본 값의 절반)에는 도착률이 모자라 닿지 않았다. **200 tps 를 실제로 넘기는 확인은 발생기를 분리한 환경에서 해야 한다.**
+
+**주소당 요청 한도에 걸린다 — 한 주소에서 잴 때는 올린다.** 처음에는 한도를 기본값(로그인 프런트 100/초 · 3,000/분, gate 의 발급 엔드포인트 100/초 · 3,000/분)으로 두고 쟀다. 세 시나리오 모두 지연의 문턱은 통과했지만(토큰 교환 p95 64 ms) 요청의 2.3 ~ 6.7 % 가 실패했다 — 실패한 것은 전부 로그인 프런트의 진입이다. 발생기가 주소 하나(127.0.0.1)라서 로그인 프런트로 가는 요청(진입 · 복귀)이 한 주소에서 분당 한도를 넘었다 — 10 번은 평균으로도 분당 약 3,200건이다(반복 5,341 × 2 요청 / 200초). 제품의 결함이 아니라 측정 조건이다 — `k6/README.md` §2 의 준비(주소당 한도를 올리는 설정)대로 한도를 올리고 다시 쟀다(§2.1). 12 번의 첫 실행은 인가 요청에서 로그인 화면으로 넘어가는 걸음이 19 % 실패했다 — gate 와 hub 가운데 어느 한도였는지는 가르지 않았고 둘을 함께 올렸다. 그 첫 실행의 결과는 남기지 않았다. 실행기의 머리말이 "이 부하에서 닿지 않는다" 고 적고 있던 것은 고쳤다.
+
+**값을 읽는 조건**(§2.2): 발생기와 앱이 CPU 를 나눠 쓴 값이다. 네트워크 RTT · TLS 핸드셰이크가 없다. 본인확인은 Mock 이다. 이용자용 아이디 · 비밀번호의 PBKDF2 비용은 들어 있지 않다. 1.1.2 의 값(§7)과 견주지 않는다 — 그때는 Keycloak 이 토큰을 냈고 호스트도 다르다.
 
 ## 6. 측정 중 발견한 결함 (2.0)
 
-2.0 측정 전(4d). 1.1.2 의 측정은 감사 유실 결함 2건을 드러냈다(§7.2) — 2.0 의 측정도 같은 자리를 본다(실행기 로그의 `감사 이력 저장 실패` · `outbox 적재 실패` 가 0 건인지).
+**없다.** 1.1.2 의 측정은 감사 유실 결함 2건을 드러냈다(§7.2) — 같은 자리를 봤다. 측정 구간(2026-12-25 08:20:30 ~ 08:31 UTC)의 hub 감사 행 수가 k6 의 반복 수와 같다.
+
+| 감사 행 | 건수 | k6 |
+|---|---|---|
+| `HANDOFF_ISSUED` | 22,172 | 10 번 5,341 + 11 번 16,362 + 11 번의 VU 로그인 469 = 22,172 |
+| `HANDOFF_VERIFIED` | 21,703 | 10 번 5,341 + 11 번 16,362 = 21,703 |
+| `AUTH_PROVIDER_VERIFIED` | 7,598 | 10 번 5,341 + 11 번의 VU 로그인 469 + 12 번 1,788 = 7,598 |
+| `OIDC_TOKEN_ISSUED` · `OIDC_LOGIN_APPROVED` · `OIDC_RP_LOGOUT` · `OIDC_SESSION_TOKENS_REVOKED` | 각 1,788 | 12 번 1,788 |
+
+gate 의 발급 사건을 hub 로 넘기는 표(`issuer_audit_outbox`)에 남은 줄은 0 이다. 앱 로그(`감사 이력 저장 실패` · `outbox 적재 실패`)는 측정 뒤 앱을 다시 띄우며 지워져 보지 못했다 — 위의 건수 대조로 갈음한다.
 
 ## 7. 1.x 의 기록 — 1.1.2 샌드박스 측정 (2026-10-15)
 
@@ -157,12 +182,12 @@
 |---|---|
 | 2026-10-15 | 최초 작성(G2-8, PR #272) — 1.1 계약 시나리오 3종 · 실행기 · 샌드박스 측정, 결함 2건 수정 후 재측정 |
 | 2026-12-25 | 2.0 동결 문서로 다시 씀(PR-2.0-4c) — Keycloak 을 뺀 구성 · 시나리오 12 의 2.0 계약 · 결과 칸 비움. 1.1.2 의 측정은 §7 로 옮김 |
+| 2026-12-25 | 2.0.0 의 샌드박스 측정(PR-2.0-4d) — §0 · §2.1 · §4 ~ §6 을 채움. 첫 실행은 주소당 한도에 걸려 무효, 한도를 올린 실행이 이 문서의 값. 200 tps 한도는 보조 실행(130 tps)으로 동작만 확인 |
 
-## 9. 4d 에서 채울 것
+## 9. 남은 것 (시험 환경에서)
 
-- §0 요약 표 6행의 "2.0 측정" 칸
-- §2.1 구성 표 — 대상 버전 · 호스트 · PostgreSQL / Redis 이미지 · 네트워크 · 부하 발생기 · 측정 때 실제로 바꾼 설정
-- §4 결과 표 전부(요청 수 · 실패율 · 체크 · p95 · p99 · 판정)와 결과 디렉터리 경로(`k6/reports/<일시>/` 를 커밋)
-- §5 판정 표 4행
-- §6 측정 중 발견한 결함(없으면 "없음" 과 실행기 로그의 확인 결과)
-- (선택) 장시간(soak) 측정 — 메모리 · 커넥션 풀 드리프트를 보려면 11 번 sustain 의 `duration` 을 늘려 본다
+- **기관 한도 200 tps 를 실제로 넘기는 확인** — 부하 발생기를 대상과 다른 호스트에 두고 11 번을 돈다(§5). 이 측정에서는 보지 못했다.
+- 시험 환경(GS)에서 같은 실행기로 다시 재고 §0 · §4 옆에 그 값을 적는다 — 네트워크 RTT · TLS 가 있는 값이다. 발생기가 한 주소면 주소당 한도를 올린다(§2.1).
+- `docker compose up` 으로 올린 설치본(컨테이너의 메모리 한도 안)에서의 값. 이 측정은 boot jar 를 직접 띄웠다.
+- 이용자용 아이디 · 비밀번호 로그인(로그인마다 PBKDF2 31만 회)의 비용 — 시나리오가 없다.
+- (선택) 장시간(soak) 측정 — 메모리 · 커넥션 풀 드리프트를 보려면 11 번 sustain 의 `duration` 을 늘려 본다.

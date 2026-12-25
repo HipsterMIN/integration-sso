@@ -1,0 +1,318 @@
+{
+    "root_group": {
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {
+                "login: entry 302": {
+                    "name": "login: entry 302",
+                    "path": "::login: entry 302",
+                    "id": "cf6078a6f1813baccfffd0014265ac97",
+                    "passes": 494,
+                    "fails": 0
+                },
+                "login: entry → continue(mockTxId)": {
+                    "name": "login: entry → continue(mockTxId)",
+                    "path": "::login: entry → continue(mockTxId)",
+                    "id": "bbc604806ffcd04d5a354c4e49b36060",
+                    "passes": 494,
+                    "fails": 0
+                },
+                "login: continue 302 → callback": {
+                    "name": "login: continue 302 → callback",
+                    "path": "::login: continue 302 → callback",
+                    "id": "1a7a108b922d1adb21d6a27099388d0a",
+                    "passes": 494,
+                    "fails": 0
+                },
+                "login: callback has ticketId": {
+                    "path": "::login: callback has ticketId",
+                    "id": "029f178839e534b43088d1ece4e915f1",
+                    "passes": 452,
+                    "fails": 42,
+                    "name": "login: callback has ticketId"
+                },
+                "login: state echoed": {
+                    "name": "login: state echoed",
+                    "path": "::login: state echoed",
+                    "id": "90d9d0cfe08b0724c2eb892012f1e761",
+                    "passes": 494,
+                    "fails": 0
+                },
+                "login: feSessionId cookie": {
+                    "id": "1ad48e452f9fc524d9b4f3045178192b",
+                    "passes": 494,
+                    "fails": 0,
+                    "name": "login: feSessionId cookie",
+                    "path": "::login: feSessionId cookie"
+                },
+                "issue: 200": {
+                    "name": "issue: 200",
+                    "path": "::issue: 200",
+                    "id": "991ed5d7a11eacb83c36f8165dd23edc",
+                    "passes": 16006,
+                    "fails": 0
+                },
+                "issue: ticketId": {
+                    "name": "issue: ticketId",
+                    "path": "::issue: ticketId",
+                    "id": "e0730ea8b7c95a6b71cfb56f0e077b25",
+                    "passes": 16006,
+                    "fails": 0
+                },
+                "verify: 200": {
+                    "passes": 16006,
+                    "fails": 0,
+                    "name": "verify: 200",
+                    "path": "::verify: 200",
+                    "id": "ccc10dee75bf33212c9fe105762e18a9"
+                },
+                "verify: state APPROVED|GUEST": {
+                    "name": "verify: state APPROVED|GUEST",
+                    "path": "::verify: state APPROVED|GUEST",
+                    "id": "490e7184dbb654c1740ebe40bdb4138a",
+                    "passes": 16006,
+                    "fails": 0
+                },
+                "issue: 429 is E-AGENCY-306": {
+                    "name": "issue: 429 is E-AGENCY-306",
+                    "path": "::issue: 429 is E-AGENCY-306",
+                    "id": "60b7f041ffbea70053c0ac168629a2b5",
+                    "passes": 707,
+                    "fails": 0
+                }
+            },
+        "name": "",
+        "path": ""
+    },
+    "metrics": {
+        "handoff_login_e2e_duration": {
+            "p(99)": 3660.5561380699996,
+            "max": 4537.322265000001,
+            "avg": 1337.7852098036433,
+            "min": 31.52405,
+            "med": 1085.3172285,
+            "p(90)": 2759.3492624,
+            "p(95)": 3097.2498772000004
+        },
+        "handoff_login_entry_duration": {
+            "avg": 442.6416792854254,
+            "min": 4.037037,
+            "med": 230.098804,
+            "p(90)": 1202.0486786999998,
+            "p(95)": 1352.3350356499998,
+            "p(99)": 1803.9593933199997,
+            "max": 2193.570695
+        },
+        "vus": {
+            "value": 2,
+            "min": 0,
+            "max": 400
+        },
+        "handoff_issue_duration": {
+            "p(99)": 2419.352314700001,
+            "max": 4006.037998,
+            "avg": 274.96959900393625,
+            "min": 9.850111,
+            "med": 33.160557,
+            "p(90)": 1271.797418,
+            "p(95)": 1761.0674775
+        },
+        "iteration_duration": {
+            "avg": 551.3168951918268,
+            "min": 21.849859,
+            "med": 75.179782,
+            "p(90)": 2282.8494592,
+            "p(95)": 3047.7739303999997,
+            "p(99)": 4392.537405880006,
+            "max": 8390.572108
+        },
+        "handoff_issue_rate_limited{phase:sustain}": {
+            "passes": 0,
+            "fails": 11966,
+            "thresholds": {
+                "rate<0.001": false
+            },
+            "value": 0
+        },
+        "data_sent": {
+            "count": 14102241,
+            "rate": 68778.93963466068
+        },
+        "handoff_verify_duration{phase:sustain}": {
+            "avg": 52.88464227327478,
+            "min": 10.276321,
+            "med": 35.6635385,
+            "p(90)": 87.0512925,
+            "p(95)": 135.14298025,
+            "p(99)": 389.3791695500009,
+            "max": 1162.699544,
+            "thresholds": {
+                "p(95)<2000": false
+            }
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 33707,
+            "thresholds": {
+                "rate<0.01": false
+            },
+            "value": 0
+        },
+        "http_req_duration{expected_response:true}": {
+            "med": 36.583188,
+            "p(90)": 1160.0578858000003,
+            "p(95)": 1586.240028799997,
+            "p(99)": 2248.9237626400045,
+            "max": 4006.037998,
+            "avg": 272.7178554415695,
+            "min": 4.037037
+        },
+        "http_req_tls_handshaking": {
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "p(99)": 0,
+            "max": 0,
+            "avg": 0
+        },
+        "handoff_issue_rate_limited": {
+            "passes": 707,
+            "fails": 16006,
+            "value": 0.04230239932986298
+        },
+        "http_req_blocked": {
+            "max": 20.813336,
+            "avg": 0.021789463138220683,
+            "min": 0.001628,
+            "med": 0.00605,
+            "p(90)": 0.009629400000000001,
+            "p(95)": 0.020476399999999645,
+            "p(99)": 0.43664120000000367
+        },
+        "http_reqs": {
+            "count": 33707,
+            "rate": 164.39456099675985
+        },
+        "handoff_issue_duration{phase:sustain}": {
+            "p(99)": 529.8238862500007,
+            "max": 1451.000256,
+            "avg": 53.63513965259924,
+            "min": 10.649662,
+            "med": 31.739635999999997,
+            "p(90)": 79.004235,
+            "p(95)": 154.37192975,
+            "thresholds": {
+                "p(95)<2000": false
+            }
+        },
+        "handoff_verify_duration": {
+            "p(99)": 1829.0358365500022,
+            "max": 3262.107044,
+            "avg": 201.75983289828827,
+            "min": 10.276321,
+            "med": 37.315529,
+            "p(90)": 851.3902625000001,
+            "p(95)": 1260.179427
+        },
+        "iterations": {
+            "count": 16713,
+            "rate": 81.51203898118632
+        },
+        "http_req_connecting": {
+            "avg": 0.008107524015783078,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "p(99)": 0.18995516000000026,
+            "max": 13.183656
+        },
+        "vus_max": {
+            "value": 494,
+            "min": 180,
+            "max": 494
+        },
+        "checks": {
+            "passes": 67653,
+            "fails": 42,
+            "thresholds": {
+                "rate>0.99": false
+            },
+            "value": 0.9993795701307334
+        },
+        "handoff_issue_rate_limited{phase:limit}": {
+            "passes": 707,
+            "fails": 2439,
+            "thresholds": {
+                "rate>0.28": true
+            },
+            "value": 0.22472981563890654
+        },
+        "http_req_duration": {
+            "p(90)": 1160.0578858000003,
+            "p(95)": 1586.240028799997,
+            "p(99)": 2248.9237626400045,
+            "max": 4006.037998,
+            "avg": 272.7178554415695,
+            "min": 4.037037,
+            "med": 36.583188
+        },
+        "http_req_waiting": {
+            "p(90)": 1158.5583118000002,
+            "p(95)": 1585.3408904999972,
+            "p(99)": 2247.611323640002,
+            "max": 4005.890435,
+            "avg": 272.0675794564916,
+            "min": 3.851834,
+            "med": 36.019437
+        },
+        "data_received": {
+            "count": 48973952,
+            "rate": 238853.9869853855
+        },
+        "handoff_issue_rate_limited{phase:recovery}": {
+            "passes": 0,
+            "fails": 1001,
+            "thresholds": {
+                "rate<0.001": false
+            },
+            "value": 0
+        },
+        "http_req_receiving": {
+            "avg": 0.5804102868543631,
+            "min": 0.020974,
+            "med": 0.196205,
+            "p(90)": 1.4068660000000002,
+            "p(95)": 2.297545399999997,
+            "p(99)": 5.208678100000009,
+            "max": 35.886415
+        },
+        "dropped_iterations": {
+            "count": 2890,
+            "rate": 14.095003449747411
+        },
+        "http_req_sending": {
+            "avg": 0.06986569822292099,
+            "min": 0.006344,
+            "med": 0.03058,
+            "p(90)": 0.13343520000000006,
+            "p(95)": 0.26643849999999997,
+            "p(99)": 0.6413498200000005,
+            "max": 13.903744
+        },
+        "handoff_login_continue_duration": {
+            "p(99)": 2523.1670888799995,
+            "max": 3001.872119,
+            "avg": 895.1435305182188,
+            "min": 25.259466,
+            "med": 730.6688095,
+            "p(90)": 1710.6648357,
+            "p(95)": 1996.1372650499998
+        },
+        "handoff_rate_limited_total": {
+            "count": 749,
+            "rate": 3.6529957037580663
+        }
+    }
+}
