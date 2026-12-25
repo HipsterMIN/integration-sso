@@ -68,10 +68,12 @@ abstract class BackchannelLogoutStoreContract {
         assertThat(second.id()).isNotEqualTo(first.id());
         assertThat(store.claim(at(3), at(121))).as("둘 다 임대 중").isNull();
         assertThat(store.claim(at(119), at(240))).isNull();
-        // 첫 줄의 임대가 끝났다 — 같은 줄(같은 id)이 다시 집힌다. 보내 본 횟수는 그대로다. 둘째 줄은 아직 임대 중이다
+        // 첫 줄의 임대가 끝났다 — 같은 줄(같은 id)이 다시 집힌다. 둘째 줄은 아직 임대 중이다.
+        // 2.0 fix-11: 결과를 적지 못한 시도(보내다 죽었다)도 센다 — 종전에는 0 인 채로 영영 다시 집혔다
         Delivery again = store.claim(at(120), at(240));
         assertThat(again.id()).isEqualTo(first.id());
-        assertThat(again.attempts()).isZero();
+        assertThat(again.attempts()).as("앞의 집기 하나를 센다").isEqualTo(1);
+        assertThat(state("sid-1", "svc-a")).as("줄에는 이번 것까지 적혀 있다").isEqualTo("PENDING:2:null");
         assertThat(store.claim(at(121), at(241))).isNull();
         assertThat(store.claim(at(180), at(300)).id()).isEqualTo(second.id());
     }

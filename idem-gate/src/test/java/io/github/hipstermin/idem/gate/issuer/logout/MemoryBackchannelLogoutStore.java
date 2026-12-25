@@ -67,7 +67,8 @@ public class MemoryBackchannelLogoutStore extends BackchannelLogoutStore {
         if (due == null) return null;
         due.nextAttemptAt = leaseUntil;
         due.updatedAt = now;
-        return new Delivery(due.id, due.sid, due.clientId, due.subject, due.attempts, due.createdAt);
+        due.attempts++;                                                      // 집으면서 올린다 — 돌려주는 값은 올리기 전의 것
+        return new Delivery(due.id, due.sid, due.clientId, due.subject, due.attempts - 1, due.createdAt);
     }
 
     private Row pending(String id) {

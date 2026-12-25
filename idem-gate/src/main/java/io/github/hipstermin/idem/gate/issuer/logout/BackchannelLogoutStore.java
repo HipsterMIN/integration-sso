@@ -23,7 +23,8 @@ public class BackchannelLogoutStore {
      * 집은 줄 하나.
      *
      * @param id       로그아웃 토큰의 {@code jti} — 다시 보낼 때도 같다
-     * @param attempts RP 에 실제로 보내 본 횟수(이번 것은 아직 세지 않았다)
+     * @param attempts 이번 것을 빼고, 보내려고 집은 횟수. 결과를 적은 시도와 결과를 적지 못한 시도(보내다 죽었다)를 함께 센다 —
+     *                 보내 보지 않고 미룬 것은 세지 않는다(미룰 때 되돌려 적는다)
      */
     public record Delivery(String id, String sid, String clientId, String subject, int attempts, Instant createdAt) {
     }
@@ -56,13 +57,16 @@ public class BackchannelLogoutStore {
      * 때가 된 줄 하나를 집는다. 집은 줄은 {@code leaseUntil} 까지 다른 쪽이 집지 못한다(여러 인스턴스 · 여러 스레드가 같이 돌아도
      * 한 줄은 한 곳만 — {@code SKIP LOCKED}). 결과를 적지 못하고 죽으면 그때 다시 집힌다.
      *
+     * <p><b>집으면서 횟수를 올린다</b>(2.0 fix-11 — 4차 점검 M4). 종전에는 결과를 적을 때만 올려, 결과를 적지 못하는 줄(보내는 도중에
+     * 멎거나 죽는다)은 횟수가 0 인 채로 임대가 끝날 때마다 영영 다시 집혔다. 돌려주는 {@link Delivery#attempts()} 는 올리기 전의 값이다.
+     *
      * @return 집은 줄. 없으면 null
      */
     Delivery claim(Instant now, Instant leaseUntil) {
-        List<Delivery> claimed = jdbc.query("UPDATE idem_gate.backchannel_logout_delivery SET next_attempt_at = ?, updated_at = ? WHERE id = ("
-                + "SELECT id FROM idem_gate.backchannel_logout_delivery WHERE status = 'PENDING' AND next_attempt_at <= ? "
+        List<Delivery> claimed = jdbc.query("UPDATE idem_gate.backchannel_logout_delivery SET attempts = attempts + 1, next_attempt_at = ?, updated_at = ? "
+                + "WHERE id = (SELECT id FROM idem_gate.backchannel_logout_delivery WHERE status = 'PENDING' AND next_attempt_at <= ? "
                 + "ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED) "
-                + "RETURNING id, sid, client_id, subject, attempts, created_at",
+                + "RETURNING id, sid, client_id, subject, attempts - 1 AS attempts, created_at",
                 (rs, n) -> new Delivery(rs.getString("id"), rs.getString("sid"), rs.getString("client_id"), rs.getString("subject"),
                         rs.getInt("attempts"), rs.getTimestamp("created_at").toInstant()),
                 Timestamp.from(leaseUntil), Timestamp.from(now), Timestamp.from(now));

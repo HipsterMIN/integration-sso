@@ -52,9 +52,15 @@ public class IssuerLogoutConfiguration {
         return new LogoutTokenFactory(encoder, props.issuer(), props.backchannelLogout().tokenTtl(), Clock.systemUTC());
     }
 
-    @Bean
+    @Bean(destroyMethod = "close")
     OutboundTargetGuard issuerLogoutTargetGuard(IssuerProperties props) {
-        return new OutboundTargetGuard(props.backchannelLogout().allowPrivateHosts());
+        IssuerProperties.BackchannelLogout config = props.backchannelLogout();
+        if (config.allowLoopback()) {
+            org.slf4j.LoggerFactory.getLogger(IssuerLogoutConfiguration.class).warn(
+                    "Back-Channel Logout: 루프백으로 풀리는 RP 에도 보낸다(allow-loopback) — 개발 · 테스트 전용이다. 운영에서는 끈다");
+        }
+        // 이름 풀이의 기한은 연결 제한 시간과 같다 — 풀지 못한 이름은 닿지 못한 RP 와 같이 다룬다
+        return new OutboundTargetGuard(config.allowPrivateHosts(), config.allowLoopback(), java.net.InetAddress::getAllByName, config.connectTimeout());
     }
 
     @Bean

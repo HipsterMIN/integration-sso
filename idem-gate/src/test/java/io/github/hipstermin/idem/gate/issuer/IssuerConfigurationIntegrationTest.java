@@ -149,6 +149,7 @@ class IssuerConfigurationIntegrationTest {
         assertThat(config.retention()).isEqualTo(Duration.ofDays(7));
         assertThat(config.batchSize()).isEqualTo(50);
         assertThat(config.allowPrivateHosts()).isFalse();
+        assertThat(config.allowLoopback()).as("개발 · 테스트 전용 — 기본은 꺼져 있다").isFalse();
         assertThat(context.getBean(OutboundTargetGuard.class).refusal(java.net.URI.create("http://127.0.0.1:9/logout"))).contains("내부 주소");
         assertThat(context.getBean(LogoutTokenPoster.class)).isInstanceOf(HttpLogoutTokenPoster.class);
         assertThat(context.getBeanNamesForType(BackchannelLogoutSender.class)).containsExactly("issuerBackchannelLogoutSender");
